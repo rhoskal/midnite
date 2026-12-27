@@ -8,8 +8,7 @@ type helper =
   | Mod
   | Pow
   | Shift_count
-  | To_int
-  | Round
+  | Truncate
   | Float_to_string
   | Equal_scalar
   | Equal_bytes
@@ -35,7 +34,7 @@ type helper =
   | To_upper
   | To_lower
   | Is_int
-  | Is_float
+  | Read_float64
   | Compare
   | Order
   | Relation
@@ -69,11 +68,11 @@ type helper =
 let all =
   [
     In_range; Checked; Int_result; Int_sum; Divide_product; Div; Mod; Pow;
-    Shift_count; To_int; Round; Float_to_string;
+    Shift_count; Truncate; Float_to_string;
     Equal_scalar; Equal_bytes; Equal_list; Equal_tail;
     Empty; Cons; List; Append; Bytes;
     Length; Offset; Show; Difference; Take; Drop; Split; Unescape; Space; Trim_start; Trim_end;
-    Case_map; To_upper; To_lower; Is_int; Is_float; Compare; Order; Relation;
+    Case_map; To_upper; To_lower; Is_int; Read_float64; Compare; Order; Relation;
     Perform; Step; Serial; Together; Map_jobs;
     Race; Pause; Delay; Ensure; Scheduler; Schedule; Sleep; Run;
     Arguments; Now; Line_reader; Write_line;
@@ -93,8 +92,7 @@ let name helper =
   | Mod -> "$mod"
   | Pow -> "$pow"
   | Shift_count -> "$shift_count"
-  | To_int -> "$int"
-  | Round -> "$round"
+  | Truncate -> "$truncate"
   | Float_to_string -> "$float_to_string"
   | Equal_scalar -> "$equal_scalar"
   | Equal_bytes -> "$equal_bytes"
@@ -120,7 +118,7 @@ let name helper =
   | To_upper -> "$to_upper"
   | To_lower -> "$to_lower"
   | Is_int -> "$is_int"
-  | Is_float -> "$is_float"
+  | Read_float64 -> "$read_float64"
   | Compare -> "$compare"
   | Order -> "$order"
   | Relation -> "$relation"
@@ -153,10 +151,9 @@ let name helper =
 
 let requires helper =
   match helper with
-  | Checked | Int_result | To_int | Is_int -> [ In_range ]
+  | Checked | Int_result | Truncate | Is_int -> [ In_range ]
   | Int_sum | Divide_product -> [ Int_result ]
   | Div | Pow -> [ Checked ]
-  | Round -> [ To_int ]
   | List -> [ Empty; Cons ]
   | Append -> [ Cons ]
   | Show -> [ Float_to_string ]
@@ -177,8 +174,8 @@ let requires helper =
       [ Host_request ]
   | Host_request | Now | In_range | Mod | Shift_count | Float_to_string
   | Equal_scalar | Equal_bytes | Equal_list | Equal_tail | Empty | Cons | Bytes
-  | Length | Offset | Unescape | Space | Case_map | Is_float | Compare | Perform
-  | Step | Relation | Together | Race | Pause | Delay | Line_reader ->
+  | Length | Offset | Unescape | Space | Case_map | Read_float64 | Compare
+  | Perform | Step | Relation | Together | Race | Pause | Delay | Line_reader ->
       []
 
 let source helper =
@@ -276,25 +273,19 @@ let source helper =
   return count;
 }
 |}
-  | To_int ->
-      {|function $int(value) {
-  if (!Number.isInteger(value) || !$in_range(value)) {
-    throw new Error("cannot convert " + value + " to an Int");
-  }
-  return BigInt(value);
-}
-|}
-  | Round ->
-      (* [Math.round] rounds halves up, so [-2.5] would become [-2]. *)
-      {|function $round(value) {
-  return $int(value < 0 ? -Math.round(-value) : Math.round(value));
+  | Truncate ->
+      (* The range check rejects NaN and infinities before BigInt sees them. *)
+      {|function $truncate(value) {
+  const whole = Math.trunc(value);
+  return $in_range(whole) ? { $: "Some", $0: BigInt(whole) } : { $: "None" };
 }
 |}
   | Float_to_string ->
       (* The shortest digits that read back as the same number, which is what
-         [String] gives, and a [.0] after a whole number so that the text
-         reads as a Float. A number in exponent form is left as it is. *)
+         [String] gives except for the sign of zero. Keep a point on whole
+         numbers outside exponent notation. *)
       {|function $float_to_string(value) {
+  if (Object.is(value, -0)) return "-0.0";
   const text = String(value);
   return Number.isInteger(value) && !text.includes("e") ? text + ".0" : text;
 }
@@ -485,7 +476,7 @@ let source helper =
 }
 |}
   | Show ->
-      (* The type distinguishes a Char from a Float and tells us how to name
+      (* The type distinguishes a Char from a Float64 and tells us how to name
          each constructor and field. A number in a field type stands for a
          parameter of its enclosing type. Both printing and looking for a
          difference substitute the arguments in the same way. Bound the
@@ -516,7 +507,7 @@ function $literal(value, type) {
   if (type === "Int") {
     return String(value);
   }
-  if (type === "Float") {
+  if (type === "Float64") {
     return $float_to_string(value);
   }
   if (type === "Bool") {
@@ -621,7 +612,8 @@ function $difference(left, right, type, types) {
   function find(a, b, type, depth) {
     if (--remaining < 0 || depth > maxDepth) return null;
     if (typeof type === "string") {
-      if (a === b || type === "Function" || type === "Unknown") return null;
+      // Show observable differences: the zeros print differently, NaNs don't.
+      if (Object.is(a, b) || type === "Function" || type === "Unknown") return null;
       if (type === "Bytes") {
         let index = 0;
         const end = Math.min(a.length, b.length);
@@ -822,24 +814,24 @@ function $to_lower(text) {
   return /^-?0*[0-9]{1,19}$/.test(text) && $in_range(BigInt(text));
 }
 |}
-  | Is_float ->
-      (* [Number] gives an infinity for a number beyond the largest Float. *)
-      {|function $is_float(text) {
-  return /^-?[0-9]+(\.[0-9]+)?([eE][+-]?[0-9]+)?$/.test(text) && Number.isFinite(Number(text));
+  | Read_float64 ->
+      (* Check the grammar before converting: [Number] alone also accepts
+         whitespace and based integers. Parse once and keep the sign of zero. *)
+      {|function $read_float64(text) {
+  if (!/^-?[0-9]+(\.[0-9]+)?([eE][+-]?[0-9]+)?$/.test(text)) return { $: "None" };
+  const value = Number(text);
+  return Number.isFinite(value) ? { $: "Some", $0: value } : { $: "None" };
 }
 |}
   | Compare ->
-      (* Two numbers, or two strings. A [NaN] comes neither before nor after
-         anything and is not equal to it, and the answer is then a [NaN] too,
-         which is neither below zero nor above it nor zero.
-
-         Two strings are walked to the first unit in which they differ. Where
+      (* The only primitive orders are Int, Char and String. Two strings
+         are walked to the first unit in which they differ. Where
          that unit starts a character, [codePointAt] reads the whole character,
          and where it is the second half of one, the first halves were the
          same, so the halves are in the order of the characters. *)
       {|function $compare(a, b) {
   if (typeof a !== "string") {
-    return a < b ? -1 : a > b ? 1 : a === b ? 0 : NaN;
+    return a < b ? -1 : a > b ? 1 : 0;
   }
   const length = Math.min(a.length, b.length);
   for (let index = 0; index < length; index++) {
@@ -851,23 +843,17 @@ function $to_lower(text) {
 }
 |}
   | Order ->
-      (* The primitive implementation of [Order.compare] puts NaNs last. *)
       {|const $less = { $: "Less" };
 const $tie = { $: "Equal" };
 const $greater = { $: "Greater" };
 
 function $order(a, b) {
-  if (a !== a) return b !== b ? $tie : $greater;
-  if (b !== b) return $less;
   const difference = $compare(a, b);
   return difference < 0 ? $less : difference > 0 ? $greater : $tie;
 }
 |}
   | Relation ->
-      (* Only a primitive NaN is unordered by the operators. A declared type
-         can give a perfectly good order to values that contain one. *)
       {|function $relation(compare, a, b) {
-  if (a !== a || b !== b) return NaN;
   const order = compare(a, b).$;
   return order === "Less" ? -1 : order === "Greater" ? 1 : 0;
 }

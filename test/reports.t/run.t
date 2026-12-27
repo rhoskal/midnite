@@ -31,26 +31,28 @@ The failure message is clipped between characters, outside its quotes.
   difference at Pair argument 2
   expected: 4
   actual:   3
+  difference at list index 1
+  expected: 0.0
+  actual:   -0.0
   left:  <Trace.Token>
   right: <Trace.Token>
   difference at list index 9999 → field payload → Some argument 1
   left:  9007199254740993
   right: 9007199254740992
-  left:  [NaN]
-  right: [NaN]
+  left:  ["-0.0"]
+  right: ["0.0"]
   $ grep -Eq 'error: this test failed: "a{255}🌙"…$' report
   $ grep -E 'Hidden|private text' report
   [1]
 
 An example's left operand can stop the example before the right crashes.
-Ordinary Boolean expressions still short-circuit. A shared list containing
-NaN is not equal to itself.
+Ordinary Boolean expressions still short-circuit.
 
   $ grep 'stops the program' report
   src/Trace.nite:5:4: error: this example stops the program: division by zero
   $ tail -4 report
   1 test passed
-  10 tests failed
+  11 tests failed
   1 documentation example passed
   4 documentation examples failed
 

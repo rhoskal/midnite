@@ -1,10 +1,11 @@
 module Geometry.Solid.Cube exposing (Cube(..), face, volume)
 
+import Float64 as F exposing (Float64)
 # The name is a path from the directory that holds the program, also here,
 # two directories down.
 import Geometry.Shape as Shape exposing (Shape(..))
 
-type Cube = Cube(Float)
+type Cube = Cube(Float64)
 
 fun face(cube) =
   match cube with
@@ -13,5 +14,5 @@ fun face(cube) =
 
 fun volume(cube) =
   match cube with
-  | Cube(side) -> Shape.area(face(cube)) *. side
+  | Cube(side) -> F.multiply(Shape.area(face(cube)), side)
   end

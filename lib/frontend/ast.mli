@@ -26,9 +26,6 @@ type doc = {
 
 type unary_op =
   | Negate  (** [-x] on an [Int] *)
-  | NegateFloat
-      (** [-.x] on a [Float]; also a [-] written in front of a [Float] literal,
-          as in [-1.5] *)
   | Not  (** [not x] on a [Bool] *)
 
 type binary_op =
@@ -37,12 +34,7 @@ type binary_op =
   | Mul  (** [*] *)
   | Div  (** [div]: [Int] division, rounded down *)
   | Mod  (** [mod]: the remainder that goes with [div] *)
-  | AddFloat  (** [+.] *)
-  | SubFloat  (** [-.] *)
-  | MulFloat  (** [*.] *)
-  | DivFloat  (** [/.] *)
   | Pow  (** [^]: [Int] exponentiation *)
-  | PowFloat  (** [^.]: [Float] exponentiation *)
   | Eq  (** [==] *)
   | NotEq  (** [/=] *)
   | Lt  (** [<] *)
@@ -84,7 +76,7 @@ type type_expr_node =
           type. *)
   | TypeFunction of type_expr list * requirement list * type_expr
       (** Parameters, invocation requirements and result, as in
-          [(Int, Float) uses e -> Bool]. An empty list promises purity. *)
+          [(Int, Float64) uses e -> Bool]. An empty list promises purity. *)
 
 and type_expr = type_expr_node located
 
@@ -132,7 +124,7 @@ type expr_node =
   | Int of int64
       (** An integer literal. Only the smallest [Int] includes its minus sign;
           every other negation is a [Unary] node. *)
-  | Float of float
+  | Float64 of float  (** A signed binary64 literal, including [-0.0f64]. *)
   | String of string
       (** A string literal, given as the text it stands for, in UTF-8. *)
   | Char of Uchar.t
@@ -167,7 +159,7 @@ type expr_node =
       (** [value.field]: the data of that name in a value whose type has one
           constructor. *)
   | Update of { constructor : expr; from : expr; changes : argument list }
-      (** [Point(..from, x = 1.0)]: a value built by [constructor], a
+      (** [Point(..from, x = 1)]: a value built by [constructor], a
           [Constructor] or a [QualifiedConstructor], with the data of [from]
           except for [changes], of which there is at least one. *)
   | If of expr * expr * expr  (** [if condition then a else b] *)
@@ -289,7 +281,7 @@ type field_decl = {
       (** The name of the data, where the constructor names its data. *)
   field_type : type_expr;
 }
-(** One piece of the data of a constructor: [Float], or [radius : Float]. *)
+(** One piece of the data of a constructor: [Float64], or [radius : Float64]. *)
 
 type constructor_decl = {
   name : string located;
@@ -297,7 +289,7 @@ type constructor_decl = {
   location : Location.t;  (** From the name through any parenthesized data. *)
 }
 (** A constructor in a type declaration, with the data it carries:
-    [Circle(Float)], [Circle(radius : Float)], or [None] with no data. A
+    [Circle(Float64)], [Circle(radius : Float64)], or [None] with no data. A
     constructor names all of its data or none of it, which the parser sees to.
 *)
 
@@ -307,10 +299,11 @@ type type_decl = {
   params : string located list;
       (** The type variables the type takes, as in [Option<a>]. *)
   constructors : constructor_decl list;
+      (** Empty only for a [foreign type] supplied by the backend. *)
   location : Location.t;
 }
-(** [type Name(params) = Constructor(fields) | …]. A type is declared at the top
-    level of a file. *)
+(** [type Name<params> = Constructor(fields) | …] or [foreign type Name]. A type
+    is declared at the top level of a file. *)
 
 (** A name in the list that follows [exposing], in a header or in an import. *)
 type exposed =
@@ -436,7 +429,7 @@ val unary_op_symbol : unary_op -> string
 (** [unary_op_symbol op] is the operator as written in source, e.g. ["not"]. *)
 
 val binary_op_symbol : binary_op -> string
-(** [binary_op_symbol op] is the operator as written in source, e.g. ["+."]. *)
+(** [binary_op_symbol op] is the operator as written in source, e.g. ["div"]. *)
 
 val decl_name : decl -> string located
 (** [decl_name decl] is the name a declaration introduces. *)

@@ -6,5 +6,5 @@
     is built. *)
 
 val modules : (string * string) list
-(** Every module of the library: its name, such as ["Float"], and the text of
+(** Every module of the library: its name, such as ["Float64"], and the text of
     its file. *)

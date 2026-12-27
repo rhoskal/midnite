@@ -562,7 +562,7 @@ let test_copy () =
   check string "without moving the original" "two"
     (Lexer.next_token lexer).lexeme
 
-let test_float_operators () =
+let test_reserved_dotted_tokens () =
   check (list string) "kinds"
     [ "PlusDot"; "MinusDot"; "TimesDot"; "DivDot"; "PowerDot" ]
     (kinds "+. -. *. /. ^.")
@@ -599,9 +599,10 @@ let test_operators_without_spaces () =
     (lexemes "x*.y^.z^w/.v")
 
 let test_float_literals () =
-  check (list string) "kinds" [ "Float"; "Float" ] (kinds "3.14 1_000.5");
-  match tokens "3.14 1_000.5" with
-  | [ { kind = Token.Float a; _ }; { kind = Token.Float b; _ } ] ->
+  check (list string) "kinds" [ "Float64"; "Float64" ]
+    (kinds "3.14f64 1_000.5f64");
+  match tokens "3.14f64 1_000.5f64" with
+  | [ { kind = Token.Float64 a; _ }; { kind = Token.Float64 b; _ } ] ->
       check (float 0.0) "first" 3.14 a;
       check (float 0.0) "second" 1000.5 b
   | _ -> fail "expected two floats"
@@ -1066,7 +1067,7 @@ let test_list_tokens () =
   check (list string) "the comparisons are unaffected"
     [ "Less"; "LessEqual"; "LessGreater"; "Greater"; "GreaterEqual" ]
     (kinds "< <= <> > >=");
-  check (list string) "and so are the Float operators"
+  check (list string) "and so are the reserved dotted tokens"
     [ "Plus"; "PlusDot"; "PlusPlus" ]
     (kinds "+ +. ++")
 
@@ -1103,9 +1104,9 @@ let test_dots () =
     (kinds "Shape(..)");
   check (list string) "two dots between numbers" [ "Int"; "DotDot"; "Int" ]
     (kinds "1..5");
-  check (list string) "next to a Float operator"
+  check (list string) "next to reserved dotted tokens"
     [
-      "Float";
+      "Float64";
       "TimesDot";
       "UpperIdent";
       "Dot";
@@ -1115,28 +1116,45 @@ let test_dots () =
       "Dot";
       "LowerIdent";
     ]
-    (kinds "2.0*.Float.pi-.Float.e");
-  check (list string) "a Float keeps its point"
-    [ "Float"; "Dot"; "LowerIdent" ]
-    (kinds "1.5.x")
+    (kinds "2.0f64*.Math.pi-.Math.e");
+  check (list string) "a Float64 keeps its point"
+    [ "Float64"; "Dot"; "LowerIdent" ]
+    (kinds "1.5f64.x")
 
 let test_number_followed_by_letters () =
   check string "letters"
     "`12abc` is not a valid number: a number cannot be followed directly by \
-     letters"
+     letters other than the `f64` suffix"
     (error_message "12abc");
-  check string "a keyword glued to a Float is not an exponent"
+  check string "a keyword glued to a Float64 is not an exponent"
     "`1.0else` is not a valid number: a number cannot be followed directly by \
-     letters"
+     letters other than the `f64` suffix"
     (error_message "1.0else");
   check string "letters after an exponent"
     "`1.0e3x` is not a valid number: a number cannot be followed directly by \
-     letters"
+     letters other than the `f64` suffix"
     (error_message "1.0e3x");
   check string "a second exponent"
     "`1.5e3e4` is not a valid number: a number cannot be followed directly by \
-     letters"
+     letters other than the `f64` suffix"
     (error_message "1.5e3e4")
+
+let test_float_suffix () =
+  check string "bare point"
+    "`0.1` is not a valid number: for a Float64, write `0.1f64`"
+    (error_message "0.1");
+  check string "no point"
+    "`2f64` is not a valid number: a Float64 needs a decimal point; write \
+     `2.0f64`"
+    (error_message "2f64");
+  List.iter
+    (fun source ->
+      check (list string) source [ "Error" ] (kinds source);
+      check (list string) source [ source ] (lexemes source))
+    [ "1.0e3"; "2.0F64"; "2.0f64x"; "2.0f64_"; "2.0f32"; "1.0e3f640" ];
+  match tokens "0x1f64" with
+  | [ { kind = Token.Int n; _ } ] -> check int64 "hex digits" 8036L n
+  | _ -> fail "expected one hexadecimal integer"
 
 let test_underscores_in_fraction () =
   check string "trailing"
@@ -1174,96 +1192,96 @@ let test_min_int_magnitude () =
       "0x00_8000_0000_0000_0000";
     ]
 
-(* The [Float]s that the tokens of [source] hold, which must all be
-   [Float]s. *)
+(* The [Float64]s that the tokens of [source] hold, which must all be
+   [Float64]s. *)
 let floats source =
   List.map
     (fun (tok : Token.token) ->
       match tok.kind with
-      | Token.Float value -> value
-      | _ -> fail ("expected only Float tokens for: " ^ source))
+      | Token.Float64 value -> value
+      | _ -> fail ("expected only Float64 tokens for: " ^ source))
     (tokens source)
 
 let test_float_exponents () =
   check
     (list (float 0.0))
     "an exponent" [ 1000.0; 0.001; 0.0025 ]
-    (floats "1.0e3 1.0e-3 2.5e-3");
+    (floats "1.0e3f64 1.0e-3f64 2.5e-3f64");
   check
     (list (float 0.0))
-    "underscores before the exponent" [ 1000500.0 ] (floats "1_000.5e3");
+    "underscores before the exponent" [ 1000500.0 ] (floats "1_000.5e3f64");
   check
     (list (float 0.0))
     "zeros in front of the exponent, and an exponent of zero" [ 1000.0; 1.0 ]
-    (floats "1.0e03 1.0e0");
+    (floats "1.0e03f64 1.0e0f64");
   check
     (list (float 0.0))
-    "the largest Float and the smallest above zero"
+    "the largest Float64 and the smallest above zero"
     [ Float.max_float; Float.min_float; 4.94065645841246544e-324 ]
-    (floats "1.7976931348623157e308 2.2250738585072014e-308 5.0e-324");
+    (floats "1.7976931348623157e308f64 2.2250738585072014e-308f64 5.0e-324f64");
   check
     (list (float 0.0))
     "zero with any exponent" [ 0.0; 0.0 ]
-    (floats "0.0e400 0.0e-400");
-  check (list string) "the lexeme is what is written" [ "1_000.5e-3" ]
-    (lexemes "1_000.5e-3");
+    (floats "0.0e400f64 0.0e-400f64");
+  check (list string) "the lexeme is what is written" [ "1_000.5e-3f64" ]
+    (lexemes "1_000.5e-3f64");
   check (list string) "a minus in front is a token of its own"
-    [ "Minus"; "Float" ] (kinds "-1.5e2");
+    [ "Minus"; "Float64" ] (kinds "-1.5e2f64");
   check (list string) "a minus after the literal is an operator"
-    [ "Float"; "Minus"; "Int" ]
-    (kinds "1.0e3-1");
+    [ "Float64"; "Minus"; "Int" ]
+    (kinds "1.0e3f64-1");
   check (list string) "a dot with no digit after it is a token of its own"
-    [ "Float"; "Dot"; "LowerIdent" ]
-    (kinds "1.0e3.x");
+    [ "Float64"; "Dot"; "LowerIdent" ]
+    (kinds "1.0e3f64.x");
   check (list string) "an `e` after a dot with no digit is a name"
     [ "Int"; "Dot"; "LowerIdent" ]
     (kinds "1.e3")
 
 let test_float_exponent_errors () =
   check string "no point"
-    "`1e3` is not a valid number: a Float keeps its point, with a digit on \
-     each side of it; write `1.0e3`"
+    "`1e3` is not a valid number: a Float64 keeps its point, with a digit on \
+     each side of it; write `1.0e3f64`"
     (error_message "1e3");
   check string "no point, with a sign and underscores before the exponent"
-    "`1_000e-3` is not a valid number: a Float keeps its point, with a digit \
-     on each side of it; write `1_000.0e-3`"
+    "`1_000e-3` is not a valid number: a Float64 keeps its point, with a digit \
+     on each side of it; write `1_000.0e-3f64`"
     (error_message "1_000e-3");
   check string "an uppercase letter"
     "`1.0E3` is not a valid number: the `e` of an exponent is lowercase; write \
-     `1.0e3`"
+     `1.0e3f64`"
     (error_message "1.0E3");
   check string "a plus"
     "`1.0e+3` is not a valid number: an exponent takes a `-` or no sign; write \
-     `1.0e3`"
+     `1.0e3f64`"
     (error_message "1.0e+3");
   check string
-    "what `Float.to_string` writes, with everything put right at once"
-    "`1E+21` is not a valid number: a Float keeps its point, with a digit on \
-     each side of it; write `1.0e21`"
+    "what `Float64.to_string` writes, with everything put right at once"
+    "`1E+21` is not a valid number: a Float64 keeps its point, with a digit on \
+     each side of it; write `1.0e21f64`"
     (error_message "1E+21");
   check string "an uppercase letter and a plus"
     "`1.0E+3` is not a valid number: the `e` of an exponent is lowercase; \
-     write `1.0e3`"
+     write `1.0e3f64`"
     (error_message "1.0E+3");
   check string "no digits"
     "`1.0e` is not a valid number: an exponent has at least one digit after \
-     its `e`, as in `1.0e3`"
+     its `e`, as in `1.0e3f64`"
     (error_message "1.0e");
   check string "a plus and no digits"
     "`1.0e+` is not a valid number: an exponent has at least one digit after \
-     its `e`, as in `1.0e3`"
+     its `e`, as in `1.0e3f64`"
     (error_message "1.0e+");
   check string "a minus and no digits"
     "`1.0e-` is not a valid number: an exponent has at least one digit after \
-     its `e`, as in `1.0e3`"
+     its `e`, as in `1.0e3f64`"
     (error_message "1.0e-");
   check string "no digits and no point"
     "`5e` is not a valid number: an exponent has at least one digit after its \
-     `e`, as in `1.0e3`"
+     `e`, as in `1.0e3f64`"
     (error_message "5e");
   check string "only an underscore"
     "`1.0e_` is not a valid number: an exponent has at least one digit after \
-     its `e`, as in `1.0e3`"
+     its `e`, as in `1.0e3f64`"
     (error_message "1.0e_");
   check (list string) "a sign with no digit ends the literal"
     [ "Error"; "LowerIdent" ] (kinds "1.0e-x");
@@ -1272,11 +1290,11 @@ let test_float_exponent_errors () =
     (kinds "1.0e - 3");
   check string "an underscore between the digits"
     "`1.0e1_0` is not a valid number: an exponent takes no underscores; write \
-     `1.0e10`"
+     `1.0e10f64`"
     (error_message "1.0e1_0");
   check string "an underscore in front of the digits"
     "`1.0e_3` is not a valid number: an exponent takes no underscores; write \
-     `1.0e3`"
+     `1.0e3f64`"
     (error_message "1.0e_3");
   check string "an underscore that ends the digits before the exponent"
     "`1.0_e3` is not a valid number: underscores can only go between digits"
@@ -1289,40 +1307,40 @@ let test_float_exponent_errors () =
     (error_message "1e2.5")
 
 let test_float_out_of_range () =
-  check string "beyond the largest Float"
-    "the Float `1.0e400` is too large; the largest Float is \
-     1.7976931348623157e308"
-    (error_message "1.0e400");
+  check string "beyond the largest Float64"
+    "the Float64 `1.0e400f64` is too large; the largest Float64 is \
+     1.7976931348623157e308f64"
+    (error_message "1.0e400f64");
   check string "just beyond it"
-    "the Float `1.8e308` is too large; the largest Float is \
-     1.7976931348623157e308"
-    (error_message "1.8e308");
+    "the Float64 `1.8e308f64` is too large; the largest Float64 is \
+     1.7976931348623157e308f64"
+    (error_message "1.8e308f64");
   check string "too small to tell from zero"
-    "the Float `1.0e-400` is too small to tell from zero; the smallest Float \
-     above zero is 5.0e-324"
-    (error_message "1.0e-400");
+    "the Float64 `1.0e-400f64` is too small to tell from zero; the smallest \
+     Float64 above zero is 5.0e-324f64"
+    (error_message "1.0e-400f64");
   check string "just too small"
-    "the Float `2.0e-324` is too small to tell from zero; the smallest Float \
-     above zero is 5.0e-324"
-    (error_message "2.0e-324");
-  let large = "1" ^ String.make 400 '0' ^ ".0" in
+    "the Float64 `2.0e-324f64` is too small to tell from zero; the smallest \
+     Float64 above zero is 5.0e-324f64"
+    (error_message "2.0e-324f64");
+  let large = "1" ^ String.make 400 '0' ^ ".0f64" in
   check string "too large without an exponent"
     (Printf.sprintf
-       "the Float `%s` is too large; the largest Float is \
-        1.7976931348623157e308"
+       "the Float64 `%s` is too large; the largest Float64 is \
+        1.7976931348623157e308f64"
        large)
     (error_message large);
-  let small = "0." ^ String.make 400 '0' ^ "1" in
+  let small = "0." ^ String.make 400 '0' ^ "1f64" in
   check string "too small without an exponent"
     (Printf.sprintf
-       "the Float `%s` is too small to tell from zero; the smallest Float \
-        above zero is 5.0e-324"
+       "the Float64 `%s` is too small to tell from zero; the smallest Float64 \
+        above zero is 5.0e-324f64"
        small)
     (error_message small);
   check
     (list (float 0.0))
     "a long zero is zero" [ 0.0 ]
-    (floats ("0." ^ String.make 400 '0'))
+    (floats ("0." ^ String.make 400 '0' ^ "f64"))
 
 (* The [Int]s that the tokens of [source] hold, which must all be [Int]s. *)
 let ints source =
@@ -1392,13 +1410,13 @@ let test_hexadecimal_errors () =
   check string "two underscores"
     "`0xF__F` is not a valid number: underscores can only go between digits"
     (error_message "0xF__F");
-  check string "a point, as C writes a Float in hexadecimal"
+  check string "a point, as C writes a Float64 in hexadecimal"
     "`0x1.8` is not a valid number: a hexadecimal number is an Int and has no \
-     point; a Float is written in decimal"
+     point; a Float64 is written in decimal"
     (error_message "0x1.8");
   check string "a point, and more after its digit"
     "`0x1.8p3` is not a valid number: a hexadecimal number is an Int and has \
-     no point; a Float is written in decimal"
+     no point; a Float64 is written in decimal"
     (error_message "0x1.8p3");
   check (list string) "a point with no digit after it is a token of its own"
     [ "Int"; "Dot"; "UpperIdent" ]
@@ -1477,11 +1495,11 @@ let test_binary_and_octal_errors () =
     [ "0b_1"; "0b1_"; "0b1__0"; "0o_7"; "0o7_"; "0o7__5" ];
   check string "a point in binary"
     "`0b1.01` is not a valid number: a binary number is an Int and has no \
-     point; a Float is written in decimal"
+     point; a Float64 is written in decimal"
     (error_message "0b1.01");
   check string "a point in octal"
     "`0o7.8` is not a valid number: an octal number is an Int and has no \
-     point; a Float is written in decimal"
+     point; a Float64 is written in decimal"
     (error_message "0o7.8")
 
 let test_binary_and_octal_limits () =
@@ -1693,19 +1711,18 @@ let test_function_spellings () =
     (kinds "== = >=")
 
 let test_division_and_power_spellings () =
-  (* A plain [/] would have to pick between Int and Float division, so it is
+  (* A plain [/] would have to pick between Int and Float64 division, so it is
      not an operator at all. *)
   check string "slash"
-    "`/` is not an operator in Midnite; write `div` to divide Ints or `/.` to \
-     divide Floats"
+    "`/` is not an operator in Midnite; write `div` to divide Ints or use \
+     `Float64.divide` for approximate division"
     (error_message "/");
   check string "double slash"
     "`//` is not an operator in Midnite; write `div` to divide Ints, or `#` to \
      start a comment"
     (error_message "//");
   check string "double star"
-    "`**` is not an operator in Midnite; write `^` for Int powers or `^.` for \
-     Float powers"
+    "`**` is not an operator in Midnite; write `^` for Int powers"
     (error_message "**");
   (* The operators that start the same way are unaffected. *)
   check (list string) "kinds"
@@ -1799,7 +1816,7 @@ let () =
         ] );
       ( "operators",
         [
-          test_case "float operators" `Quick test_float_operators;
+          test_case "reserved dotted tokens" `Quick test_reserved_dotted_tokens;
           test_case "comparison operators" `Quick test_comparison_operators;
           test_case "punctuation" `Quick test_punctuation;
           test_case "bar" `Quick test_bar;
@@ -1819,6 +1836,7 @@ let () =
       ( "numbers",
         [
           test_case "float literals" `Quick test_float_literals;
+          test_case "the f64 suffix" `Quick test_float_suffix;
           test_case "dots" `Quick test_dots;
           test_case "a tilde" `Quick test_tilde;
           test_case "a dot needs a digit after it" `Quick
@@ -1830,10 +1848,11 @@ let () =
           test_case "integer too large" `Quick test_integer_too_large;
           test_case "the magnitude of the smallest Int" `Quick
             test_min_int_magnitude;
-          test_case "an exponent in a Float" `Quick test_float_exponents;
+          test_case "an exponent in a Float64" `Quick test_float_exponents;
           test_case "exponents that are not ones" `Quick
             test_float_exponent_errors;
-          test_case "a Float that no Float holds" `Quick test_float_out_of_range;
+          test_case "a Float64 that no Float64 holds" `Quick
+            test_float_out_of_range;
           test_case "hexadecimal literals" `Quick test_hexadecimal_literals;
           test_case "hexadecimal literals that are not ones" `Quick
             test_hexadecimal_errors;

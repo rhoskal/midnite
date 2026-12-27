@@ -5,8 +5,7 @@ lists is printed by its own name, and any other with its module in front.
   $ midnite run geometry/report.nite
   Report(UserId.UserId(7), [Circle(1.0), Rectangle(2.0, 3.0)], ["a circle", "a rectangle"], 9.0, True)
   $ midnite check geometry/report.nite
-  type Report = Report(UserId.UserId, List<Shape>, List<String>, Float, Bool)
-  # derives Eq
+  type Report = Report(UserId.UserId, List<Shape>, List<String>, Float64, Bool)
   owner : UserId.UserId
   shapes : List<Shape>
   drawing : Drawing.Drawing
@@ -41,7 +40,7 @@ implicit implementations for other Midnite modules.
   > '
   Report drawing main names owner shapes
   by main of_shapes total_area
-  $eq$Shape Circle Rectangle area describe
+  Circle Rectangle area describe
   $impl$1 from_int to_int
   12 Report
 
@@ -58,8 +57,8 @@ it keeps private too, and `midnite run` prints the `main` that it exposes.
   type Drawing = Drawing(UserId, List<Shape.Shape>)
   fun by(owner : UserId, shapes : List<Shape.Shape>) : Drawing
   fun of_shapes(drawing : Drawing) : List<Shape.Shape>
-  fun total_area(drawing : Drawing) : Float
-  fun sum(shapes : List<Shape.Shape>, total : Float) : Float
+  fun total_area(drawing : Drawing) : F.Float64
+  fun sum(shapes : List<Shape.Shape>, total : F.Float64) : F.Float64
   main : Drawing
   $ midnite run geometry/Drawing.nite
   Drawing(UserId.UserId(1), [Shape.Circle(1.0)])
@@ -172,30 +171,28 @@ two modules cannot import each other.
   [123]
 
 The standard library comes with the compiler. `Option` and `Result` are in
-every file without an import, and a function of `Int` or `Float` is written
-with its module in front.
+every file without an import. `Float64` is imported explicitly.
 
   $ midnite run library/halves.nite
   Summary(Ok(4), Err("7 is odd"), Some(3.0), None)
   $ midnite check library/halves.nite
-  type Summary = Summary(Result<Int, String>, Result<Int, String>, Option<Float>, Option<Float>)
-  # derives Eq
+  type Summary = Summary(Result<Int, String>, Result<Int, String>, Option<Float64>, Option<Float64>)
   fun half(n : Int) : Result<Int, String>
   fun first(list : List<a>) : Option<a>
   fun or_zero(result : Result<Int, a>) : Int
   main : Summary
 
-An import of one of those modules adds names that are then written on their
-own. Without one, a program is free to use such a name for something else.
+An import can also add names written on their own. Without listing one,
+a program is free to use it for something else.
 
   $ midnite run library/listed.nite
-  33
+  33.0
   $ midnite run library/rounding.nite
-  3
+  Some(3)
 
 Building writes the modules of the standard library that the program builds
 values with into `midnite`, beside the output. A function that the compiler
-supplies is compiled where it is called, so `Int` has no file.
+supplies is compiled where it is called, so `Float64.from_int` needs no file.
 
   $ mkdir halves
   $ midnite build library/halves.nite -o halves/halves.mjs
@@ -231,22 +228,22 @@ import that adds nothing is left out, and a name that every file has cannot be
 declared again.
 
   $ midnite run library/flat.nite
-  library/flat.nite:1:8: error: there is no function named `round` in scope
+  library/flat.nite:3:8: error: there is no function named `truncate` in scope
   
-   1 | main = round(2.5)
-     |        ^^^^^
+   3 | main = truncate(2.5f64)
+     |        ^^^^^^^^
   
-  hint: `Float` exposes `round`: write `Float.round`, or list it in the import, as in `import Float exposing (round)`
+  hint: `Float64` exposes `truncate`: write `Float64.truncate`, or list it in the import, as in `import Float64 exposing (truncate)`
   
   midnite: could not compile library/flat.nite
   [123]
   $ midnite run library/redundant.nite
-  library/redundant.nite:1:8: error: `Float` is imported in every file
+  library/redundant.nite:1:8: error: `Char` is imported in every file
   
-   1 | import Float
-     |        ^^^^^
+   1 | import Char
+     |        ^^^^
   
-  hint: leave this line out; to use a name of `Float` without the module in front, list it, as in `import Float exposing (ceiling)`
+  hint: leave this line out; to use a name of `Char` without the module in front, list it, as in `import Char exposing (digit?)`
   
   midnite: could not compile library/redundant.nite
   [123]
@@ -268,8 +265,7 @@ file then writes that one in front of the module's names.
   $ midnite run nested/solids.nite
   Report(Some(Circle(1.0)), [3.0, 4.0, 3.0], Geometry.Solid.Cube.Cube(2.0))
   $ midnite check nested/solids.nite
-  type Report = Report(Option<Shape>, List<Float>, Geometry.Solid.Cube.Cube)
-  # derives Eq
+  type Report = Report(Option<Shape>, List<Float64>, Geometry.Solid.Cube.Cube)
   box : Geometry.Solid.Cube.Cube
   shapes : List<Shape>
   main : Report
@@ -399,12 +395,12 @@ last part of a name is not a name for the module without one.
 A module that every file has keeps its name.
 
   $ midnite run nested/renamed.nite
-  nested/renamed.nite:1:17: error: `Float` cannot be given another name
+  nested/renamed.nite:1:16: error: `Char` cannot be given another name
   
-   1 | import Float as F
-     |                 ^
+   1 | import Char as C
+     |                ^
   
-  hint: every file has `Float` without an import, and it would still be there beside `F`; leave this line out, and write `Float.name` for a name of the module
+  hint: every file has `Char` without an import, and it would still be there beside `C`; leave this line out, and write `Char.name` for a name of the module
   
   midnite: could not compile nested/renamed.nite
   [123]

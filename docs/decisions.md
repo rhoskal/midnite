@@ -38,10 +38,13 @@ Starting with `Int` gives `List<Int>`, then `List<List<Int>>` and so on.
 No finite set of specialisations covers arbitrary `n`. Passing an element
 comparison keeps that recursion possible without inspecting unknown values.
 
-**Why distinguish `-` and `-.` even for negation?** Allowing both types
-would *break* `fun before?(x, y) = -x < -y`: today the minus settles the
-type. The convenience spelling `-1.5` needs no such choice. Making the sign
-part of the literal instead would change `-2.0 ^. 2.0` from `-4.0` to `4.0`.
+**Why name approximate arithmetic?** In `fun before?(x, y) = -x < -y`
+the minus settles the type. `-1.5f64` identifies its own type too, without
+changing what an operator means or consulting the imports. A documentation
+example can pass a measurement to the module it documents even if it can't
+import `Float64`. Use ordinary imports for names such as `F.negate` and
+`F.Float64`. Nested calls can be harder to read in a formula, but a second
+set of operators would commit the notation to one kind of number.
 
 ## Extending constraints
 
@@ -79,7 +82,7 @@ immediate arguments, makes selection unambiguous and decreasing in type
 size. Nothing looks through an opaque constructor.
 
 **Why pass functions?** Even JavaScript can't distinguish a `Char` from a
-`Float` by its representation, or find the element type of `[]`. And a
+`Float64` by its representation, or find the element type of `[]`. And a
 recursive call can change the type it uses on each turn, as in `deep_same?`
 above. Resolve at each use after inference. A first-class function closes
 over the selected implementations, and a recursive call can pass different
@@ -111,12 +114,13 @@ public constructors we infer the requirements of comparing the fields,
 including through recursive uses. Neither rule depends on which constructors
 today's callers happen to use.
 
-**Why distinguish a tie from `==`?** Ordering a `Float` puts all `NaN`s
-last, despite every relational test on a `NaN` being false. Testing
-`key /= key` used to find those keys. It also identifies *every* reading
-that contains a `NaN`, even readings from different sensors. Sorting and
-collections share `Order.compare`; equality has its own implementation.
-The compiler can check purity and types, not the order laws.
+**Why not compare `Float64` automatically?** Numerical equality says that
+negative and positive zero are equal. A test for contact at time zero
+shouldn't miss because the time came from dividing zero by a negative
+velocity. But their reciprocals have opposite signs. And numerical equality
+would make a set containing `NaN` unequal to itself. Use [predicates](library/Float64.md)
+for numbers and a key for data. A key distinguishes the zeros and makes
+all NaNs equal. Its order ties exactly where its equality holds.
 
 **Why return `Order` rather than `Bool`?** The first trial reused the
 calendar modules' `before?` functions. To distinguish a tie from a later
@@ -177,9 +181,9 @@ that extracting that block into a helper doesn't change what gets skipped.
 ## Equality, numbers and text
 
 **Sharing shouldn't be observable.** Function equality by identity would
-expose whether `adder(3)` allocates a closure. Even for comparable data,
-short-cutting equality on object identity makes `Box(nan) == Box(nan)` depend
-on whether the boxes were built once or twice. Deriving an *order* from
+expose whether `adder(3)` allocates a closure. Short-cutting equality on
+object identity can skip a user-defined comparison, making the result depend
+on whether a value was built once or twice. Deriving an *order* from
 constructor positions would make alphabetising a declaration change results.
 
 **Why checked 64-bit integers?** A fixed width suits the native target
@@ -196,6 +200,14 @@ avoids a choice of representation at every generic comparison and callback.
 Truncation to 64 bits would silently introduce wrapping. The minimum integer
 also needs special care in source: its positive magnitude doesn't fit, but
 making `-` part of the token would change subtraction and power precedence.
+
+**Why binary64 for approximation?** Repeated updates can grow the exact
+fraction for a running estimate indefinitely. Binary64 bounds the stored
+precision and gives basic operations, including square root, a portable
+rounding rule. A backend's power function doesn't give the same guarantee.
+Conversely, converting an exact price to binary64 can lose which side of a
+half-cent it was on. Keep exact inputs exact and [round once](language.md#recoverable-integer-arithmetic)
+where the application calls for it.
 
 **Why scalar values?** Code units expose the backend: JavaScript orders
 `"\u{1F600}"` before `"\u{FF5E}"`, UTF-8 the other way round. Allowing half
@@ -316,7 +328,7 @@ of a hand-written parser. Layout didn't disambiguate anything in the trials.
   Could a hash collection offer equality by contents without exposing
   insertion history through iteration, including effectful callbacks?
 - **Aliases.** `type Names = List<String>` is distinguishable from a wrapper.
-  `type Meters = Float` looks like a nullary constructor. How would aliases
+  `type Meters = Int` looks like a nullary constructor. How would aliases
   work without making parsing depend on scope or diagnostics pick a spelling?
 - **Library growth.** Adding a module like `Clock` can displace a user's module.
   Should packages or the library have a namespace? And `Option.to_result`
@@ -333,7 +345,7 @@ of a hand-written parser. Layout didn't disambiguate anything in the trials.
   than through LLVM. [Deploying one executable](compiler.md) leaves both
   options open. A second backend would also test what a user-declared
   foreign function can safely promise.
-- **Diagnostics.** In `f(x) + f(1.5) + x`, the use that fixes `x`'s type
+- **Diagnostics.** In `f(x) + f(1.5f64) + x`, the use that fixes `x`'s type
   doesn't mention `x`. Show that use or the whole chain? Neither side is
   necessarily the mistake. Rechecking only a failing declaration with a
   trace could keep successful checks cheap. Reporting independent modules'

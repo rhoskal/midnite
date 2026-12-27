@@ -1,0 +1,149 @@
+module Language.Float64Test exposing
+    ( division_by_zero
+    , gradual_underflow
+    , higher_order
+    , literal_rounding
+    , no_contraction
+    , no_reassociation
+    , no_reciprocal_substitution
+    , overflow
+    , square_root
+    , unordered
+    , zeros
+    )
+
+import Float64 as F exposing (Float64)
+import Order
+import Test
+
+
+smallest = 5.0e-324f64
+
+
+largest = 1.7976931348623157e308f64
+
+
+infinity = F.divide(1.0f64, 0.0f64)
+
+
+nan = F.divide(0.0f64, 0.0f64)
+
+
+fun keys(xs) =
+    List.map(xs, F.key)
+
+
+fun literal_rounding() =
+    # Halfway at one and just above it. The next midpoint rounds up
+    # instead of down: it is the upper neighbour that has an even last bit.
+    [ 1.00000000000000011102230246251565404236316680908203125f64
+    , 1.00000000000000011102230246251565404236316680908203126f64
+    , 1.00000000000000033306690738754696212708950042724609375f64
+    , 3.0e-324f64
+    , -0.0e400f64
+    ]
+    |> Test.equal_by(
+        keys,
+        ~expected =
+            [1.0f64, 1.0000000000000002f64, 1.0000000000000004f64, smallest, -0.0f64]
+    )
+
+
+fun division_by_zero() =
+    [ F.less?(0.0f64, infinity)
+    , F.less?(F.divide(1.0f64, -0.0f64), 0.0f64)
+    , F.nan?(nan)
+    , F.nan?(F.multiply(0.0f64, infinity))
+    , F.nan?(F.subtract(infinity, infinity))
+    , F.nan?(F.add(nan, 1.0f64))
+    ]
+    |> Test.equal(~expected = [True, True, True, True, True, True])
+
+
+fun overflow() =
+    [F.add(largest, largest), F.multiply(largest, -2.0f64)]
+    |> Test.equal_by(keys, ~expected = [infinity, F.negate(infinity)])
+
+
+fun gradual_underflow() =
+    [ F.subtract(2.2250738585072014e-308f64, 2.225073858507201e-308f64)
+    , F.divide(F.negate(smallest), 2.0f64)
+    , F.multiply(smallest, 1.5f64)
+    , F.add(smallest, smallest)
+    ]
+    |> Test.equal_by(keys, ~expected = [smallest, -0.0f64, 1.0e-323f64, 1.0e-323f64])
+
+
+# A fused operation would give -2^-54 instead of zero.
+fun offset(x : Float64) : Float64 =
+    F.multiply(F.add(1.0f64, x), F.subtract(1.0f64, x))
+    |> F.subtract(1.0f64)
+
+
+fun no_contraction() =
+    offset(F.divide(1.0f64, 134217728.0f64))
+    |> Test.equal_by(F.key, ~expected = 0.0f64)
+
+
+fun no_reassociation() =
+    F.add(1.0e20f64, F.add(-1.0e20f64, 1.0f64))
+    |> Test.equal_by(F.key, ~expected = 0.0f64)
+
+
+fun no_reciprocal_substitution() =
+    F.divide(smallest, smallest)
+    |> Test.equal_by(F.key, ~expected = 1.0f64)
+
+
+fun higher_order() =
+    List.fold([1.0e20f64, -1.0e20f64, 1.0f64], F.add, ~initial = 0.0f64)
+    |> Test.equal_by(F.key, ~expected = 1.0f64)
+
+
+fun square_root() =
+    [ F.sqrt(-0.0f64)
+    , F.sqrt(-1.0f64)
+    , F.sqrt(0.9999999999999999f64)
+    , F.sqrt(2.0f64)
+    , F.sqrt(smallest)
+    , F.sqrt(largest)
+    , F.sqrt(infinity)
+    ]
+    |> Test.equal_by(
+        keys,
+        ~expected =
+            [ -0.0f64
+            , nan
+            , 0.9999999999999999f64
+            , 1.4142135623730951f64
+            , 2.2227587494850775e-162f64
+            , 1.3407807929942596e154f64
+            , infinity
+            ]
+    )
+
+
+fun zeros() =
+    let
+        contact = F.divide(F.subtract(2.0f64, 2.0f64), -1.0f64)
+    in
+    [ F.equal?(contact, 0.0f64)
+    , F.at_most?(0.0f64, contact)
+    , F.compare(contact, 0.0f64) == Some(Order.Equal)
+    , F.key(contact) < F.key(0.0f64)
+    , F.key(F.negate(contact)) == F.key(0.0f64)
+    , F.key(F.abs(contact)) == F.key(0.0f64)
+    ]
+    |> Test.equal(~expected = [True, True, True, True, True, True])
+
+
+fun unordered() =
+    let
+        fun ordered?(x, y) =
+            F.equal?(x, y)
+                or F.less?(x, y)
+                or F.at_most?(x, y)
+                or F.compare(x, y) /= None
+    in
+    [ordered?(nan, nan), ordered?(0.0f64, nan), ordered?(nan, infinity)]
+    |> Test.equal(~expected = [False, False, False])

@@ -1,0 +1,340 @@
+# Float64
+
+Approximate binary arithmetic for measurements and numerical work.
+
+Write `import Float64 as F exposing (Float64)` to use `Float64` in a
+signature and `F.add(x, y)` in a calculation. The `f64` on a literal
+chooses this arithmetic even in a file without the import.
+
+Each operation rounds separately. Overflow can give an infinity and
+an undefined result such as zero divided by zero gives NaN (not a
+number). Neither stops the program.
+
+Use `equal?`, `less?` and `at_most?` for numerical comparisons. For
+data such as the keys of a map, use `key` instead.
+
+- `Float64`: An IEEE 754 binary64 number. The nearest representable number to a decimal literal needn't be exactly the number you wrote.
+- `Key`: A key with `Eq` and `Comparable`. Negative zero comes immediately before positive zero. All NaNs share one key after positive infinity.
+- `abs`: The absolute value. Either zero gives positive zero.
+- `add`: Add two numbers. Like subtraction, multiplication, division and square root, this rounds to the nearest representable result, breaking ties towards the one with an even last bit.
+- `at_most?`: Whether `left` is less than or equal to `right`. False if either is NaN.
+- `compare`: Compare two numbers. The two zeros tie. NaN is unordered.
+- `divide`: Divide `left` by `right`. A nonzero finite number divided by zero gives an infinity whose sign depends on both operands, including the zero.
+- `equal?`: Numerical equality, not a tolerance test. The two zeros compare equal. NaN compares equal to nothing, not even itself.
+- `finite?`: Whether `x` is neither an infinity nor NaN.
+- `from_int`: The nearest representable number, breaking ties towards an even last bit. A large integer can lose digits.
+- `from_string`: Read a finite number from the whole string. Write decimal digits, optionally preceded by `-`, optionally followed by a point and more digits. An exponent is `e` or `E`, an optional `+` or `-` and digits. Don't include whitespace, underscores or the source suffix `f64`.
+- `key`: Use a number as data, for example as a map key or a sort key.
+- `less?`: Whether `left` is less than `right`. False if either is NaN.
+- `multiply`: Multiply two numbers.
+- `nan?`: Whether `x` is NaN.
+- `negate`: Change the sign, even of zero.
+- `sqrt`: The square root. Negative zero stays negative zero. Numbers below zero give NaN.
+- `subtract`: Subtract `right` from `left`.
+- `to_int`: Round to an `Int` using the given rule. Like `truncate`, this gives `None` for a non-finite or out-of-range result. `Rounding.Exact` also gives `None` if the number has a fraction. It checks the number you have, not the digits it was read from.
+- `to_string`: Write the fewest significant digits that read back as the same finite number. Use exponent notation for decimal exponents below -6 or above 20. Otherwise keep a point even on whole numbers. The other results are `"Infinity"`, `"-Infinity"` and `"NaN"`, which `from_string` doesn't accept.
+- `truncate`: Drop the fraction. NaN, infinities and results outside `Int` give `None`.
+- `value`: The number the key represents, including the sign of zero.
+
+## `Float64`
+
+```midnite
+type Float64
+```
+
+An IEEE 754 binary64 number. The nearest representable number to a
+decimal literal needn't be exactly the number you wrote.
+
+```
+Float64.to_string(Float64.add(0.1f64, 0.2f64)) == "0.30000000000000004"
+```
+
+## `Key`
+
+```midnite
+type Key
+implement Eq for Key
+implement Comparable for Key
+```
+
+A key with `Eq` and `Comparable`. Negative zero comes immediately
+before positive zero. All NaNs share one key after positive infinity.
+
+```
+Float64.key(-0.0f64) < Float64.key(0.0f64)
+```
+
+## `abs`
+
+```midnite
+fun abs(x : Float64) : Float64
+```
+
+The absolute value. Either zero gives positive zero.
+
+```
+Float64.to_string(Float64.abs(-0.0f64)) == "0.0"
+```
+
+## `add`
+
+```midnite
+fun add(left : Float64, right : Float64) : Float64
+```
+
+Add two numbers. Like subtraction, multiplication, division and square
+root, this rounds to the nearest representable result, breaking ties
+towards the one with an even last bit.
+
+```
+Float64.equal?(Float64.add(1.25f64, 0.5f64), 1.75f64)
+```
+
+## `at_most?`
+
+```midnite
+fun at_most?(left : Float64, right : Float64) : Bool
+```
+
+Whether `left` is less than or equal to `right`. False if either is NaN.
+
+```
+Float64.at_most?(0.0f64, -0.0f64)
+```
+
+## `compare`
+
+```midnite
+fun compare(left : Float64, right : Float64) : Option<Order.Order>
+```
+
+Compare two numbers. The two zeros tie. NaN is unordered.
+
+```
+Float64.compare(-0.0f64, 0.0f64) == Some(Order.Equal)
+Float64.compare(Float64.sqrt(-1.0f64), 1.0f64) == None
+```
+
+## `divide`
+
+```midnite
+fun divide(left : Float64, right : Float64) : Float64
+```
+
+Divide `left` by `right`. A nonzero finite number divided by zero gives an
+infinity whose sign depends on both operands, including the zero.
+
+```
+Float64.to_string(Float64.divide(1.0f64, -0.0f64)) == "-Infinity"
+Float64.nan?(Float64.divide(0.0f64, 0.0f64))
+```
+
+## `equal?`
+
+```midnite
+fun equal?(left : Float64, right : Float64) : Bool
+```
+
+Numerical equality, not a tolerance test. The two zeros compare equal.
+NaN compares equal to nothing, not even itself.
+
+```
+Float64.equal?(-0.0f64, 0.0f64)
+let x = Float64.sqrt(-1.0f64) in not Float64.equal?(x, x)
+```
+
+## `finite?`
+
+```midnite
+fun finite?(x : Float64) : Bool
+```
+
+Whether `x` is neither an infinity nor NaN.
+
+```
+Float64.finite?(5.0e-324f64)
+not Float64.finite?(Float64.divide(1.0f64, 0.0f64))
+```
+
+## `from_int`
+
+```midnite
+fun from_int(n : Int) : Float64
+```
+
+The nearest representable number, breaking ties towards an even last
+bit. A large integer can lose digits.
+
+```
+Float64.truncate(Float64.from_int(9007199254740993)) == Some(9007199254740992)
+Float64.truncate(Float64.from_int(Int.max_value)) == None
+```
+
+## `from_string`
+
+```midnite
+fun from_string(text : String) : Option<Float64>
+```
+
+Read a finite number from the whole string. Write decimal digits,
+optionally preceded by `-`, optionally followed by a point and more
+digits. An exponent is `e` or `E`, an optional `+` or `-` and digits.
+Don't include whitespace, underscores or the source suffix `f64`.
+
+Round to the nearest representable number, breaking ties towards an
+even last bit. A tiny number can round to signed zero. Overflow and
+invalid text give `None`.
+
+```
+Float64.from_string("1E+3") |> Option.map(Float64.to_string) == Some("1000.0")
+Float64.from_string("-1e-400") |> Option.map(Float64.to_string) == Some("-0.0")
+Float64.from_string("1e400") |> Option.map(Float64.to_string) == None
+```
+
+## `key`
+
+```midnite
+fun key(x : Float64) : Key
+```
+
+Use a number as data, for example as a map key or a sort key.
+
+```
+Float64.key(Float64.sqrt(-1.0f64)) == Float64.key(Float64.divide(0.0f64, 0.0f64))
+```
+
+## `less?`
+
+```midnite
+fun less?(left : Float64, right : Float64) : Bool
+```
+
+Whether `left` is less than `right`. False if either is NaN.
+
+```
+Float64.less?(-1.0f64, 0.0f64)
+not Float64.less?(-0.0f64, 0.0f64)
+```
+
+## `multiply`
+
+```midnite
+fun multiply(left : Float64, right : Float64) : Float64
+```
+
+Multiply two numbers.
+
+```
+Float64.equal?(Float64.multiply(3.0f64, 0.5f64), 1.5f64)
+```
+
+## `nan?`
+
+```midnite
+fun nan?(x : Float64) : Bool
+```
+
+Whether `x` is NaN.
+
+```
+Float64.nan?(Float64.sqrt(-1.0f64))
+```
+
+## `negate`
+
+```midnite
+fun negate(x : Float64) : Float64
+```
+
+Change the sign, even of zero.
+
+```
+Float64.to_string(Float64.negate(0.0f64)) == "-0.0"
+```
+
+## `sqrt`
+
+```midnite
+fun sqrt(x : Float64) : Float64
+```
+
+The square root. Negative zero stays negative zero. Numbers below
+zero give NaN.
+
+```
+Float64.equal?(Float64.sqrt(2.25f64), 1.5f64)
+Float64.nan?(Float64.sqrt(-1.0f64))
+```
+
+## `subtract`
+
+```midnite
+fun subtract(left : Float64, right : Float64) : Float64
+```
+
+Subtract `right` from `left`.
+
+```
+Float64.equal?(Float64.subtract(1.25f64, 0.5f64), 0.75f64)
+```
+
+## `to_int`
+
+```midnite
+fun to_int(x : Float64, ~rounding : Rounding.Mode) : Option<Int>
+```
+
+Round to an `Int` using the given rule. Like `truncate`, this gives
+`None` for a non-finite or out-of-range result. `Rounding.Exact` also
+gives `None` if the number has a fraction. It checks the number you
+have, not the digits it was read from.
+
+```
+Float64.to_int(-2.5f64, ~rounding = Rounding.NearestEven) == Some(-2)
+Float64.to_int(-2.5f64, ~rounding = Rounding.NearestAway) == Some(-3)
+Float64.to_int(-2.5f64, ~rounding = Rounding.Exact) == None
+```
+
+## `to_string`
+
+```midnite
+fun to_string(x : Float64) : String
+```
+
+Write the fewest significant digits that read back as the same finite
+number. Use exponent notation for decimal exponents below -6 or above
+20. Otherwise keep a point even on whole numbers.
+The other results are `"Infinity"`, `"-Infinity"` and `"NaN"`, which
+`from_string` doesn't accept.
+
+```
+Float64.to_string(2.0f64) == "2.0"
+Float64.to_string(-0.0f64) == "-0.0"
+Float64.to_string(1.0e21f64) == "1e+21"
+Float64.to_string(Float64.sqrt(-1.0f64)) == "NaN"
+```
+
+## `truncate`
+
+```midnite
+fun truncate(x : Float64) : Option<Int>
+```
+
+Drop the fraction. NaN, infinities and results outside `Int` give `None`.
+
+```
+Float64.truncate(-2.75f64) == Some(-2)
+Float64.truncate(1.0e30f64) == None
+```
+
+## `value`
+
+```midnite
+fun value(k : Key) : Float64
+```
+
+The number the key represents, including the sign of zero.
+
+```
+Float64.to_string(Float64.value(Float64.key(-0.0f64))) == "-0.0"
+```

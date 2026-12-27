@@ -17,18 +17,18 @@ A conflicting import points back to the name the first import brought in.
 
   $ cat > clash.nite <<'EOF'
   > import Int exposing (to_string)
-  > import Float exposing (to_string)
+  > import Float64 exposing (to_string)
   > main = 0
   > EOF
   $ midnite check clash.nite 2> clash.txt
   [123]
   $ grep . clash.txt
-  clash.nite:2:24: error: `to_string` is already imported
-   2 | import Float exposing (to_string)
-     |                        ^^^^^^^^^
+  clash.nite:2:26: error: `to_string` is already imported
+   2 | import Float64 exposing (to_string)
+     |                          ^^^^^^^^^
    1 | import Int exposing (to_string)
      |                      ^^^^^^^^^ imports `to_string` from `Int`
-  hint: leave it out of this list and write `Float.to_string` for this one
+  hint: leave it out of this list and write `Float64.to_string` for this one
   midnite: could not compile clash.nite
 
 If the signature promises any type, show the constraint the comparison needs.
@@ -130,10 +130,10 @@ A parse error can carry a hint.
 Operators that Midnite spells differently are pointed out.
 
   $ midnite run slash.nite
-  slash.nite:1:18: error: `/` is not an operator in Midnite; write `div` to divide Ints or `/.` to divide Floats
+  slash.nite:1:10: error: `/` is not an operator in Midnite; write `div` to divide Ints or use `Float64.divide` for approximate division
   
-   1 | main : Float = 7 / 2
-     |                  ^
+   1 | main = 7 / 2
+     |          ^
   
   midnite: could not compile slash.nite
   [123]

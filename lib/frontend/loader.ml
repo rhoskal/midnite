@@ -34,7 +34,7 @@ let rec tree directory =
 let reserved =
   [
     "Int";
-    "Float";
+    "Float64";
     "String";
     "Bool";
     "List";
@@ -71,7 +71,6 @@ let reserved =
 let defaults =
   [
     ("Int", []);
-    ("Float", []);
     ("String", []);
     ("Char", []);
     ("Bytes", []);
@@ -468,6 +467,15 @@ let load_parsed ~library ~entry (entry_program : Ast.program) =
       (program : Ast.program) =
     let standard = origin = Standard in
     if standard then Hashtbl.replace standard_programs stem program;
+    if not standard then
+      List.iter
+        (fun (decl : Ast.type_decl) ->
+          if decl.constructors = [] then
+            Diagnostics.fail decl.location
+              ~hint:
+                "define the type in Midnite with `type Name = Constructor(…)`"
+              "only the standard library can declare a foreign type")
+        program.types;
     if not standard then
       List.iter
         (fun (group : Ast.effect_decl) ->

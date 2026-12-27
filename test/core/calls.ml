@@ -39,7 +39,7 @@ let printer () =
   let rec show (ty : Core.ty) : Type_checker.ty =
     match ty with
     | Int -> Int
-    | Float -> Float
+    | Float64 -> Float64 "Float64.Float64"
     | Char -> Char
     | String -> String
     | Bytes -> Bytes
@@ -69,7 +69,6 @@ let rec argument (arg : Evidence.argument) =
       ^
       match ty with
       | Integer -> "Int"
-      | Real -> "Float"
       | Character -> "Char"
       | Text -> "String"
       | Boolean -> "Bool"
@@ -205,7 +204,7 @@ let ordered (file : Type_checker.checked) decl =
   let list f xs = String.concat ", " (List.map f xs) in
   let literal = function
     | Int n -> Int64.to_string n
-    | Float n -> string_of_float n
+    | Float64 n -> string_of_float n
     | String s -> Printf.sprintf "%S" s
     | Char c -> Printf.sprintf "U+%04X" (Uchar.to_int c)
   in

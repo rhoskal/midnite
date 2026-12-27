@@ -30,8 +30,8 @@ and `List.all?` at the first `False`.
 - `partition`: The elements that `f` is `True` for and the others, as a pair of lists, each in the same order.
 - `range`: Consecutive integers, including both endpoints. If `from` is greater than `through`, the list is empty.
 - `reverse`: The same elements, from the last to the first.
-- `sort`: The elements in ascending order. Elements that tie keep their order. For `Float`s, any `NaN`s come last.
-- `sort_by`: The elements in ascending order of the keys that `f` gives them. Call `f` once per element, from first to last. Keep the original order among keys that tie, and put any `NaN` keys last.
+- `sort`: The elements in ascending order. Elements that tie keep their order.
+- `sort_by`: The elements in ascending order of the keys that `f` gives them. Call `f` once per element, from first to last. Keep the original order among keys that tie.
 - `take`: The first `count` elements, or the whole list when it has no more.
 - `to_string`: The `String` of the characters of a list, in order.
 - `unzip`: The first parts of the pairs and their second parts, as a pair of lists, each in the same order.
@@ -298,7 +298,6 @@ fun sort(list : List<a>) : List<a> where a : Comparable
 ```
 
 The elements in ascending order. Elements that tie keep their order.
-For `Float`s, any `NaN`s come last.
 
 ```
 List.sort([3, 1, 2, 1]) == [1, 1, 2, 3]
@@ -313,7 +312,7 @@ fun sort_by(list : List<a>, f : (a) uses e -> key) uses e : List<a> where key : 
 
 The elements in ascending order of the keys that `f` gives them.
 Call `f` once per element, from first to last. Keep the original order
-among keys that tie, and put any `NaN` keys last.
+among keys that tie.
 
 ```
 List.sort_by(["bee", "a", "ant"], String.length) == ["a", "bee", "ant"]

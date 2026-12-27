@@ -241,14 +241,14 @@ where that pattern matches every value: a pair, or a value of any type with
 one constructor.
 
   $ midnite run library/apart.nite
-  Pair("3 even, 4 odd", 25.0)
+  Pair("3 even, 4 odd", 25)
   $ midnite check library/apart.nite
-  type Point = Point(x : Float, y : Float)
+  type Point = Point(x : Int, y : Int)
   # derives Eq
   fun even?(n : Int) : Bool
   fun describe(numbers : List<Int>) : String
-  fun norm(point : Point) : Float
-  main : Pair<String, Float>
+  fun norm(point : Point) : Int
+  main : Pair<String, Int>
 
 `Unit` names no part, but each call still happens, once and in order. The
 last call in the block can still go round a loop.
@@ -444,7 +444,7 @@ Only the standard library declares a function that the compiler supplies.
   $ midnite run library/foreign.nite
   library/foreign.nite:1:1: error: only the standard library can declare a foreign function
   
-   1 | foreign fun sqrt(x : Float) : Float
+   1 | foreign fun sqrt(x : Float64) : Float64
      | ^^^^^^^
   
   hint: a foreign function is one that each backend of the compiler supplies; define `sqrt` in Midnite, with `fun sqrt(…) = …`

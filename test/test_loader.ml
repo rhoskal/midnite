@@ -144,7 +144,6 @@ let test_library_comes_first () =
       "midnite/Result.nite=Result";
       "midnite/Rounding.nite=Rounding";
       "midnite/Int.nite=Int";
-      "midnite/Float.nite=Float";
       "midnite/Char.nite=Char";
       "midnite/Function.nite=Function";
       "midnite/Order.nite=Order";
@@ -158,7 +157,7 @@ let test_library_comes_first () =
     (List.map described
        (loaded "main.nite" [ ("main.nite", "import Shape\nmain = 1"); shape ]));
   check (list bool) "which are the library's"
-    (List.init 13 (fun _ -> true) @ [ false; false ])
+    (List.init 12 (fun _ -> true) @ [ false; false ])
     (List.map
        (fun (file : Loader.file) -> file.origin = Standard)
        (loaded "main.nite" [ ("main.nite", "import Shape\nmain = 1"); shape ]))
@@ -186,14 +185,13 @@ let test_default_imports () =
     loaded "main.nite"
       [
         ( "main.nite",
-          "import Shape\nimport Float exposing (round, floor)\nmain = 1" );
+          "import Shape\nimport Float64 exposing (add, sqrt)\nmain = 1" );
         shape;
       ]
   in
   check (list string) "a script"
     [
       "*Int";
-      "*Float";
       "*String";
       "*Char";
       "*Bytes";
@@ -203,13 +201,12 @@ let test_default_imports () =
       "*Pair (Pair(..))";
       "*Unit (Unit(..))";
       "Shape";
-      "Float (round, floor)";
+      "Float64 (add, sqrt)";
     ]
     (imports_of "main.nite" files);
   check (list string) "a module"
     [
       "*Int";
-      "*Float";
       "*String";
       "*Char";
       "*Bytes";
@@ -253,8 +250,8 @@ let test_library_is_not_read () =
   let reads = ref [] in
   let texts =
     [
-      ("main.nite", "import Float exposing (round)\nmain = 1");
-      ("Float.nite", "this is not Midnite");
+      ("main.nite", "import Float64 exposing (sqrt)\nmain = 1");
+      ("Float64.nite", "this is not Midnite");
       ("Option.nite", "neither is this");
     ]
   in
@@ -313,12 +310,15 @@ let test_library_names () =
 (* Every file of the real library loads, and the foreign functions are where
    the reference says they are. *)
 let test_library_declares_foreign_functions () =
+  let files =
+    loaded "main.nite" [ ("main.nite", "import Float64\nmain = 1") ]
+  in
   let foreign name =
     let file =
       List.find
         (fun (file : Loader.file) ->
           file.origin = Standard && file.name = Some name)
-        (loaded "main.nite" [ ("main.nite", "main = 1") ])
+        files
     in
     List.map
       (fun (foreign : Ast.foreign_decl) -> foreign.name.node)
@@ -331,15 +331,30 @@ let test_library_declares_foreign_functions () =
       "checked_multiply";
       "checked_sum";
       "divide_product";
-      "to_float";
       "to_string";
       "as_char";
     ]
     (foreign "Int");
   check (list string) "Char" [ "to_int"; "to_string" ] (foreign "Char");
-  check (list string) "Float"
-    [ "round"; "floor"; "ceiling"; "truncate"; "to_string" ]
-    (foreign "Float");
+  check (list string) "Float64"
+    [
+      "add";
+      "subtract";
+      "multiply";
+      "divide";
+      "negate";
+      "abs";
+      "sqrt";
+      "finite?";
+      "equal?";
+      "less?";
+      "at_most?";
+      "from_int";
+      "truncate";
+      "from_string";
+      "to_string";
+    ]
+    (foreign "Float64");
   check (list string) "String"
     [
       "length";
@@ -353,8 +368,6 @@ let test_library_declares_foreign_functions () =
       "to_lower";
       "int?";
       "as_int";
-      "float?";
-      "as_float";
       "contains?";
       "starts_with?";
       "ends_with?";
@@ -406,7 +419,6 @@ let test_other_names_are_kept () =
   check (list string) "the imports of the entry"
     [
       "*Int";
-      "*Float";
       "*String";
       "*Char";
       "*Bytes";
@@ -899,11 +911,15 @@ let () =
             (loads [ "main.nite" ] ~library:bools "main.nite"
                [ ("main.nite", "import Bool\nmain = 1") ]);
           test_case "a file named like a module of it can be the entry" `Quick
-            (loads [ "Float.nite" ] "Float.nite" [ ("Float.nite", "main = 1") ]);
+            (loads [ "Float64.nite" ] "Float64.nite"
+               [ ("Float64.nite", "main = 1") ]);
           test_case "a module of it is not the file of that name" `Quick
             (fails_with
-               "Float.nite:1:8: `Float` is the name of a standard module"
-               "Float.nite"
+               "Float64.nite:1:8: `Float64` is the name of a standard module"
+               "Float64.nite"
+               [ ("Float64.nite", "module Float64 exposing (main)\nmain = 1") ]);
+          test_case "Float is available to a program" `Quick
+            (loads [ "Float.nite=Float" ] "Float.nite"
                [ ("Float.nite", "module Float exposing (main)\nmain = 1") ]);
           test_case
             "a missing header belongs to the module, not a synthetic import"
@@ -953,18 +969,18 @@ let () =
         [
           test_case "one that lists a name adds to the default" `Quick
             (loads [ "main.nite" ] "main.nite"
-               [ ("main.nite", "import Float exposing (round)\nmain = 1") ]);
+               [ ("main.nite", "import Char exposing (to_int)\nmain = 1") ]);
           test_case "one that lists nothing" `Quick
-            (fails_with "main.nite:1:8: `Float` is imported in every file"
+            (fails_with "main.nite:1:8: `Char` is imported in every file"
                "main.nite"
-               [ ("main.nite", "import Float\nmain = 1") ]);
+               [ ("main.nite", "import Char\nmain = 1") ]);
           test_case "one that lists nothing gets a hint" `Quick
             (hints
-               "leave this line out; to use a name of `Float` without the \
-                module in front, list it, as in `import Float exposing \
-                (ceiling)`"
+               "leave this line out; to use a name of `Char` without the \
+                module in front, list it, as in `import Char exposing \
+                (digit?)`"
                "main.nite"
-               [ ("main.nite", "import Float\nmain = 1") ]);
+               [ ("main.nite", "import Char\nmain = 1") ]);
           test_case "one of a module that has no functions" `Quick
             (hints "leave this line out" "main.nite"
                [ ("main.nite", "import Unit\nmain = 1") ]);
@@ -1018,30 +1034,30 @@ let () =
                  ("main.nite", "import Option exposing (Option, map)\nmain = 1");
                ]);
           test_case "a default module is imported once by hand" `Quick
-            (fails_with "main.nite:2:8: `Float` is already imported" "main.nite"
+            (fails_with "main.nite:2:8: `Char` is already imported" "main.nite"
                [
                  ( "main.nite",
-                   "import Float exposing (round)\n\
-                    import Float exposing (floor)\n\
+                   "import Char exposing (to_int)\n\
+                    import Char exposing (to_string)\n\
                     main = 1" );
                ]);
           test_case "a default module keeps its name" `Quick
-            (fails_with "main.nite:1:17: `Float` cannot be given another name"
+            (fails_with "main.nite:1:16: `Char` cannot be given another name"
                "main.nite"
-               [ ("main.nite", "import Float as F\nmain = 1") ]);
+               [ ("main.nite", "import Char as C\nmain = 1") ]);
           test_case "a default module keeps its name, with a hint" `Quick
             (hints
-               "every file has `Float` without an import, and it would still \
-                be there beside `F`; leave this line out, and write \
-                `Float.name` for a name of the module"
+               "every file has `Char` without an import, and it would still be \
+                there beside `C`; leave this line out, and write `Char.name` \
+                for a name of the module"
                "main.nite"
-               [ ("main.nite", "import Float as F\nmain = 1") ]);
+               [ ("main.nite", "import Char as C\nmain = 1") ]);
           test_case "a default module that lists names keeps its name" `Quick
             (hints
-               "every file has `Float` without an import, and it would still \
-                be there beside `F`; leave `as F` out"
+               "every file has `Char` without an import, and it would still be \
+                there beside `C`; leave `as C` out"
                "main.nite"
-               [ ("main.nite", "import Float as F exposing (round)\nmain = 1") ]);
+               [ ("main.nite", "import Char as C exposing (to_int)\nmain = 1") ]);
           test_case "a default type's module keeps its name" `Quick
             (fails_with "main.nite:1:18: `Option` cannot be given another name"
                "main.nite"
@@ -1049,6 +1065,12 @@ let () =
         ] );
       ( "foreign declarations",
         [
+          test_case "a program cannot invent a scalar type" `Quick
+            (fails_with
+               "main.nite:1:1: only the standard library can declare a foreign \
+                type"
+               "main.nite"
+               [ ("main.nite", "foreign type Distance\nmain = 1") ]);
           test_case "a program cannot invent a scheduler requirement" `Quick
             (fails_with
                "main.nite:1:1: only the standard library can declare a foreign \
@@ -1061,7 +1083,8 @@ let () =
                 function"
                "main.nite"
                [
-                 ("main.nite", "foreign fun sqrt(x : Float) : Float\nmain = 1");
+                 ( "main.nite",
+                   "foreign fun sqrt(x : Float64) : Float64\nmain = 1" );
                ]);
           test_case "one in a program gets a hint" `Quick
             (hints
@@ -1069,7 +1092,8 @@ let () =
                 supplies; define `sqrt` in Midnite, with `fun sqrt(…) = …`"
                "main.nite"
                [
-                 ("main.nite", "foreign fun sqrt(x : Float) : Float\nmain = 1");
+                 ( "main.nite",
+                   "foreign fun sqrt(x : Float64) : Float64\nmain = 1" );
                ]);
           test_case "one in a module of a program" `Quick
             (fails_with
@@ -1081,7 +1105,7 @@ let () =
                  ( "Shape.nite",
                    "module Shape exposing (area)\n\
                     area = 1\n\
-                    foreign fun sqrt(x : Float) : Float" );
+                    foreign fun sqrt(x : Float64) : Float64" );
                ]);
           test_case "the library declares them" `Quick
             test_library_declares_foreign_functions;

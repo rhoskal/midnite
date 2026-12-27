@@ -6,12 +6,12 @@ value. It changes neither the answer nor the signatures.
   Celsius(100.0)
   $ midnite check documented/Temperature.nite
   type Temperature =
-    | Celsius(Float)
-    | Fahrenheit(Float)
-  # derives Eq
+    | Celsius(Float64)
+    | Fahrenheit(Float64)
   freezing : Temperature
   fun to_celsius(temperature : Temperature) : Temperature
-  fun scale(degrees : Float) : Float
+  fun scale(n : Float64) : Float64
+  fun degrees(temperature : Temperature) : String
 
 An empty line between a doc comment and a declaration leaves it documenting
 nothing, and a doc comment is not for the end of a line of code.
@@ -137,7 +137,7 @@ The reference of the standard library comes out of the compiler.
   Date.md
   Env.md
   File.md
-  Float.md
+  Float64.md
   Function.md
   Http.Server.md
   Http.md
@@ -331,12 +331,12 @@ module would, so a call that the function no longer takes gets into no
 reference. `midnite test` runs them, and no other command reads one.
 
   $ midnite check documented/Dial.nite
-  fun nearest(degrees : Float, ~step : Int) : Int
+  fun nearest(degrees : F.Float64, ~step : Int) : Option<Int>
   $ midnite docs documented/Dial.nite -o reference/dial
-  documented/Dial.nite:8:23: error: the argument `step` of `Dial.nearest` is passed by name
+  documented/Dial.nite:11:26: error: the argument `step` of `Dial.nearest` is passed by name
   
-   8 | ## Dial.nearest(23.0, 5) == 25
-     |                       ^
+   11 | ## Dial.nearest(23.0f64, 5) == Some(25)
+      |                          ^
   
   hint: write `~step = …`
   
@@ -479,7 +479,7 @@ An empty project isn't a passing test run. The library is selected alone.
 The examples of the standard library hold.
 
   $ midnite test --library
-  The 450 examples of the standard library are `True`
+  The 470 examples of the standard library are `True`
 
 Every page is written beside the index, so no module can have its name.
 

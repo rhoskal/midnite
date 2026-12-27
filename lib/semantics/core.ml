@@ -6,7 +6,7 @@ type variable = string option * int
 
 type ty =
   | Int
-  | Float
+  | Float64
   | String
   | Char
   | Bytes
@@ -99,7 +99,7 @@ let provider file name = Names.find file.providers name
 let type_of file (expr : Ast.expr) =
   match expr.node with
   | Int _ -> Int
-  | Float _ -> Float
+  | Float64 _ -> Float64
   | String _ -> String
   | Char _ -> Char
   | Var _ | QualifiedVar _ -> (reference file expr).typ
@@ -160,8 +160,8 @@ let field p label index = Queue.add (label, index) p.fields
 
 let record p (expr : Ast.expr) ty =
   match expr.node with
-  | Int _ | Float _ | String _ | Char _ | Var _ | QualifiedVar _ | Constructor _
-  | QualifiedConstructor _ ->
+  | Int _ | Float64 _ | String _ | Char _ | Var _ | QualifiedVar _
+  | Constructor _ | QualifiedConstructor _ ->
       ()
   | _ -> Queue.add (expr, ty) p.expressions
 
@@ -197,7 +197,7 @@ let freeze ~owner ~known_as =
     Dynarray.add_last types ty;
     index
   in
-  let int = add Int and float = add Float in
+  let int = add Int and float64 = add Float64 in
   let string = add String and char = add Char and bytes = add Bytes in
   let intern shape =
     match Shapes.find_opt shapes shape with
@@ -219,7 +219,7 @@ let freeze ~owner ~known_as =
     let rec index ty =
       match Types.resolve ty with
       | Int -> int
-      | Float -> float
+      | Float64 _ -> float64
       | String -> string
       | Char -> char
       | Bytes -> bytes

@@ -82,9 +82,20 @@ fun custom_constraint() =
     |> Test.equal(~expected = [2, 3])
 
 
-# Sharing byte storage must not shortcut equality of the enclosing value.
+# Deliberately non-reflexive to detect an identity shortcut: sharing byte
+# storage must not bypass a field's chosen comparison.
+type Probe = Probe
+
+
+implement Eq for Probe = never?
+
+
+fun never?(_, _) =
+    False
+
+
 fun shared_record() =
     let
-        value = Pair(Bytes.empty(), 0.0 /. 0.0)
+        value = Pair(Bytes.empty(), Probe)
     in
     Test.equal(value == value, ~expected = False)

@@ -1,4 +1,6 @@
-type Summary = Summary(Result<Int, String>, Result<Int, String>, Option<Float>, Option<Float>)
+import Float64 as F exposing (Float64)
+
+type Summary = Summary(Result<Int, String>, Result<Int, String>, Option<Float64>, Option<Float64>)
 
 # Half of an even number, or why an odd one has none.
 fun half(n) =
@@ -16,4 +18,4 @@ fun or_zero(result) =
   | Err(_) -> 0
   end
 
-main = Summary(half(8), half(7), first([Int.to_float(or_zero(half(6)))]), first([]))
+main = Summary(half(8), half(7), first([F.from_int(or_zero(half(6)))]), first([]))

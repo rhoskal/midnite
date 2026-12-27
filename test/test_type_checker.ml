@@ -226,7 +226,7 @@ let test_library_pipes_through_two_calls () =
   let is_function (callee : Ast.expr) =
     match callee.node with
     | Var _ | QualifiedVar _ -> true
-    | Int _ | Float _ | String _ | Char _ | List _ | Constructor _
+    | Int _ | Float64 _ | String _ | Char _ | List _ | Constructor _
     | QualifiedConstructor _ | Unary _ | Binary _ | Call _ | Pipe _ | Access _
     | Update _ | If _ | Let _ | Lambda _ | Match _ | Handle _ ->
         false
@@ -1054,16 +1054,16 @@ let files_have_docs ?library expected files () =
 let shape =
   ( "Shape.nite",
     "module Shape exposing (Shape(..), Size, area, unit, big)\n\
-     type Shape = Circle(Float) | Rectangle(Float, Float)\n\
+     type Shape = Circle(Int) | Rectangle(Int, Int)\n\
      type Size = Small | Big\n\
      type Hidden = Hidden(Int)\n\
-     unit = Circle(1.0)\n\
+     unit = Circle(1)\n\
      big = Big\n\
      secret = 42\n\
      fun area(shape) =\n\
     \  match shape with\n\
-    \  | Circle(radius) -> 3.0 *. radius *. radius\n\
-    \  | Rectangle(width, height) -> width *. height\n\
+    \  | Circle(radius) -> 3 * radius * radius\n\
+    \  | Rectangle(width, height) -> width * height\n\
     \  end" )
 
 (* A program whose entry is [source] and imports {!shape}. *)
@@ -1095,9 +1095,9 @@ let with_geometry source = [ geometry; drawing; ("main.nite", source) ]
 let geometry_points =
   ( "Points.nite",
     "module Points exposing (Point(..), Hidden, origin, hidden)\n\
-     type Point = Point(x : Float, y : Float)\n\
+     type Point = Point(x : Int, y : Int)\n\
      type Hidden = Hidden(value : Int)\n\
-     origin = Point(x = 0.0, y = 0.0)\n\
+     origin = Point(x = 0, y = 0)\n\
      hidden = Hidden(value = 1)" )
 
 (* A program whose entry is [source] and imports {!geometry_points}. *)
@@ -1185,7 +1185,7 @@ let test_what_a_file_imports () =
         ( "main.nite",
           "import Shape exposing (Shape(..), Size, area)\n\
            import A\n\
-           main = area(Circle(1.0))" );
+           main = area(Circle(1))" );
       ]
   in
   let names standard =
@@ -1208,7 +1208,6 @@ let test_what_a_file_imports () =
       Some "Result";
       Some "Rounding";
       Some "Int";
-      Some "Float";
       Some "Char";
       Some "Function";
       Some "Order";
@@ -1224,7 +1223,6 @@ let test_what_a_file_imports () =
     "imports"
     [
       ("Int", [], []);
-      ("Float", [], []);
       ("String", [], []);
       ("Char", [], []);
       ("Bytes", [], []);
@@ -1352,8 +1350,8 @@ let test_printed_types () =
     [
       "Mine = Mine as Mine(Shape.Shape)";
       "Shape.Hidden = Hidden as Shape.Hidden(Int)";
-      "Shape.Shape = Circle as Shape.Circle(Float) | Rectangle as \
-       Shape.Rectangle(Float, Float)";
+      "Shape.Shape = Circle as Shape.Circle(Int) | Rectangle as \
+       Shape.Rectangle(Int, Int)";
       "Shape.Size = Small as Shape.Small | Big as Shape.Big";
     ]
     (printed
@@ -1361,15 +1359,15 @@ let test_printed_types () =
   check (list string) "by the names an import lists"
     [
       "Shape.Hidden = Hidden as Shape.Hidden(Int)";
-      "Shape = Circle as Circle(Float) | Rectangle as Rectangle(Float, Float)";
+      "Shape = Circle as Circle(Int) | Rectangle as Rectangle(Int, Int)";
       "Size = Small as Shape.Small | Big as Shape.Big";
     ]
     (printed (with_shape "import Shape exposing (Shape(..), Size)\nmain = 1"));
   check (list string) "under the name the entry calls the module"
     [
       "Form.Hidden = Hidden as Form.Hidden(Int)";
-      "Form.Shape = Circle as Form.Circle(Float) | Rectangle as \
-       Form.Rectangle(Float, Float)";
+      "Form.Shape = Circle as Form.Circle(Int) | Rectangle as \
+       Form.Rectangle(Int, Int)";
       "Size = Small as Form.Small | Big as Form.Big";
     ]
     (printed
@@ -1377,8 +1375,8 @@ let test_printed_types () =
   check (list string) "under the whole name of a module in a directory"
     [
       "Geometry.Shape.Hidden = Hidden as Geometry.Shape.Hidden(Int)";
-      "Geometry.Shape.Shape = Circle as Geometry.Shape.Circle(Float) | \
-       Rectangle as Geometry.Shape.Rectangle(Float, Float)";
+      "Geometry.Shape.Shape = Circle as Geometry.Shape.Circle(Int) | Rectangle \
+       as Geometry.Shape.Rectangle(Int, Int)";
       "Geometry.Shape.Size = Small as Geometry.Shape.Small | Big as \
        Geometry.Shape.Big";
     ]
@@ -1442,12 +1440,12 @@ let example =
    main : Int =\n\
   \  twice(compose(fn (x) -> x + 1, fn (x) -> x * 2), 5)\n\
   \  + (if identity(True) then identity(1) else 0)\n\
-  \  + Float.round(apply(Int.to_float, 2))"
+  \  + apply(Char.to_int, 'a')"
 
 (* Types that many tests declare. Each is one line, so a test that starts with
    two of them has its own source on line 3. [Option] is not among them: it
    is the one of the standard library, which every file has. *)
-let shape_type = "type Shape = Circle(Float) | Rectangle(Float, Float)\n"
+let shape_type = "type Shape = Circle(Int) | Rectangle(Int, Int)\n"
 let tree_type = "type Tree<a> = Leaf | Node(Tree<a>, a, Tree<a>)\n"
 let pair_type = "type Both<a, b> = Both(a, b)\n"
 let handler_type = "type Handler = Handler((Int) -> Int)\n"
@@ -1456,11 +1454,10 @@ let handler_type = "type Handler = Handler((Int) -> Int)\n"
 let marked = "type Marked<p, a> = Here(a) | More(Marked<List<p>, a>)\n"
 
 (* Types whose constructors name their data. *)
-let point_type = "type Point = Point(x : Float, y : Float)\n"
+let point_type = "type Point = Point(x : Int, y : Int)\n"
 
 let named_shape_type =
-  "type Shape = Circle(radius : Float) | Rectangle(width : Float, height : \
-   Float)\n"
+  "type Shape = Circle(radius : Int) | Rectangle(width : Int, height : Int)\n"
 
 (* Two records that share the names of two fields, and one that is generic. *)
 let user_type = "type User = User(name : String, active : Bool, count : Int)\n"
@@ -1510,12 +1507,12 @@ let generic_contains =
 
 (* The program that custom types were built for. *)
 let shapes =
-  "type Shape = Circle(Float) | Rectangle(Float, Float)\n\
+  "type Shape = Circle(Int) | Rectangle(Int, Int)\n\
    type Tree<a> = Leaf | Node(Tree<a>, a, Tree<a>)\n\
    fun area(shape) =\n\
   \  match shape with\n\
-  \  | Circle(radius) -> 3.0 *. radius *. radius\n\
-  \  | Rectangle(width, height) -> width *. height\n\
+  \  | Circle(radius) -> 3 * radius * radius\n\
+  \  | Rectangle(width, height) -> width * height\n\
   \  end\n\
    fun insert(tree, value : Int) =\n\
   \  match tree with\n\
@@ -1538,8 +1535,8 @@ let shapes =
   \  end\n\
    main =\n\
   \  with_default(smallest(insert(insert(insert(Leaf, 5), 3), 8)), 0)\n\
-  \  + Float.round(area(Rectangle(2.0, 3.5)))\n\
-  \  + (if Some(Circle(1.0)) == Some(Circle(1.0)) then 1 else 0)"
+  \  + area(Rectangle(2, 3))\n\
+  \  + (if Some(Circle(1)) == Some(Circle(1)) then 1 else 0)"
 
 (* Check both operands after inference, not the choice of runtime helper. *)
 let comparisons expected source () =
@@ -1547,7 +1544,7 @@ let comparisons expected source () =
   let rec describe (ty : Core.ty) =
     match ty with
     | Int -> "Int"
-    | Float -> "Float"
+    | Float64 -> "Float64.Float64"
     | String -> "String"
     | Char -> "Char"
     | Bytes -> "Bytes"
@@ -1673,7 +1670,7 @@ let test_type_declarations () =
       check
         (list (pair string (list string)))
         "constructors"
-        [ ("Circle", [ "Float" ]); ("Rectangle", [ "Float"; "Float" ]) ]
+        [ ("Circle", [ "Int" ]); ("Rectangle", [ "Int"; "Int" ]) ]
         (constructors shape);
       check int "where it is declared" 2 shape.declared_at.position.line
   | _ -> fail "expected two type declarations"
@@ -1766,35 +1763,28 @@ let () =
                "main = match -9223372036854775808 with | \
                 -0x8000_0000_0000_0000 -> -0o1_000_000_000_000_000_000_000 | _ \
                 -> 0 end");
-          test_case "an Int in hexadecimal is not a Float" `Quick
-            (rejects "1:8: `+.` needs a Float on each side, but this is an Int"
-               "main = 0x10 +. 1.0");
-          test_case "a Float is written in decimal" `Quick
-            (hints
-               "`+.` works on Floats; use `+` for Ints, or write this number \
-                as `16.0`"
-               "main = 0x10 +. 1.0");
-          test_case "float arithmetic" `Quick
-            (accepts "Float" "main = 1.5 +. 2.0 *. 3.0 -. 4.0 /. 2.0 ^. 2.0");
-          test_case "a Float with an exponent" `Quick
-            (accepts "Float" "main = 1.5e3 +. -2.0e-3 *. 6.02214076e23");
-          test_case "a Float with an exponent is not an Int" `Quick
-            (rejects "1:8: `+` needs an Int on each side, but this is a Float"
-               "main = 2.0e3 + 1");
+          test_case "f64 in a hexadecimal integer is three digits" `Quick
+            (accepts "Int" "main = 0x1f64 + 1");
+          test_case "a Float64 literal needs no import" `Quick
+            (accepts "Float64.Float64" "main = 1.5e3f64");
+          test_case "an import does not change the type of Int arithmetic"
+            `Quick
+            (accepts "Int" "import Float64\nmain = 2 + 3 * 4");
+          test_case "a Float64 with an exponent is not an Int" `Quick
+            (rejects
+               "1:8: `+` needs an Int on each side, but this is a \
+                Float64.Float64"
+               "main = 2.0e3f64 + 1");
           test_case "negation" `Quick (accepts "Int" "main = -(1 + 2)");
-          test_case "float negation" `Quick
-            (accepts "Float" "x = 1.5\nmain = -.x");
-          test_case "dotted minus on a float literal" `Quick
-            (accepts "Float" "main = -.1.5");
-          test_case "negative float literal" `Quick
-            (accepts "Float" "main = -1.5");
-          test_case "negative float literal in float arithmetic" `Quick
-            (accepts "Float" "main = 2.0 *. -1.5 +. -0.5");
-          test_case "negative float literal under a power" `Quick
-            (accepts "Float" "main = -2.0 ^. 2.0");
+          test_case "a negative Float64 literal" `Quick
+            (accepts "Float64.Float64" "main = -1.5f64");
+          test_case "named negation also takes variables" `Quick
+            (accepts "F.Float64"
+               "import Float64 as F\nx = 1.5f64\nmain = F.negate(x)");
           test_case "comparison of ints" `Quick (accepts "Bool" "main = 1 < 2");
-          test_case "comparison of floats" `Quick
-            (accepts "Bool" "main = 1.0 >= 2.0");
+          test_case "no implicit comparison of Float64 values" `Quick
+            (rejects "1:8: `>=` can't compare values of type `Float64.Float64`"
+               "main = 1.0f64 >= 2.0f64");
           test_case "equality of bools" `Quick
             (accepts "Bool" "main = True /= False");
           test_case "boolean operators" `Quick
@@ -1805,11 +1795,15 @@ let () =
             (rejects "1:12: `+` needs an Int on each side, but this is a Bool"
                "main = 1 + True");
           test_case "int operator on a float" `Quick
-            (rejects "1:12: `+` needs an Int on each side, but this is a Float"
-               "main = 1 + 2.5");
-          test_case "float operator on an int" `Quick
-            (rejects "1:15: `*.` needs a Float on each side, but this is an Int"
-               "main = 1.5 *. 2");
+            (rejects
+               "1:12: `+` needs an Int on each side, but this is a \
+                Float64.Float64"
+               "main = 1 + 2.5f64");
+          test_case "no implicit widening of an Int" `Quick
+            (rejects
+               "2:27: argument 2 of `F.multiply` must be a F.Float64, but this \
+                is an Int"
+               "import Float64 as F\nmain = F.multiply(1.5f64, 2)");
           test_case "boolean operator on an int" `Quick
             (rejects "1:8: `and` needs a Bool on each side, but this is an Int"
                "main = 1 and True");
@@ -1817,13 +1811,15 @@ let () =
             (rejects "1:12: `not` needs a Bool, but this is an Int"
                "main = not 1");
           test_case "minus on a float that is not a literal" `Quick
-            (rejects "2:9: `-` needs an Int, but this is a Float"
-               "x = 1.5\nmain = -x");
+            (rejects "2:9: `-` needs an Int, but this is a Float64.Float64"
+               "x = 1.5f64\nmain = -x");
           test_case "minus on a parenthesized float" `Quick
-            (rejects "1:9: `-` needs an Int, but this is a Float"
-               "main = -(1.5)");
-          test_case "float minus on an int" `Quick
-            (rejects "1:10: `-.` needs a Float, but this is an Int" "main = -.1");
+            (rejects "1:9: `-` needs an Int, but this is a Float64.Float64"
+               "main = -(1.5f64)");
+          test_case "an imported function cannot implicitly widen a literal"
+            `Quick
+            (hints "write this number as `16.0f64`"
+               "import Float64 exposing (sqrt)\nmain = sqrt(0x10)");
           test_case "equality across types" `Quick
             (rejects
                "1:13: `==` compares two values of the same type, but the left \
@@ -1832,151 +1828,253 @@ let () =
           test_case "ordering across types" `Quick
             (rejects
                "1:12: `<` compares two values of the same type, but the left \
-                side is an Int and the right side is a Float"
-               "main = 1 < 2.0");
+                side is an Int and the right side is a Float64.Float64"
+               "main = 1 < 2.0f64");
           test_case "ordering of bools" `Quick
             (rejects
                "1:8: `<` needs a type that implements `Comparable`, but this \
                 is a Bool"
                "main = True < False");
           test_case "int division on floats" `Quick
-            (rejects "1:8: `div` needs an Int on each side, but this is a Float"
-               "main = 7.0 div 2.0");
+            (rejects
+               "1:8: `div` needs an Int on each side, but this is a \
+                Float64.Float64"
+               "main = 7.0f64 div 2.0f64");
           test_case "mod on floats" `Quick
-            (rejects "1:8: `mod` needs an Int on each side, but this is a Float"
-               "main = 7.5 mod 2.0");
+            (rejects
+               "1:8: `mod` needs an Int on each side, but this is a \
+                Float64.Float64"
+               "main = 7.5f64 mod 2.0f64");
           test_case "int power on a float" `Quick
-            (rejects "1:8: `^` needs an Int on each side, but this is a Float"
-               "main = 2.0 ^ 3");
-          test_case "float power on an int" `Quick
-            (rejects "1:15: `^.` needs a Float on each side, but this is an Int"
-               "main = 2.0 ^. 3");
-          test_case "float division on ints" `Quick
-            (rejects "1:8: `/.` needs a Float on each side, but this is an Int"
-               "main = 7 /. 2");
+            (rejects
+               "1:8: `^` needs an Int on each side, but this is a \
+                Float64.Float64"
+               "main = 2.0f64 ^ 3");
+          test_case "there is no approximate power to suggest" `Quick
+            (has_no_hint "main = 2.0f64 ^ 3");
         ] );
       ( "hints",
         [
-          test_case "points to the float operator" `Quick
-            (hints "`+` works on Ints; use `+.` for Floats" "main = 1.5 + 2.5");
-          test_case "points to the int operator and the float literal" `Quick
+          test_case "points to the named operation and the import" `Quick
             (hints
-               "`*.` works on Floats; use `*` for Ints, or write this number \
-                as `2.0`"
-               "main = 1.5 *. 2");
-          test_case "points to the int operator and Int.to_float" `Quick
+               "`+` works on Ints; use `Float64.add(x, y)` for two Float64 \
+                values after `import Float64`"
+               "main = 1.5f64 + 2.5f64");
+          test_case "points to division by the imported name" `Quick
             (hints
-               "`*.` works on Floats; use `*` for Ints, or convert this Int \
-                with `Int.to_float(…)`"
-               "n = 2\nmain = 1.5 *. n");
-          test_case "points to float division" `Quick
-            (hints "`div` works on Ints; use `/.` for Floats"
-               "main = 7.0 div 2.0");
-          test_case "points to int division" `Quick
+               "`div` works on Ints; use `F.divide(x, y)` for two Float64 \
+                values"
+               "import Float64 as F\nmain = 7.0f64 div 2.0f64");
+          test_case "suggests named negation" `Quick
+            (hints "use `F.negate(x)` to negate a Float64"
+               "import Float64 as F\nx = 1.5f64\nmain = -x");
+          test_case "suggests from_int for an argument" `Quick
+            (hints "convert this Int with `F.from_int(…)`"
+               "import Float64 as F\nn = 3\nmain = F.sqrt(n)");
+          test_case "suggests handling a failed conversion" `Quick
+            (hints "use `F.truncate(…)` to drop the fraction and handle `None`"
+               "import Float64 as F\nmain : Int = F.divide(7.0f64, 2.0f64)");
+          test_case "points to both notions of equality" `Quick
             (hints
-               "`/.` works on Floats; use `div` for Ints, or write this number \
-                as `7.0`"
-               "main = 7 /. 2");
-          test_case "points to float power" `Quick
-            (hints "`^` works on Ints; use `^.` for Floats" "main = 2.0 ^ 3");
-          test_case "suggests float negation" `Quick
-            (hints "use `-.` to negate a Float" "x = 1.5\nmain = -x");
-          test_case "suggests int negation" `Quick
-            (hints "use `-` to negate an Int, or write this number as `1.0`"
-               "main = -.1");
-          test_case "suggests Int.to_float for an argument" `Quick
-            (hints "convert this Int with `Int.to_float(…)`"
-               "fun half(x : Float) : Float = x /. 2.0\nn = 3\nmain = half(n)");
-          test_case "suggests rounding for an annotation" `Quick
-            (hints
-               "convert this Float with `Float.round(…)`, `Float.floor(…)`, \
-                `Float.ceiling(…)` or `Float.truncate(…)`"
-               "main : Int = 7.0 /. 2.0");
-          test_case "suggests rounding for a return value" `Quick
-            (hints
-               "convert this Float with `Float.round(…)`, `Float.floor(…)`, \
-                `Float.ceiling(…)` or `Float.truncate(…)`"
-               "fun f(x : Float) : Int = x\nmain = 1");
-        ] );
-      ( "the functions of Int and Float",
-        [
-          test_case "Int.to_float" `Quick
-            (accepts "Float" "main = Int.to_float(7) /. 2.0");
-          test_case "float to int" `Quick
-            (accepts "Int"
-               "main = Float.round(2.5) + Float.floor(2.5) + \
-                Float.ceiling(2.5) + Float.truncate(2.5)");
-          test_case "do not disturb the order of top-level values" `Quick
-            (accepts "Float"
-               "main = Int.to_float(total)\ntotal = Float.round(2.5)");
-          test_case "argument of the wrong type" `Quick
-            (rejects
-               "1:20: argument 1 of `Float.round` must be a Float, but this is \
-                an Int"
-               "main = Float.round(2)");
-          test_case "converting what is already a float" `Quick
-            (hints "this is already a Float, so there is nothing to convert"
-               "main = Int.to_float(2.5)");
-          test_case "converting what is already an int" `Quick
-            (hints "this is already an Int, so there is nothing to convert"
-               "main = Float.round(2)");
-          test_case "wrong number of arguments" `Quick
-            (rejects
-               "1:8: `Float.round` takes 1 argument, but this call passes 2"
-               "main = Float.round(2.5, 1)");
-          test_case "passed as a value" `Quick
-            (accepts "Int"
-               "fun convert(f : (Float) -> Int, x : Float) : Int = f(x)\n\
-                main = convert(Float.round, 2.5) + convert(Float.floor, 2.5)");
-          test_case "bound to a name" `Quick
-            (accepts "Float" "widen = Int.to_float\nmain = widen(2)");
-          test_case "passed where another function type is needed" `Quick
-            (rejects
-               "2:14: argument 1 of `twice` must be a function of type `(Int) \
-                -> Int`, but this is a function of type `(Int) -> Float`"
-               (twice ^ "main = twice(Int.to_float, 2)"));
-          test_case "without its module, a name is not in scope" `Quick
-            (rejects "1:8: there is no function named `round` in scope"
-               "main = round(2.5)");
-          test_case "without its module, a name is told its module" `Quick
-            (hints
-               "`Float` exposes `round`: write `Float.round`, or list it in \
-                the import, as in `import Float exposing (round)`"
-               "main = round(2.5)");
-          test_case "each name that was flat is told its module" `Quick
-            (fun () ->
+               "use `Float64.equal?(x, y)` for numbers or `Float64.key(x)` for \
+                data identity after `import Float64`"
+               "main = 0.0f64 == -0.0f64");
+          test_case "uses the alias in every comparison" `Quick (fun () ->
               List.iter
-                (fun (name, module_name) ->
+                (fun (op, comparison) ->
                   hints
-                    (Printf.sprintf
-                       "`%s` exposes `%s`: write `%s.%s`, or list it in the \
-                        import, as in `import %s exposing (%s)`"
-                       module_name name module_name name module_name name)
-                    (Printf.sprintf "main = %s" name)
+                    ("use `" ^ comparison
+                   ^ "` for numbers or `F.key(x)` for data identity")
+                    ("import Float64 as F\nmain = 1.0f64 " ^ op ^ " 2.0f64")
                     ())
                 [
-                  ("round", "Float");
-                  ("floor", "Float");
-                  ("ceiling", "Float");
-                  ("truncate", "Float");
+                  ("==", "F.equal?(x, y)");
+                  ("/=", "not F.equal?(x, y)");
+                  ("<", "F.less?(x, y)");
+                  (">", "F.less?(y, x)");
+                  ("<=", "F.at_most?(x, y)");
+                  (">=", "F.at_most?(y, x)");
                 ]);
+          test_case "don't suggest /= on two Float64 values" `Quick
+            (hints
+               "use `not F.equal?(x, y)` for numbers or `F.key(x)` for data \
+                identity"
+               "import Float64 as F\nmain = 1.0f64 <> 2.0f64");
+          test_case "a generic Eq requirement needs a choice too" `Quick
+            (hints
+               "use `F.equal?(x, y)` for numbers or `F.key(x)` for data \
+                identity"
+               "import Float64 as F\n\
+                fun same(x, y) = x == y\n\
+                main = same(1.0f64, 1.0f64)");
+          test_case "a generic order needs a choice too" `Quick
+            (hints
+               "`a` needs `Comparable`; use `F.compare(x, y)` for numbers or \
+                `F.key(x)` for data identity"
+               "import Float64 as F\nmain = List.sort([1.0f64])");
+        ] );
+      ( "Float64",
+        [
+          test_case "the scalar is an ordinary qualified name" `Quick
+            (accepts "Float64.Float64"
+               "import Float64\nmain : Float64.Float64 = Float64.from_int(7)");
+          test_case "the alias also qualifies the scalar" `Quick
+            (accepts "F.Float64"
+               "import Float64 as F\nmain : F.Float64 = 2.5f64");
+          test_case "exposing the type shortens signatures" `Quick
+            (signatures
+               [ "fun half(x : Float64) : Float64"; "main : Float64" ]
+               "import Float64 as F exposing (Float64)\n\
+                fun half(x : Float64) = F.divide(x, 2.0f64)\n\
+                main = half(3.0f64)");
+          test_case "neither a literal nor an alias exposes the name" `Quick
+            (rejects "2:8: there is no type named `Float64`"
+               "import Float64 as F\nmain : Float64 = 1.5f64");
+          test_case "without an import the module is not in scope" `Quick
+            (rejects "1:8: the module `Float64` is not imported"
+               "main = Float64.sqrt(1.0f64)");
+          test_case "the scalar has no hidden constructor to expose" `Quick
+            (hints
+               "write `Float64` without the `(..)`: this type has no \
+                constructors"
+               "import Float64 exposing (Float64(..))\nmain = 1.5f64");
+          test_case "the former round needs both imports and an explicit rule"
+            `Quick
+            (hints
+               "use `Float64.to_int(x, ~rounding = Rounding.NearestAway)` and \
+                handle `None` after `import Float64` and `import Rounding`"
+               "main = Float.round(-2.5f64)");
+          test_case "the former floor respects both aliases" `Quick
+            (hints "use `F.to_int(x, ~rounding = R.Floor)` and handle `None`"
+               "import Float64 as F\n\
+                import Rounding as R\n\
+                main = F.floor(-2.5f64)");
+          test_case "the former ceiling only suggests the missing import" `Quick
+            (hints
+               "use `F.to_int(x, ~rounding = Rounding.Ceiling)` and handle \
+                `None` after `import Rounding`"
+               "import Float64 as F\nmain = Float.ceiling(2.5f64)");
+          test_case "the former truncate now needs a failure case" `Quick
+            (hints "use `F.truncate(x)` and handle `None`"
+               "import Float64 as F\nmain = Float.truncate(2.5f64)");
+          test_case "an imported user module called Float takes precedence"
+            `Quick
+            (files_have_signatures [ "main : Bool" ]
+               [
+                 ( "Float.nite",
+                   "module Float exposing (round)\nfun round(n) = n == 0" );
+                 ("main.nite", "import Float\nmain = Float.round(3)");
+               ]);
+          test_case "a local type with the same spelling is distinct" `Quick
+            (signatures
+               [
+                 "type Float64 = Other\n# derives Eq";
+                 "main : Pair<Float64, Float64.Float64>";
+               ]
+               "type Float64 = Other\nmain = Pair(Other, 1.0f64)");
+          test_case "a client need not import a scalar that it passes along"
+            `Quick
+            (files_have_signatures
+               [ "main : Float64.Float64" ]
+               [
+                 ( "Scale.nite",
+                   "module Scale exposing (double)\n\
+                    import Float64 as F exposing (Float64)\n\
+                    fun double(x : Float64) = F.add(x, x)" );
+                 ("main.nite", "import Scale\nmain = Scale.double(2.0f64)");
+               ]);
+          test_case "an indirect signature uses the client's alias" `Quick
+            (files_have_signatures
+               [ "main : Pair<F.Float64, F.Float64>" ]
+               [
+                 ("Scale.nite", "module Scale exposing (one)\none = 1.0f64");
+                 ( "main.nite",
+                   "import Scale\n\
+                    import Float64 as F\n\
+                    main = Pair(Scale.one, F.sqrt(Scale.one))" );
+               ]);
+          test_case "raw fields lose derived Eq; keys keep it" `Quick
+            (signatures
+               [
+                 "type Raw = Raw(F.Float64)";
+                 "type Reading = Reading(F.Key)\n# derives Eq";
+                 "main : Bool";
+               ]
+               "import Float64 as F\n\
+                type Raw = Raw(F.Float64)\n\
+                type Reading = Reading(F.Key)\n\
+                main = Reading(F.key(1.0f64)) == Reading(F.key(2.0f64))");
+          test_case "a client cannot compare a record containing a raw value"
+            `Quick
+            (files_reject
+               "main.nite:2:8: `==` can't compare values of type `Scale.Raw`"
+               [
+                 ( "Scale.nite",
+                   "module Scale exposing (Raw(..), one)\n\
+                    import Float64 as F\n\
+                    type Raw = Raw(F.Float64)\n\
+                    one = Raw(1.0f64)" );
+                 ("main.nite", "import Scale\nmain = Scale.one == Scale.one");
+               ]);
+          test_case "keys satisfy both constraints" `Quick
+            (accepts "Bool"
+               "import Float64 as F\n\
+                xs = [F.key(1.0f64)]\n\
+                main = List.sort(xs) == xs");
+          test_case "float to int" `Quick
+            (accepts "List<Option<Int>>"
+               "import Float64 as F\n\
+                import Rounding\n\
+                main = [F.to_int(2.5f64, ~rounding = Rounding.Exact), \
+                F.truncate(2.5f64)]");
+          test_case "do not disturb the order of top-level values" `Quick
+            (accepts "F.Float64"
+               "import Float64 as F\nmain = F.from_int(total)\ntotal = 2");
+          test_case "converting what is already a Float64" `Quick
+            (hints "this is already a F.Float64, so there is nothing to convert"
+               "import Float64 as F\nmain = F.from_int(2.5f64)");
+          test_case "wrong number of arguments" `Quick
+            (rejects
+               "2:8: `F.truncate` takes 1 argument, but this call passes 2"
+               "import Float64 as F\nmain = F.truncate(2.5f64, 1)");
+          test_case "passed as a value" `Quick
+            (accepts "Option<Int>"
+               "import Float64 as F\n\
+                fun convert(f : (F.Float64) -> Option<Int>, x : F.Float64) = \
+                f(x)\n\
+                main = convert(F.truncate, 2.5f64)");
+          test_case "bound to a name" `Quick
+            (accepts "F.Float64"
+               "import Float64 as F\nwiden = F.from_int\nmain = widen(2)");
+          test_case "passed where another function type is needed" `Quick
+            (rejects
+               "3:14: argument 1 of `twice` must be a function of type `(Int) \
+                -> Int`, but this is a function of type `(Int) -> F.Float64`"
+               ("import Float64 as F\n" ^ twice ^ "main = twice(F.from_int, 2)"));
+          test_case "without its module, a name is not in scope" `Quick
+            (rejects "1:8: there is no function named `sqrt` in scope"
+               "main = sqrt(2.5f64)");
+          test_case "without its module, a name is told its module" `Quick
+            (hints
+               "`Float64` exposes `sqrt`: write `F.sqrt`, or list it in the \
+                import, as in `import Float64 as F exposing (sqrt)`"
+               "import Float64 as F\nmain = sqrt(2.5f64)");
           test_case "a name that several modules expose is told each" `Quick
             (hints
-               "`Bytes`, `Char`, `Float`, `Int` and `List` each expose a \
-                `to_string`: write `Bytes.to_string`, `Char.to_string`, \
-                `Float.to_string`, `Int.to_string` or `List.to_string`"
+               "`Bytes`, `Char`, `Int` and `List` each expose a `to_string`: \
+                write `Bytes.to_string`, `Char.to_string`, `Int.to_string` or \
+                `List.to_string`"
                "main = to_string(1)");
           test_case "the name that Int.to_string had" `Quick
             (rejects "1:8: there is no function named `int_to_string` in scope"
                "main = int_to_string(1)");
           test_case "the name that Int.to_string had is told the new one" `Quick
             (hints "the function is `Int.to_string`" "main = int_to_string(1)");
-          test_case "the name that Float.to_string had is told the new one"
-            `Quick
-            (hints "the function is `Float.to_string`"
-               "main = float_to_string(1.5)");
+          test_case "the former flat name points to the imported alias" `Quick
+            (hints "the function is `F.to_string`"
+               "import Float64 as F\nmain = float_to_string(1.5f64)");
           test_case "a function of a program can have one of the names" `Quick
-            (accepts "Int" "fun round(x : Float) : Int = 1\nmain = round(2.5)");
+            (accepts "Int" "fun sqrt(x) = 1\nmain = sqrt(2.5f64)");
           test_case "a top-level value can have one of the names" `Quick
             (accepts "Int" "ceiling = 10\nmain = ceiling");
           test_case "a parameter can have one of the names" `Quick
@@ -1986,9 +2084,10 @@ let () =
           test_case "a name in a pattern can be one of them" `Quick
             (accepts "Int" "main = match 1 with | round -> round end");
           test_case "the function of the module is still there beside it" `Quick
-            (accepts "Int"
-               "fun round(x : Float) : Int = Float.round(x) + 1\n\
-                main = round(2.5)");
+            (accepts "F.Float64"
+               "import Float64 as F\n\
+                fun sqrt(x) = F.sqrt(x)\n\
+                main = sqrt(2.5f64)");
           test_case "a name of the former ones can be declared too" `Quick
             (accepts "String"
                "fun int_to_string(n) = Int.to_string(n)\n\
@@ -2448,7 +2547,6 @@ main = Http.parse_target(~method = Http.Get, ~path = "/health")|});
                  ("to_upper", "(String) -> String");
                  ("to_lower", "(String) -> String");
                  ("to_int", "(String) -> Option<Int>");
-                 ("to_float", "(String) -> Option<Float>");
                  ("contains?", "(String, String) -> Bool");
                  ("starts_with?", "(String, String) -> Bool");
                  ("ends_with?", "(String, String) -> Bool");
@@ -2540,8 +2638,10 @@ main = Http.parse_target(~method = Http.Get, ~path = "/health")|});
                 but this is a List<Int>"
                "main = List.unzip([1, 2])");
           test_case "the function decides the type of the new elements" `Quick
-            (accepts "List<Float>"
-               "main = List.map([1, 2], fn (n) -> Int.to_float(n) /. 2.0)");
+            (accepts "List<F.Float64>"
+               "import Float64 as F\n\
+                main = List.map([1, 2], fn (n) -> F.divide(F.from_int(n), \
+                2.0f64))");
           test_case "a fold to another type" `Quick
             (accepts "String"
                "main = List.fold([1, 2], fn (text, n) -> text <> \
@@ -2572,8 +2672,8 @@ main = Http.parse_target(~method = Http.Get, ~path = "/health")|});
           test_case "a function for elements of another type" `Quick
             (rejects
                "1:22: argument 2 of `List.map` must be a function of type \
-                `(Int) -> a`, but this is a function of type `(Float) -> Int`"
-               "main = List.map([1], Float.round)");
+                `(Int) -> a`, but this is a function of type `(Char) -> Int`"
+               "main = List.map([1], Char.to_int)");
           test_case "membership needs elements that can be compared" `Quick
             (rejects
                "1:23: argument 1 of `List.contains?` must be a List<a>, but \
@@ -2654,9 +2754,8 @@ main = Http.parse_target(~method = Http.Get, ~path = "/health")|});
             (hints
                "`String` exposes `at`, `contains?`, `drop`, `ends_with?`, \
                 `length`, `pad_end`, `pad_start`, `repeat`, `replace`, \
-                `split`, `starts_with?`, `take`, `to_float`, `to_int`, \
-                `to_list`, `to_lower`, `to_upper`, `trim`, `trim_end` and \
-                `trim_start`"
+                `split`, `starts_with?`, `take`, `to_int`, `to_list`, \
+                `to_lower`, `to_upper`, `trim`, `trim_end` and `trim_start`"
                "main = String.repeat_onto(\"a\", 1, \"\")");
           test_case "what a module of the library keeps to itself, in an import"
             `Quick
@@ -2671,12 +2770,14 @@ main = Http.parse_target(~method = Http.Get, ~path = "/health")|});
                 (fun (written, function_name) ->
                   hints
                     (Printf.sprintf "the function is `%s`" function_name)
-                    (Printf.sprintf "fun it() = %s\nmain = 1" written)
+                    (Printf.sprintf "import Float64\nfun it() = %s\nmain = 1"
+                       written)
                     ();
                   (* The function that the hint names is there. *)
                   ignore
                     (checked
-                       (Printf.sprintf "fun it() = %s\nmain = 1" function_name)))
+                       (Printf.sprintf "import Float64\nfun it() = %s\nmain = 1"
+                          function_name)))
                 [
                   ("List.head", "List.first");
                   ("List.hd", "List.first");
@@ -2709,7 +2810,7 @@ main = Http.parse_target(~method = Http.Get, ~path = "/health")|});
                   ("String.ends_with", "String.ends_with?");
                   ("String.endsWith", "String.ends_with?");
                   ("String.fromInt", "Int.to_string");
-                  ("String.fromFloat", "Float.to_string");
+                  ("String.fromFloat", "Float64.to_string");
                   ("String.fromChar", "Char.to_string");
                   ("String.from_char", "Char.to_string");
                   ("String.len", "String.length");
@@ -2768,10 +2869,10 @@ main = Http.parse_target(~method = Http.Get, ~path = "/health")|});
                   ("Int.parse", "String.to_int");
                   ("Int.from_string", "String.to_int");
                   ("Int.of_string", "String.to_int");
-                  ("String.toFloat", "String.to_float");
-                  ("Float.parse", "String.to_float");
-                  ("Float.from_string", "String.to_float");
-                  ("Float.of_string", "String.to_float");
+                  ("String.toFloat", "Float64.from_string");
+                  ("Float64.parse", "Float64.from_string");
+                  ("String.to_float", "Float64.from_string");
+                  ("Float64.of_string", "Float64.from_string");
                   ("Char.toCode", "Char.to_int");
                   ("Char.to_code", "Char.to_int");
                   ("Char.code", "Char.to_int");
@@ -2887,8 +2988,8 @@ main = Http.parse_target(~method = Http.Get, ~path = "/health")|});
           test_case "two values of two types" `Quick
             (accepts "Pair<Int, String>" "main = Pair(1, \"one\")");
           test_case "a pair in a pair" `Quick
-            (accepts "Pair<Pair<Int, Float>, List<Bool>>"
-               "main = Pair(Pair(1, 2.5), [True])");
+            (accepts "Pair<Pair<Int, Float64.Float64>, List<Bool>>"
+               "main = Pair(Pair(1, 2.5f64), [True])");
           test_case "the first of the two" `Quick
             (accepts "Int" "main = Pair.first(Pair(1, \"one\"))");
           test_case "the second of the two" `Quick
@@ -2958,8 +3059,8 @@ main = Http.parse_target(~method = Http.Get, ~path = "/health")|});
           test_case "three values are told where they belong" `Quick
             (hints
                "a pair is two values; three or more belong in a type that \
-                names each one, as in `type Point = Point(x : Float, y : \
-                Float, z : Float)`"
+                names each one, as in `type Point = Point(x : Int, y : Int, z \
+                : Int)`"
                "main = Pair(1, 2, 3)");
           test_case "one value has nothing more to say" `Quick
             (has_no_hint "main = Pair(1)");
@@ -3037,8 +3138,8 @@ main = Http.parse_target(~method = Http.Get, ~path = "/health")|});
           test_case "a function over the value of another type" `Quick
             (rejects
                "1:28: argument 2 of `Option.map` must be a function of type \
-                `(Int) -> a`, but this is a function of type `(Float) -> Int`"
-               "main = Option.map(Some(1), Float.round)");
+                `(Int) -> a`, but this is a function of type `(Char) -> Int`"
+               "main = Option.map(Some(1), Char.to_int)");
           test_case "a default for a Result needs no type for the error" `Quick
             (accepts "Int" "main = Result.with_default(Ok(1), ~fallback = 0)");
           test_case "a function over the value keeps the error" `Quick
@@ -3193,7 +3294,10 @@ main = 0|});
                 fun is_odd(n : Int) : Bool = if n == 0 then False else \
                 is_even(n - 1)");
           test_case "no parameters" `Quick
-            (accepts "Float" "fun half() : Float = 0.5\nmain = half()");
+            (accepts "F.Float64"
+               "import Float64 as F\n\
+                fun half() : F.Float64 = 0.5f64\n\
+                main = half()");
           test_case "too many arguments" `Quick
             (rejects "2:8: `f` takes 1 argument, but this call passes 2"
                "fun f(a : Int) : Int = a\nmain = f(1, 2)");
@@ -3384,9 +3488,9 @@ main = 0|});
                 main = compose(inc, inc)(1)");
           test_case "several parameters and none" `Quick
             (accepts "Bool"
-               "fun both(f : (Int, Float) -> Bool, g : () -> Bool) : Bool =\n\
-               \  f(1, 2.0) and g()\n\
-                fun check(n : Int, x : Float) : Bool = Int.to_float(n) < x\n\
+               "fun both(f : (Int, Char) -> Bool, g : () -> Bool) : Bool =\n\
+               \  f(1, 'a') and g()\n\
+                fun check(n : Int, x : Char) : Bool = n < Char.to_int(x)\n\
                 fun yes() : Bool = True\n\
                 main = both(check, yes)");
           test_case "a function that returns a function that returns one" `Quick
@@ -3424,10 +3528,10 @@ main = 0|});
                "fun adder(n : Int) : (Int) -> Int = n\nmain = 1");
           test_case "annotation that does not match" `Quick
             (rejects
-               "2:23: `op` is annotated as a function of type `(Float) -> \
-                Int`, but its definition is a function of type `(Int) -> Int`"
+               "2:22: `op` is annotated as a function of type `(Char) -> Int`, \
+                but its definition is a function of type `(Int) -> Int`"
                (square
-              ^ "op : (Float) -> Int = if True then square else square\n"
+              ^ "op : (Char) -> Int = if True then square else square\n"
               ^ "main = 1"));
           test_case "branches of different function types" `Quick
             (rejects
@@ -3436,8 +3540,8 @@ main = 0|});
                    "square",
                    "the `then` branch is a function of type `(Int) -> Int`" )
                "2:34: both branches of an `if` must have the same type, but \
-                the `else` branch is a function of type `(Float) -> Int`"
-               (square ^ "main = (if True then square else Float.round)(1)"));
+                the `else` branch is a function of type `(Char) -> Int`"
+               (square ^ "main = (if True then square else Char.to_int)(1)"));
           test_case "unknown type inside a function type" `Quick
             (rejects "1:20: there is no type named `Foo`"
                "fun f(g : (Int) -> Foo) : Int = 1\nmain = 1");
@@ -3507,19 +3611,20 @@ main = 0|});
             (has_type "f" "(Int) -> Int"
                (square ^ "f = if True then square else fn (x) -> x\nmain = f(1)"));
           test_case "parameter types from a later use in the declaration" `Quick
-            (accepts "Float"
+            (accepts "Float64.Float64"
                "main =\n\
-               \  let f = if True then fn (x) -> x else fn (y) -> y in f(1.5)");
+               \  let f = if True then fn (x) -> x else fn (y) -> y in \
+                f(1.5f64)");
           test_case "parameter types that nothing settles" `Quick
             (rejects "1:1: `f` needs a type for `a` in `(a) -> a`"
                "f = if True then fn (x) -> x else fn (x) -> x\nmain = f(1)");
           test_case "a parameter that is never used" `Quick
-            (accepts "Int" "main = (fn (x) -> 1)(True) + (fn (y) -> 2)(2.5)");
+            (accepts "Int" "main = (fn (x) -> 1)(True) + (fn (y) -> 2)(2.5f64)");
           test_case "annotation that disagrees with the context" `Quick
             (rejects
                "2:14: argument 1 of `twice` must be a function of type `(Int) \
-                -> Int`, but this is a function of type `(Float) -> Float`"
-               (twice ^ "main = twice(fn (x : Float) -> x, 5)"));
+                -> Int`, but this is a function of type `(Char) -> Char`"
+               (twice ^ "main = twice(fn (x : Char) -> x, 5)"));
           test_case "body of the wrong type" `Quick
             (rejects
                "2:14: argument 1 of `twice` must be a function of type `(Int) \
@@ -3547,35 +3652,44 @@ main = 0|});
           test_case "from an int operator" `Quick
             (has_type "double" "(Int) -> Int"
                "fun double(x) = x * 2\nmain = double(4)");
-          test_case "from a float operator" `Quick
-            (has_type "half" "(Float) -> Float"
-               "fun half(x) = x /. 2.0\nmain = half(1.0)");
+          test_case "from named Float64 arithmetic" `Quick
+            (has_type "half" "(F.Float64) -> F.Float64"
+               "import Float64 as F\n\
+                fun half(x) = F.divide(x, 2.0f64)\n\
+                main = half(1.0f64)");
           test_case "from a boolean operator" `Quick
             (has_type "neither" "(Bool, Bool) -> Bool"
                "fun neither(a, b) = not a and not b\nmain = neither(True, True)");
           test_case "from a prefix minus" `Quick
             (has_type "negate" "(Int) -> Int"
                "fun negate(x) = -x\nmain = negate(1)");
-          test_case "from a dotted prefix minus" `Quick
-            (has_type "negate" "(Float) -> Float"
-               "fun negate(x) = -.x\nmain = negate(1.5)");
+          test_case "from a named negation" `Quick
+            (has_type "negate" "(F.Float64) -> F.Float64"
+               "import Float64 as F\n\
+                fun negate(x) = F.negate(x)\n\
+                main = negate(1.5f64)");
           test_case "from a call" `Quick
-            (has_type "widen" "(Int) -> Float"
-               "fun widen(n) = Int.to_float(n)\nmain = widen(1)");
+            (has_type "widen" "(Int) -> F.Float64"
+               "import Float64 as F\n\
+                fun widen(n) = F.from_int(n)\n\
+                main = widen(1)");
           test_case "from the condition and the branches of an if" `Quick
             (has_type "pick" "(Bool, a, a) -> a"
                "fun pick(c, a, b) = if c then a else b\nmain = pick(True, 1, 2)");
           test_case "from being called" `Quick
             (has_type "apply" "((a) uses e -> b, a) uses e -> b"
-               (apply ^ "main = apply(Float.round, 2.5)"));
+               ("import Float64 as F\n" ^ apply
+              ^ "main = apply(F.truncate, 2.5f64)"));
           test_case "no parameters" `Quick
             (has_type "one" "() -> Int" "fun one() = 1\nmain = one()");
           test_case "a function that returns an fn" `Quick
             (has_type "adder" "(Int) -> (Int) -> Int"
                "fun adder(n) = fn (x) -> x + n\nmain = adder(1)(2)");
           test_case "only some parameters annotated" `Quick
-            (has_type "scale" "(Float, Float) -> Float"
-               "fun scale(a : Float, b) = a *. b\nmain = scale(1.0, 2.0)");
+            (has_type "scale" "(F.Float64, F.Float64) -> F.Float64"
+               "import Float64 as F\n\
+                fun scale(a : F.Float64, b) = F.multiply(a, b)\n\
+                main = scale(1.0f64, 2.0f64)");
           test_case "only the return type annotated" `Quick
             (has_type "same" "(Int) -> Int"
                "fun same(x) : Int = x\nmain = same(1)");
@@ -3609,13 +3723,13 @@ main = 0|});
             `Quick
             (rejects
                "2:15: argument 1 of `double` must be an Int, but this is a \
-                Float"
-               "fun double(x) = x * 2\nmain = double(1.5)");
+                Float64.Float64"
+               "fun double(x) = x * 2\nmain = double(1.5f64)");
           test_case "an inferred type keeps the conversion hint" `Quick
             (hints
-               "convert this Float with `Float.round(…)`, `Float.floor(…)`, \
-                `Float.ceiling(…)` or `Float.truncate(…)`"
-               "fun double(x) = x * 2\nmain = double(1.5)");
+               "use `Float64.truncate(…)` to drop the fraction and handle \
+                `None` after `import Float64`"
+               "fun double(x) = x * 2\nmain = double(1.5f64)");
           test_case "an inferred return type is checked where it is used" `Quick
             (rejects "2:17: `and` needs a Bool on each side, but this is an Int"
                "fun double(x) = x * 2\nmain = True and double(1)");
@@ -3641,12 +3755,13 @@ main = 0|});
           test_case "used at a function type" `Quick
             (accepts "Int" (identity ^ square ^ "main = identity(square)(3)"));
           test_case "passed to a generic function" `Quick
-            (accepts "Float"
-               (identity ^ compose
-              ^ "main = compose(identity, Int.to_float)(identity(2))"));
+            (accepts "F.Float64"
+               ("import Float64 as F\n" ^ identity ^ compose
+              ^ "main = compose(identity, F.from_int)(identity(2))"));
           test_case "a function of the library passed to a generic function"
             `Quick
-            (accepts "Float" (apply ^ "main = apply(Int.to_float, 2)"));
+            (accepts "F.Float64"
+               ("import Float64 as F\n" ^ apply ^ "main = apply(F.from_int, 2)"));
           test_case "an fn passed to a generic function" `Quick
             (accepts "Bool" (apply ^ "main = apply(fn (x) -> x == 1, 2)"));
           test_case "a local fun is generic" `Quick
@@ -3703,7 +3818,7 @@ main = 0|});
             (accepts "Int"
                "fun count(x : a, n : Int) : Int =\n\
                \  if n == 0 then 0 else count(True, n - 1) + count(1, n - 1)\n\
-                main = count(1.5, 3)");
+                main = count(1.5f64, 3)");
           test_case "a parameter has one type inside the function" `Quick
             (rejects
                "1:33: argument 1 of `f` must be a Bool, but this is an Int"
@@ -3809,7 +3924,7 @@ main = 0|});
                "fun first(x : a, y) =\n\
                \  let fun other(z : b) : b = z in\n\
                \  if other(True) then x else other(x)\n\
-                main = first(1, 2.0)");
+                main = first(1, 2.0f64)");
           test_case "cannot take the type of something outside the function"
             `Quick
             (rejects
@@ -3868,8 +3983,8 @@ main = 0|});
             (hints "type names start with an uppercase letter, like `Int`"
                "fun f(x : int) : Int = x\nmain = 1");
           test_case "spelled like another type are pointed to that one" `Quick
-            (hints "type names start with an uppercase letter, like `Float`"
-               "fun f(x : (float) -> bool) = x\nmain = 1");
+            (hints "type names start with an uppercase letter, like `Char`"
+               "fun f(x : (char) -> bool) = x\nmain = 1");
           test_case "spelled like a type on a value" `Quick
             (rejects "1:8: expected a type, but found the name `bool`"
                "main : bool = True");
@@ -3882,16 +3997,16 @@ main = 0|});
           test_case "of something an annotation settles" `Quick
             (has_type "max" "(Int, Int) -> Int"
                "fun max(a : Int, b) = if a > b then a else b\nmain = max(1, 2)");
-          test_case "of floats that an annotation settles" `Quick
-            (has_type "max" "(Float, Float) -> Float"
-               "fun max(a, b : Float) = if a > b then a else b\n\
-                main = max(1.0, 2.0)");
+          test_case "of characters that an annotation settles" `Quick
+            (has_type "max" "(Char, Char) -> Char"
+               "fun max(a, b : Char) = if a > b then a else b\n\
+                main = max('a', 'b')");
           test_case "of something an operator settles" `Quick
             (has_type "f" "(Int, Int) -> Bool"
                "fun f(x, y) = -x < -y\nmain = f(1, 2)");
           test_case "of something the other side settles" `Quick
-            (has_type "f" "(Float, Float) -> Bool"
-               "fun f(x, y) = x <= y +. 1.0\nmain = f(1.0, 2.0)");
+            (has_type "f" "(Int, Int) -> Bool"
+               "fun f(x, y) = x <= y + 1\nmain = f(1, 2)");
           test_case "of something settled later in the declaration" `Quick
             (accepts "Bool" (apply ^ "main = apply(fn (x) -> x < x, 2)"));
           test_case "of something the surrounding function settles" `Quick
@@ -4106,8 +4221,8 @@ main = 0|});
             (has_no_hint
                "fun f(x : Bool) = if x then x and 1 else False\nmain = 1");
           test_case "a more specific hint wins" `Quick
-            (hints "`+` works on Ints; use `+.` for Floats"
-               "fun f(x) = x +. 1.0 + x\nmain = 1");
+            (hints "`+` works on Ints; use `F.add(x, y)` for two Float64 values"
+               "import Float64 as F\nfun f(x) = F.add(x, 1.0f64) + x\nmain = 1");
           test_case "a return type settled by a recursive call" `Quick
             (rejects
                "1:12: `f` is used as if it returned an Int, but its body is a \
@@ -4129,15 +4244,20 @@ main = 0|});
           test_case "a function can be used above its definition" `Quick
             (accepts "Int" "main = double(2)\nfun double(x) = x * 2");
           test_case "a function's own mistake comes before its misuse" `Quick
-            (rejects "2:16: `+` needs an Int on each side, but this is a Float"
-               "main = f(True)\nfun f(x) = x + 1.5");
+            (rejects
+               "2:16: `+` needs an Int on each side, but this is a \
+                Float64.Float64"
+               "main = f(True)\nfun f(x) = x + 1.5f64");
           test_case "a misuse is reported where the function is used" `Quick
             (rejects
                "1:10: argument 1 of `f` must be an Int, but this is a Bool"
                "main = f(True)\nfun f(x) = x + 1");
           test_case "a function that uses a value defined below it" `Quick
-            (has_type "next" "() -> Float"
-               "fun next() = base +. 1.0\nmain = next()\nbase = 2.0");
+            (has_type "next" "() -> F.Float64"
+               "import Float64 as F\n\
+                fun next() = F.add(base, 1.0f64)\n\
+                main = next()\n\
+                base = 2.0f64");
           test_case "a chain of functions in reverse order" `Quick
             (has_type "a" "(Int) -> Bool"
                "main = a(1)\nfun a(x) = b(x)\nfun b(x) = c(x)\nfun c(x) = x > 0");
@@ -6067,9 +6187,14 @@ main = outer(Box(step = fn () -> 1))|}
           test_case "come in source order, values included" `Quick
             (signatures
                [
-                 "main : Float"; "fun half(x : Float) : Float"; "limit : Float";
+                 "main : F.Float64";
+                 "fun half(x : F.Float64) : F.Float64";
+                 "limit : F.Float64";
                ]
-               "main = half(limit)\nfun half(x) = x /. 2.0\nlimit = 3.0");
+               "import Float64 as F\n\
+                main = half(limit)\n\
+                fun half(x) = F.divide(x, 2.0f64)\n\
+                limit = 3.0f64");
           test_case "keep the names of type variables" `Quick
             (signatures
                [ "fun first(x : left, y : a) : left"; "main : Int" ]
@@ -6111,11 +6236,11 @@ main = outer(Box(step = fn () -> 1))|}
                  "type Both<a, b> = Both(a, b)\n\
                   # derives Eq where a : Eq, b : Eq";
                  "fun swap(p : Both<a, b>) : Both<b, a>";
-                 "main : Both<Float, Int>";
+                 "main : Both<Float64.Float64, Int>";
                ]
                (pair_type
               ^ "fun swap(p) = match p with | Both(x, y) -> Both(y, x) end\n\
-                 main = swap(Both(1, 2.5))"));
+                 main = swap(Both(1, 2.5f64))"));
           test_case "a value that holds a function" `Quick
             (signatures
                [ "fun inc(n : Int) : Int"; "next : (Int) -> Int"; "main : Int" ]
@@ -6180,7 +6305,9 @@ main = outer(Box(step = fn () -> 1))|}
           test_case "bindings see the ones above them" `Quick
             (accepts "Int" "main = let a = 1 b = a + 1 in a + b");
           test_case "binding with an annotation" `Quick
-            (accepts "Float" "main = let half : Float = 1.0 /. 2.0 in half");
+            (accepts "F.Float64"
+               "import Float64 as F\n\
+                main = let half : F.Float64 = 0.5f64 in half");
           test_case "local function can recurse and use its surroundings" `Quick
             (accepts "Int"
                "fun f(base : Int) : Int =\n\
@@ -6236,11 +6363,11 @@ main = outer(Box(step = fn () -> 1))|}
                \  fn (b) -> fn (b) -> a + b\n\
                 main = 1");
           test_case "fn parameter named like a function of the library" `Quick
-            (accepts "Int" (twice ^ "main = twice(fn (round) -> round, 2)"));
+            (accepts "Int" (twice ^ "main = twice(fn (sqrt) -> sqrt, 2)"));
           test_case "fn parameter named like a function that is imported" `Quick
-            (rejects "3:18: `round` is already defined"
-               ("import Float exposing (round)\n" ^ twice
-              ^ "main = twice(fn (round) -> round, 2)"));
+            (rejects "3:18: `sqrt` is already defined"
+               ("import Float64 exposing (sqrt)\n" ^ twice
+              ^ "main = twice(fn (sqrt) -> sqrt, 2)"));
           test_case "sibling fns can reuse a name" `Quick
             (accepts "Int"
                (twice
@@ -6331,9 +6458,9 @@ main = outer(Box(step = fn () -> 1))|}
       ( "type declarations",
         [
           test_case "a type and its constructors" `Quick
-            (accepts "Shape" (shape_type ^ "main = Circle(1.0)"));
+            (accepts "Shape" (shape_type ^ "main = Circle(1)"));
           test_case "a constructor can have the name of its type" `Quick
-            (accepts "Meters" "type Meters = Meters(Float)\nmain = Meters(1.5)");
+            (accepts "Meters" "type Meters = Meters(Int)\nmain = Meters(1)");
           test_case "a constructor without data named after its type" `Quick
             (accepts "Marker" "type Marker = Marker\nmain = Marker");
           test_case "a type can be used before it is declared" `Quick
@@ -6430,14 +6557,14 @@ main = outer(Box(step = fn () -> 1))|}
                "type Answer = Unknown | False\nmain = 1");
           test_case "a type on the right of `=`" `Quick
             (rejects
-               "1:15: `Float` is a type, so a constructor without data cannot \
+               "1:15: `Int` is a type, so a constructor without data cannot \
                 have its name"
-               "type Meters = Float\nmain = 1");
+               "type Meters = Int\nmain = 1");
           test_case "a type on the right of `=` is not an alias" `Quick
             (hints
-               "there are no type aliases; to give `Float` a type of its own, \
-                wrap it in a constructor: `type Meters = Meters(Float)`"
-               "type Meters = Float\nmain = 1");
+               "there are no type aliases; to give `Int` a type of its own, \
+                wrap it in a constructor: `type Meters = Meters(Int)`"
+               "type Meters = Int\nmain = 1");
           test_case "a declared type on the right of `=`" `Quick
             (rejects
                "2:14: `Shape` is a type, so a constructor without data cannot \
@@ -6446,7 +6573,7 @@ main = outer(Box(step = fn () -> 1))|}
           test_case "a constructor with data can be named after a type" `Quick
             (accepts "Thing"
                (shape_type
-              ^ "type Thing = Shape(Shape)\nmain = Shape(Circle(1.0))"));
+              ^ "type Thing = Shape(Shape)\nmain = Shape(Circle(1))"));
           test_case "a list on the right of `=`" `Quick
             (rejects
                "1:14: `List` is a type, so a constructor cannot be written \
@@ -6492,9 +6619,9 @@ main = outer(Box(step = fn () -> 1))|}
           test_case "a type with several arguments on the right of `=`" `Quick
             (rejects
                "2:14: `Both` is a type, so a constructor cannot be written \
-                `Both(Int, Float)`"
+                `Both(Int, Char)`"
                "type Both<a, b> = Two(a, b)\n\
-                type Point = Both(Int, Float)\n\
+                type Point = Both(Int, Char)\n\
                 main = 1");
           test_case "a constructor that carries more than the type takes" `Quick
             (accepts "Pile" "type Pile = List(Int, Int)\nmain = List(1, 2)");
@@ -6507,9 +6634,8 @@ main = outer(Box(step = fn () -> 1))|}
                "type Wrapper = Wrapper(Missing)\nmain = 1");
           test_case "an unknown type is told how types come about" `Quick
             (hints
-               "the built-in types are `Int`, `Float`, `Bool`, `String`, \
-                `Char`, `Bytes` and `List`; any other type is declared with \
-                `type`"
+               "the built-in types are `Int`, `Bool`, `String`, `Char`, \
+                `Bytes` and `List`; any other type is declared with `type`"
                "type Wrapper = Wrapper(Missing)\nmain = 1");
           test_case "a constructor where a type belongs" `Quick
             (rejects "2:24: there is no type named `Circle`"
@@ -6531,8 +6657,8 @@ main = outer(Box(step = fn () -> 1))|}
             (has_type "size" "(Tree<a>) -> Int"
                (tree_type ^ "fun size(tree : Tree<a>) : Int = 0\nmain = 1"));
           test_case "nested" `Quick
-            (accepts "Option<Option<Float>>"
-               "main : Option<Option<Float>> = Some(None)");
+            (accepts "Option<Option<Char>>"
+               "main : Option<Option<Char>> = Some(None)");
           test_case "none where some are needed" `Quick
             (rejects
                "1:11: `Option` takes 1 type argument, but none is given here"
@@ -6558,39 +6684,39 @@ main = outer(Box(step = fn () -> 1))|}
                (pair_type ^ "x : Both = Both(1, 2)\nmain = 1"));
           test_case "too many" `Quick
             (rejects "1:11: `Option` takes 1 type argument, but this gives it 2"
-               "fun f(x : Option<Int, Float>) = 1\nmain = 1");
+               "fun f(x : Option<Int, Char>) = 1\nmain = 1");
           test_case "too few" `Quick
             (rejects "2:24: `Both` takes 2 type arguments, but this gives it 1"
                (pair_type ^ "type Wrapper = Wrapper(Both<Int>)\nmain = 1"));
           test_case "for a type that takes none" `Quick
             (rejects "1:11: `Int` takes no type arguments, but this gives it 1"
-               "fun f(x : Int<Float>) = 1\nmain = 1");
+               "fun f(x : Int<Char>) = 1\nmain = 1");
           test_case "for a declared type that takes none" `Quick
             (rejects "2:5: `Shape` takes no type arguments, but this gives it 2"
-               (shape_type ^ "x : Shape<Int, Int> = Circle(1.0)\nmain = 1"));
+               (shape_type ^ "x : Shape<Int, Int> = Circle(1)\nmain = 1"));
           test_case "for a type that takes none can go" `Quick
-            (hints "write `Int` on its own"
-               "fun f(x : Int<Float>) = 1\nmain = 1");
+            (hints "write `Int` on its own" "fun f(x : Int<Char>) = 1\nmain = 1");
           test_case "an unknown type with arguments" `Quick
             (rejects "1:5: there is no type named `Maybe`"
                "x : Maybe<Int> = 1\nmain = 1");
           test_case "a wrong type argument" `Quick
             (rejects
                "1:19: `x` is annotated as an Option<Int>, but its definition \
-                is an Option<Float>"
-               "x : Option<Int> = Some(1.5)\nmain = 1");
+                is an Option<Float64.Float64>"
+               "x : Option<Int> = Some(1.5f64)\nmain = 1");
         ] );
       ( "constructors",
         [
           test_case "with data" `Quick
-            (accepts "Shape" (shape_type ^ "main = Rectangle(2.0, 3.5)"));
+            (accepts "Shape" (shape_type ^ "main = Rectangle(2, 3)"));
           test_case "of a type with a parameter" `Quick
             (accepts "Option<Int>" "main = Some(1)");
           test_case "of a type with two parameters" `Quick
-            (accepts "Both<Int, Float>" (pair_type ^ "main = Both(1, 2.5)"));
+            (accepts "Both<Int, Float64.Float64>"
+               (pair_type ^ "main = Both(1, 2.5f64)"));
           test_case "nested" `Quick
             (accepts "Option<Option<Shape>>"
-               (shape_type ^ "main = Some(Some(Circle(1.0)))"));
+               (shape_type ^ "main = Some(Some(Circle(1)))"));
           test_case "without data, with its type stated" `Quick
             (accepts "Option<Int>" "main : Option<Int> = None");
           test_case "without data, settled by another constructor" `Quick
@@ -6599,18 +6725,17 @@ main = outer(Box(step = fn () -> 1))|}
             (has_type "wrap" "(a) -> Option<a>"
                "fun wrap(x) = Some(x)\nmain = 1");
           test_case "are used at more than one type" `Quick
-            (accepts "Both<Option<Int>, Option<Float>>"
-               (pair_type ^ "main = Both(Some(1), Some(1.5))"));
+            (accepts "Both<Option<Int>, Option<Float64.Float64>>"
+               (pair_type ^ "main = Both(Some(1), Some(1.5f64))"));
           test_case "without data are used at more than one type" `Quick
-            (accepts "Both<Option<Int>, Option<Float>>"
+            (accepts "Both<Option<Int>, Option<Char>>"
                (pair_type
-              ^ "main : Both<Option<Int>, Option<Float>> = Both(None, None)"));
+              ^ "main : Both<Option<Int>, Option<Char>> = Both(None, None)"));
           test_case "are functions" `Quick
             (accepts "Option<Int>" (apply ^ "main = apply(Some, 1)"));
           test_case "are functions of every argument" `Quick
-            (has_type "make" "(Float, Float) -> Shape"
-               (shape_type
-              ^ "make : (Float, Float) -> Shape = Rectangle\nmain = 1"));
+            (has_type "make" "(Int, Int) -> Shape"
+               (shape_type ^ "make : (Int, Int) -> Shape = Rectangle\nmain = 1"));
           test_case "a value that is a constructor without data is not generic"
             `Quick
             (rejects "1:1: `empty` needs a type for `a` in `Option<a>`"
@@ -6630,24 +6755,23 @@ main = outer(Box(step = fn () -> 1))|}
             (rejects "1:1: `main` must be a value, not a function" "main = Some");
           test_case "a wrong argument" `Quick
             (rejects
-               "2:15: argument 1 of `Circle` must be a Float, but this is an \
-                Int"
-               (shape_type ^ "main = Circle(1)"));
+               "2:15: argument 1 of `Circle` must be an Int, but this is a Char"
+               (shape_type ^ "main = Circle('a')"));
           test_case "a wrong argument that is a literal" `Quick
-            (hints "write this number as `1.0`"
-               (shape_type ^ "main = Circle(1)"));
+            (hints "convert this Char with `Char.to_int(…)`"
+               (shape_type ^ "main = Circle('a')"));
           test_case "arguments that disagree" `Quick
             (rejects
                "2:22: argument 3 of `Node` must be a Tree<Int>, but this is a \
-                Tree<Float>"
-               (tree_type ^ "main = Node(Leaf, 1, Node(Leaf, 2.0, Leaf))"));
+                Tree<Float64.Float64>"
+               (tree_type ^ "main = Node(Leaf, 1, Node(Leaf, 2.0f64, Leaf))"));
           test_case "too many arguments" `Quick
             (rejects "2:8: `Circle` takes 1 argument, but this call passes 2"
-               (shape_type ^ "main = Circle(1.0, 2.0)"));
+               (shape_type ^ "main = Circle(1, 2)"));
           test_case "too few arguments" `Quick
             (rejects
                "2:8: `Rectangle` takes 2 arguments, but this call passes 1"
-               (shape_type ^ "main = Rectangle(1.0)"));
+               (shape_type ^ "main = Rectangle(1)"));
           test_case "arguments for a constructor without data" `Quick
             (rejects
                "1:8: `None` is a constructor without data, so it takes no \
@@ -6663,7 +6787,7 @@ main = outer(Box(step = fn () -> 1))|}
           test_case "a constructor that was not given its arguments" `Quick
             (rejects
                "2:8: `+` needs an Int on each side, but this is a function of \
-                type `(Float) -> Shape`"
+                type `(Int) -> Shape`"
                (shape_type ^ "main = Circle + 1"));
           test_case "a constructor that was not given its arguments is told so"
             `Quick
@@ -6681,8 +6805,8 @@ main = outer(Box(step = fn () -> 1))|}
             `Quick
             (has_no_hint
                (shape_type
-              ^ "fun apply(f : (Float) -> Shape, x : Float) : Shape = f(x)\n\
-                 main = apply(Rectangle, 1.0)"));
+              ^ "fun apply(f : (Int) -> Shape, x : Int) : Shape = f(x)\n\
+                 main = apply(Rectangle, 1)"));
           test_case "a declared type where another is expected" `Quick
             (rejects
                "3:10: argument 1 of `f` must be a Shape, but this is an \
@@ -6695,53 +6819,53 @@ main = outer(Box(step = fn () -> 1))|}
                "main = if None then 1 else 2");
           test_case "an unknown constructor" `Quick
             (rejects "1:8: there is no constructor named `Triangle`"
-               "main = Triangle(1.0)");
+               "main = Triangle(1)");
           test_case "an unknown constructor without arguments" `Quick
             (rejects "1:8: there is no constructor named `Triangle`"
                "main = Triangle");
           test_case "an unknown constructor is told where they come from" `Quick
             (hints
                "a constructor is declared by a `type`, as in `type Shape = \
-                Circle(Float)`; `True` and `False` are built in"
-               "main = Triangle(1.0)");
+                Circle(Int)`; `True` and `False` are built in"
+               "main = Triangle(1)");
           test_case "an unknown constructor where a type is expected" `Quick
             (hints "the constructors of `Shape` are `Circle` and `Rectangle`"
-               (shape_type ^ "x : Shape = Triangle(1.0)\nmain = 1"));
+               (shape_type ^ "x : Shape = Triangle(1)\nmain = 1"));
           test_case "an unknown constructor as an argument" `Quick
             (hints "the constructors of `Shape` are `Circle` and `Rectangle`"
                (shape_type
               ^ "fun area(s : Shape) : Int = 1\nmain = area(Triangle)"));
           test_case "an unknown constructor of a type with one" `Quick
             (hints "the constructor of `Meters` is `Meters`"
-               "type Meters = Meters(Float)\nx : Meters = Metres(1.0)\nmain = 1");
+               "type Meters = Meters(Int)\nx : Meters = Metres(1)\nmain = 1");
           test_case "an unknown constructor of a type with three" `Quick
             (hints "the constructors of `Colour` are `Red`, `Green` and `Blue`"
                "type Colour = Red | Green | Blue\nx : Colour = Yellow\nmain = 1");
           test_case "a type used as a constructor" `Quick
             (rejects "2:8: there is no constructor named `Shape`"
-               (shape_type ^ "main = Shape(1.0)"));
+               (shape_type ^ "main = Shape(1)"));
           test_case "a type used as a constructor is told its constructors"
             `Quick
             (hints
                "`Shape` is a type, not a constructor; the constructors of \
                 `Shape` are `Circle` and `Rectangle`"
-               (shape_type ^ "main = Shape(1.0)"));
+               (shape_type ^ "main = Shape(1)"));
           test_case "a built-in type used as a constructor" `Quick
             (hints "`Int` is a type, not a constructor" "main = Int");
         ] );
       ( "named data",
         [
           test_case "a value by name" `Quick
-            (accepts "Point" (point_type ^ "main = Point(x = 0.0, y = 1.5)"));
+            (accepts "Point" (point_type ^ "main = Point(x = 0, y = 1)"));
           test_case "one constructor of several" `Quick
             (accepts "Shape"
-               (named_shape_type ^ "main = Rectangle(width = 2.0, height = 3.5)"));
+               (named_shape_type ^ "main = Rectangle(width = 2, height = 3)"));
           test_case "a name on its own is the field of that name" `Quick
-            (has_type "at" "(Float, Float) -> Point"
+            (has_type "at" "(Int, Int) -> Point"
                (point_type ^ "fun at(x, y) = Point(x, y)\nmain = 1"));
           test_case "a name on its own beside a name with a value" `Quick
-            (has_type "along" "(Float) -> Point"
-               (point_type ^ "fun along(x) = Point(x, y = 0.0)\nmain = 1"));
+            (has_type "along" "(Int) -> Point"
+               (point_type ^ "fun along(x) = Point(x, y = 0)\nmain = 1"));
           test_case "a field of a type with a parameter" `Quick
             (accepts "Box<Int>"
                ("type Box<a> = Box(value : a, count : Int)\n"
@@ -6752,37 +6876,36 @@ main = outer(Box(step = fn () -> 1))|}
               ^ "fun wrap(it) = Box(value = it)\nmain = 1"));
           test_case "named data in one constructor and not in the other" `Quick
             (accepts "List<Shape>"
-               ("type Shape = Circle(radius : Float) | Square(Float)\n"
-              ^ "main = [Circle(radius = 1.0), Square(2.0)]"));
+               ("type Shape = Circle(radius : Int) | Square(Int)\n"
+              ^ "main = [Circle(radius = 1), Square(2)]"));
           test_case "two constructors can use the same name" `Quick
             (accepts "List<Shape>"
-               ("type Shape = Circle(size : Float) | Square(size : Float)\n"
-              ^ "main = [Circle(size = 1.0), Square(size = 2.0)]"));
+               ("type Shape = Circle(size : Int) | Square(size : Int)\n"
+              ^ "main = [Circle(size = 1), Square(size = 2)]"));
           test_case "two types can use the same name" `Quick
             (accepts "Company"
                ("type User = User(name : String)\n"
               ^ "type Company = Company(name : String)\n"
               ^ "main = Company(name = \"Acme\")"));
           test_case "a field takes no name from the file" `Quick
-            (accepts "Point" (point_type ^ "x = 1.0\nmain = Point(x, y = x)"));
+            (accepts "Point" (point_type ^ "x = 1\nmain = Point(x, y = x)"));
           test_case "passed as a value, the constructor goes by position" `Quick
             (accepts "Point"
                (point_type ^ apply
-              ^ "main = apply(fn (make) -> make(1.0, 2.0), Point)"));
+              ^ "main = apply(fn (make) -> make(1, 2), Point)"));
           test_case "the constructor is a function of its data" `Quick
-            (has_type "make" "(Float, Float) -> Point"
-               (point_type ^ "make : (Float, Float) -> Point = Point\nmain = 1"));
+            (has_type "make" "(Int, Int) -> Point"
+               (point_type ^ "make : (Int, Int) -> Point = Point\nmain = 1"));
           test_case "is compared like any value of a declared type" `Quick
             (accepts "Bool"
-               (point_type
-              ^ "main = Point(x = 0.0, y = 0.0) == Point(x = 0.0, y = 0.0)"));
+               (point_type ^ "main = Point(x = 0, y = 0) == Point(x = 0, y = 0)"));
           test_case "is printed with its names" `Quick
             (signatures
                [
-                 "type Point = Point(x : Float, y : Float)\n# derives Eq";
+                 "type Point = Point(x : Int, y : Int)\n# derives Eq";
                  "type Shape =\n\
-                 \  | Circle(radius : Float)\n\
-                 \  | Square(Float)\n\
+                 \  | Circle(radius : Int)\n\
+                 \  | Square(Int)\n\
                  \  | Dot\n\
                   # derives Eq";
                  "type Box<a> = Box(value : a, show : (a) -> String)\n\
@@ -6790,35 +6913,35 @@ main = outer(Box(step = fn () -> 1))|}
                  "main : Int";
                ]
                (point_type
-              ^ "type Shape = Circle(radius : Float) | Square(Float) | Dot\n"
+              ^ "type Shape = Circle(radius : Int) | Square(Int) | Dot\n"
               ^ "type Box<a> = Box(value : a, show : (a) -> String)\n"
               ^ "main = 1"));
           test_case "a pattern by name" `Quick
-            (has_type "area" "(Shape) -> Float"
+            (has_type "area" "(Shape) -> Int"
                (named_shape_type
               ^ "fun area(shape) = match shape with\n\
-                \  | Circle(radius = r) -> 3.0 *. r *. r\n\
-                \  | Rectangle(width = w, height = h) -> w *. h\n\
+                \  | Circle(radius = r) -> 3 * r * r\n\
+                \  | Rectangle(width = w, height = h) -> w * h\n\
                 \  end\n\
                  main = 1"));
           test_case "a field on its own gives its value that name" `Quick
-            (has_type "area" "(Shape) -> Float"
+            (has_type "area" "(Shape) -> Int"
                (named_shape_type
               ^ "fun area(shape) = match shape with\n\
-                \  | Circle(radius) -> 3.0 *. radius *. radius\n\
-                \  | Rectangle(width, height) -> width *. height\n\
+                \  | Circle(radius) -> 3 * radius * radius\n\
+                \  | Rectangle(width, height) -> width * height\n\
                 \  end\n\
                  main = 1"));
           test_case "a field that is not used" `Quick
-            (has_type "width_of" "(Shape) -> Float"
+            (has_type "width_of" "(Shape) -> Int"
                (named_shape_type
               ^ "fun width_of(shape) = match shape with\n\
-                \  | Circle(_) -> 0.0\n\
+                \  | Circle(_) -> 0\n\
                 \  | Rectangle(width, _) -> width\n\
                 \  end\n\
                  main = 1"));
           test_case "a pattern inside a field" `Quick
-            (has_type "first_x" "(Line) -> Float"
+            (has_type "first_x" "(Line) -> Int"
                (point_type ^ "type Line = Line(from : Point, to : Point)\n"
               ^ "fun first_x(line) = match line with\n\
                 \  | Line(from = Point(x, _), to = _) -> x\n\
@@ -6849,21 +6972,21 @@ main = outer(Box(step = fn () -> 1))|}
                  main = 1"));
           test_case "data without its names" `Quick
             (rejects "2:14: the data of `Point` is given by name"
-               (point_type ^ "main = Point(0.0, 0.0)"));
+               (point_type ^ "main = Point(0, 0)"));
           test_case "data without its names is told what to write" `Quick
             (hints "write `Point(x = …, y = …)`"
-               (point_type ^ "main = Point(0.0, 0.0)"));
+               (point_type ^ "main = Point(0, 0)"));
           test_case "a name on its own that is not a field" `Quick
             (rejects "2:22: the data of `Point` is given by name"
                (point_type ^ "fun at(a, b) = Point(a, b)\nmain = 1"));
           test_case "names out of order" `Quick
             (rejects
-               "2:23: the fields of `Point` are written in the order that the \
+               "2:21: the fields of `Point` are written in the order that the \
                 type declares them"
-               (point_type ^ "main = Point(y = 0.0, x = 1.0)"));
+               (point_type ^ "main = Point(y = 0, x = 1)"));
           test_case "names out of order are told the order" `Quick
             (hints "write `Point(x = …, y = …)`"
-               (point_type ^ "main = Point(y = 0.0, x = 1.0)"));
+               (point_type ^ "main = Point(y = 0, x = 1)"));
           test_case "two names on their own do not change places" `Quick
             (rejects
                "2:25: the fields of `Point` are written in the order that the \
@@ -6871,10 +6994,10 @@ main = outer(Box(step = fn () -> 1))|}
                (point_type ^ "fun at(x, y) = Point(y, x)\nmain = 1"));
           test_case "a field that is left out" `Quick
             (rejects "2:8: this leaves out the field `y` of `Point`"
-               (point_type ^ "main = Point(x = 0.0)"));
+               (point_type ^ "main = Point(x = 0)"));
           test_case "the first field left out" `Quick
             (rejects "2:8: this leaves out the field `x` of `Point`"
-               (point_type ^ "main = Point(y = 0.0)"));
+               (point_type ^ "main = Point(y = 0)"));
           test_case "every field left out" `Quick
             (rejects "2:8: this leaves out the fields `x` and `y` of `Point`"
                (point_type ^ "main = Point()"));
@@ -6882,41 +7005,41 @@ main = outer(Box(step = fn () -> 1))|}
             `Quick
             (hints
                "a value is built with every field: write `Point(x = …, y = …)`"
-               (point_type ^ "main = Point(x = 0.0)"));
+               (point_type ^ "main = Point(x = 0)"));
           test_case "a field that the constructor does not have" `Quick
-            (rejects "2:32: `Point` has no field named `z`"
-               (point_type ^ "main = Point(x = 0.0, y = 1.0, z = 2.0)"));
+            (rejects "2:28: `Point` has no field named `z`"
+               (point_type ^ "main = Point(x = 0, y = 1, z = 2)"));
           test_case "a field that the constructor does not have gets the list"
             `Quick
             (hints "its fields are `x` and `y`"
-               (point_type ^ "main = Point(x = 0.0, y = 1.0, z = 2.0)"));
+               (point_type ^ "main = Point(x = 0, y = 1, z = 2)"));
           test_case "a field of another constructor of the type" `Quick
             (rejects "2:15: `Circle` has no field named `width`"
-               (named_shape_type ^ "main = Circle(width = 1.0)"));
+               (named_shape_type ^ "main = Circle(width = 1)"));
           test_case "a constructor with one field names it" `Quick
             (hints "its only field is `radius`"
-               (named_shape_type ^ "main = Circle(width = 1.0)"));
+               (named_shape_type ^ "main = Circle(width = 1)"));
           test_case "a field given twice" `Quick
-            (rejects "2:23: `x` is given twice"
-               (point_type ^ "main = Point(x = 0.0, x = 1.0)"));
+            (rejects "2:21: `x` is given twice"
+               (point_type ^ "main = Point(x = 0, x = 1)"));
           test_case "a field given twice has no hint" `Quick
-            (has_no_hint (point_type ^ "main = Point(x = 0.0, x = 1.0)"));
+            (has_no_hint (point_type ^ "main = Point(x = 0, x = 1)"));
           test_case "one value too many" `Quick
             (rejects "2:8: `Point` has 2 fields, but this gives 3"
-               (point_type ^ "main = Point(x = 0.0, y = 1.0, 2.0)"));
+               (point_type ^ "main = Point(x = 0, y = 1, 2)"));
           test_case "a field of the wrong type" `Quick
             (rejects
-               "2:27: the field `y` of `Point` must be a Float, but this is an \
-                Int"
-               (point_type ^ "main = Point(x = 0.0, y = 1)"));
+               "2:25: the field `y` of `Point` must be an Int, but this is a \
+                Char"
+               (point_type ^ "main = Point(x = 0, y = 'a')"));
           test_case "a field of the wrong type keeps the usual hint" `Quick
-            (hints "write this number as `1.0`"
-               (point_type ^ "main = Point(x = 0.0, y = 1)"));
+            (hints "convert this Char with `Char.to_int(…)`"
+               (point_type ^ "main = Point(x = 0, y = 'a')"));
           test_case "a name on its own of the wrong type" `Quick
             (rejects
-               "3:14: the field `x` of `Point` must be a Float, but this is an \
-                Int"
-               (point_type ^ "x = 1\nmain = Point(x, y = 1.0)"));
+               "3:14: the field `x` of `Point` must be an Int, but this is a \
+                Char"
+               (point_type ^ "x = 'a'\nmain = Point(x, y = 1)"));
           test_case "a name for data that has none" `Quick
             (rejects "1:13: the data of `Some` has no names"
                "main = Some(value = 1)");
@@ -6937,24 +7060,24 @@ main = outer(Box(step = fn () -> 1))|}
                 arguments"
                "main = None(value = 1)");
           test_case "a field twice in a declaration" `Quick
-            (rejects "1:31: `Point` already has a field named `x`"
-               "type Point = Point(x : Float, x : Float)\nmain = 1");
+            (rejects "1:29: `Point` already has a field named `x`"
+               "type Point = Point(x : Int, x : Int)\nmain = 1");
           test_case "a field twice in a declaration points at the first" `Quick
             (related "1:20" "x" "defined here"
-               "type Point = Point(x : Float, x : Float)\nmain = 1");
+               "type Point = Point(x : Int, x : Int)\nmain = 1");
           test_case "a field of a type that does not exist" `Quick
             (rejects "1:24: there is no type named `Flaot`"
                "type Point = Point(x : Flaot)\nmain = 1");
           test_case "a pattern without the name of its field" `Quick
             (rejects "2:42: the data of `Circle` is matched by name"
                (named_shape_type
-              ^ "fun f(shape) = match shape with | Circle(r) -> r | _ -> 0.0 end\n\
+              ^ "fun f(shape) = match shape with | Circle(r) -> r | _ -> 0 end\n\
                  main = 1"));
           test_case "a pattern without the name of its field gets both ways"
             `Quick
             (hints "write `radius = r`, or `radius` alone to call it that"
                (named_shape_type
-              ^ "fun f(shape) = match shape with | Circle(r) -> r | _ -> 0.0 end\n\
+              ^ "fun f(shape) = match shape with | Circle(r) -> r | _ -> 0 end\n\
                  main = 1"));
           test_case "a literal without the name of its field" `Quick
             (hints {|write `name = "root"`|}
@@ -6967,7 +7090,7 @@ main = outer(Box(step = fn () -> 1))|}
                "2:35: this pattern leaves out the field `width` of `Rectangle`"
                (named_shape_type
               ^ "fun f(shape) = match shape with | Rectangle(height = h) -> h \
-                 | _ -> 0.0 end\n\
+                 | _ -> 0 end\n\
                  main = 1"));
           test_case "a pattern that leaves a field out is shown the `_`" `Quick
             (hints
@@ -6975,14 +7098,14 @@ main = outer(Box(step = fn () -> 1))|}
                 h)`"
                (named_shape_type
               ^ "fun f(shape) = match shape with | Rectangle(height = h) -> h \
-                 | _ -> 0.0 end\n\
+                 | _ -> 0 end\n\
                  main = 1"));
           test_case "a pattern that leaves the last field out" `Quick
             (hints
                "write `_` for a field that is not used: `Rectangle(width, _)`"
                (named_shape_type
               ^ "fun f(shape) = match shape with | Rectangle(width) -> width | \
-                 _ -> 0.0 end\n\
+                 _ -> 0 end\n\
                  main = 1"));
           test_case "a pattern with its fields out of order" `Quick
             (rejects
@@ -6990,7 +7113,7 @@ main = outer(Box(step = fn () -> 1))|}
                 the type declares them"
                (named_shape_type
               ^ "fun f(shape) = match shape with | Rectangle(height = h, width \
-                 = w) -> h | _ -> 0.0 end\n\
+                 = w) -> h | _ -> 0 end\n\
                  main = 1"));
           test_case "an underscore takes the place of the next field" `Quick
             (rejects
@@ -6998,14 +7121,14 @@ main = outer(Box(step = fn () -> 1))|}
                 the type declares them"
                (named_shape_type
               ^ "fun f(shape) = match shape with | Rectangle(_, width) -> \
-                 width | _ -> 0.0 end\n\
+                 width | _ -> 0 end\n\
                  main = 1"));
           test_case "a pattern for a field that the constructor does not have"
             `Quick
             (rejects "2:42: `Circle` has no field named `size`"
                (named_shape_type
               ^ "fun f(shape) = match shape with | Circle(size = r) -> r | _ \
-                 -> 0.0 end\n\
+                 -> 0 end\n\
                  main = 1"));
           test_case "a field matched twice" `Quick
             (rejects "2:44: `x` is matched twice"
@@ -7015,14 +7138,13 @@ main = outer(Box(step = fn () -> 1))|}
           test_case "one pattern too many" `Quick
             (rejects "2:35: `Circle` has 1 field, but this pattern has 2"
                (named_shape_type
-              ^ "fun f(shape) = match shape with | Circle(_, _) -> 0.0 | _ -> \
-                 1.0 end\n\
+              ^ "fun f(shape) = match shape with | Circle(_, _) -> 0 | _ -> 1 \
+                 end\n\
                  main = 1"));
           test_case "a constructor with named data and no pattern" `Quick
             (hints "write `Rectangle(_, _)` to match whatever it holds"
                (named_shape_type
-              ^ "fun f(shape) = match shape with | Rectangle -> 0.0 | _ -> 1.0 \
-                 end\n\
+              ^ "fun f(shape) = match shape with | Rectangle -> 0 | _ -> 1 end\n\
                  main = 1"));
           test_case "a name in a pattern for data that has none" `Quick
             (rejects "1:34: the data of `Some` has no names"
@@ -7038,30 +7160,30 @@ main = outer(Box(step = fn () -> 1))|}
             `Quick
             (rejects "3:41: `x` is already defined"
                (point_type
-              ^ "x = 1.0\n\
+              ^ "x = 1\n\
                  fun f(point) = match point with | Point(x, y) -> y end\n\
                  main = 1"));
           test_case "a field on its own that is in scope can get another name"
             `Quick
             (hints "give the field's value another name, as in `x = other`"
                (point_type
-              ^ "x = 1.0\n\
+              ^ "x = 1\n\
                  fun f(point) = match point with | Point(x, y) -> y end\n\
                  main = 1"));
           test_case "a field with another name does not clash" `Quick
-            (has_type "f" "(Point) -> Float"
+            (has_type "f" "(Point) -> Int"
                (point_type
-              ^ "x = 1.0\n\
+              ^ "x = 1\n\
                  fun f(point) = match point with | Point(x = other, y) -> \
-                 other +. y +. x end\n\
+                 other + y + x end\n\
                  main = 1"));
           test_case "a pattern of the wrong type inside a field" `Quick
             (rejects
-               "2:45: this pattern is an Int, but the value matched here is a \
-                Float"
+               "2:45: this pattern is a Char, but the value matched here is an \
+                Int"
                (point_type
-              ^ "fun f(point) = match point with | Point(x = 0, _) -> 1 | _ -> \
-                 2 end\n\
+              ^ "fun f(point) = match point with | Point(x = 'a', _) -> 1 | _ \
+                 -> 2 end\n\
                  main = 1"));
         ] );
       ( "named data across modules",
@@ -7072,18 +7194,18 @@ main = outer(Box(step = fn () -> 1))|}
                  geometry_points;
                  ( "main.nite",
                    "import Points exposing (Point(..))\n\
-                    main = Point(x = 1.0, y = 2.0)" );
+                    main = Point(x = 1, y = 2)" );
                ]);
           test_case "a constructor with its module in front" `Quick
             (files_have_signatures [ "main : Points.Point" ]
                [
                  geometry_points;
                  ( "main.nite",
-                   "import Points\nmain = Points.Point(x = 1.0, y = 2.0)" );
+                   "import Points\nmain = Points.Point(x = 1, y = 2)" );
                ]);
           test_case "a pattern with its module in front" `Quick
             (files_have_signatures
-               [ "fun x_of(point : Points.Point) : Float"; "main : Float" ]
+               [ "fun x_of(point : Points.Point) : Int"; "main : Int" ]
                [
                  geometry_points;
                  ( "main.nite",
@@ -7098,13 +7220,13 @@ main = outer(Box(step = fn () -> 1))|}
                "main.nite:2:8: this leaves out the field `y` of `Points.Point`"
                [
                  geometry_points;
-                 ("main.nite", "import Points\nmain = Points.Point(x = 1.0)");
+                 ("main.nite", "import Points\nmain = Points.Point(x = 1)");
                ]);
           test_case "a hint writes the constructor the way the file does" `Quick
             (files_hint "write `Points.Point(x = …, y = …)`"
                [
                  geometry_points;
-                 ("main.nite", "import Points\nmain = Points.Point(1.0, 2.0)");
+                 ("main.nite", "import Points\nmain = Points.Point(1, 2)");
                ]);
           test_case "a type without its constructor keeps its fields" `Quick
             (files_reject
@@ -7118,7 +7240,7 @@ main = outer(Box(step = fn () -> 1))|}
               check (list string) "printed"
                 [
                   "Points.Hidden = Hidden as Points.Hidden(value : Int)";
-                  "Points.Point = Point as Points.Point(x : Float, y : Float)";
+                  "Points.Point = Point as Points.Point(x : Int, y : Int)";
                 ]
                 (printed
                    [ geometry_points; ("main.nite", "import Points\nmain = 1") ]));
@@ -7126,19 +7248,18 @@ main = outer(Box(step = fn () -> 1))|}
       ( "reading a field",
         [
           test_case "of a parameter with an annotation" `Quick
-            (has_signature "x_of" "fun x_of(point : Point) : Float"
+            (has_signature "x_of" "fun x_of(point : Point) : Int"
                (point_type ^ "fun x_of(point : Point) = point.x\nmain = 1"));
           test_case "of a value" `Quick
-            (accepts "Float"
-               (point_type ^ "origin = Point(x = 0.0, y = 0.5)\nmain = origin.y"));
+            (accepts "Int"
+               (point_type ^ "origin = Point(x = 0, y = 0)\nmain = origin.y"));
           test_case "of a value that was just built" `Quick
-            (accepts "Float" (point_type ^ "main = Point(x = 1.0, y = 2.0).y"));
+            (accepts "Int" (point_type ^ "main = Point(x = 1, y = 2).y"));
           test_case "of what a function returns" `Quick
-            (accepts "Float"
-               (point_type
-              ^ "fun at(x, y) = Point(x, y)\nmain = at(1.0, 2.0).x +. 1.0"));
+            (accepts "Int"
+               (point_type ^ "fun at(x, y) = Point(x, y)\nmain = at(1, 2).x + 1"));
           test_case "of a field" `Quick
-            (has_signature "left" "fun left(line : Line) : Float"
+            (has_signature "left" "fun left(line : Line) : Int"
                (point_type
               ^ "type Line = Line(start : Point, stop : Point)\n\
                  fun left(line : Line) = line.start.x\n\
@@ -7161,9 +7282,8 @@ main = outer(Box(step = fn () -> 1))|}
                  company.count\n\
                  main = 1"));
           test_case "a field takes no name from the file" `Quick
-            (has_signature "f" "fun f(x : Point) : Float"
-               (point_type
-              ^ "y = 1.0\nfun f(x : Point) = x.x +. x.y +. y\nmain = 1"));
+            (has_signature "f" "fun f(x : Point) : Int"
+               (point_type ^ "y = 1\nfun f(x : Point) = x.x + x.y + y\nmain = 1"));
           test_case "in an anonymous function whose parameter is known" `Quick
             (has_signature "names"
                "fun names(users : List<User>) : List<String>"
@@ -7172,18 +7292,18 @@ main = outer(Box(step = fn () -> 1))|}
                  u.name)\n\
                  main = 1"));
           test_case "of a local value" `Quick
-            (accepts "Float"
+            (accepts "Int"
                (point_type
               ^ "main =\n\
                 \  let\n\
-                \    origin = Point(x = 0.0, y = 0.0)\n\
+                \    origin = Point(x = 0, y = 0)\n\
                 \  in\n\
                 \    origin.x"));
         ] );
       ( "a field that says what its value is",
         [
           test_case "the one type with a field of that name" `Quick
-            (has_signature "x_of" "fun x_of(point : Point) : Float"
+            (has_signature "x_of" "fun x_of(point : Point) : Int"
                (point_type ^ "fun x_of(point) = point.x\nmain = 1"));
           test_case "a name that two types share waits for one that they do not"
             `Quick
@@ -7198,25 +7318,24 @@ main = outer(Box(step = fn () -> 1))|}
                  user.active\n\
                  main = 1"));
           test_case "the type of the field is known from then on" `Quick
-            (has_signature "total" "fun total(point : Point) : Float"
-               (point_type ^ "fun total(point) = point.x +. point.y\nmain = 1"));
+            (has_signature "total" "fun total(point : Point) : Int"
+               (point_type ^ "fun total(point) = point.x + point.y\nmain = 1"));
           test_case "a generic type" `Quick
             (has_signature "value_of" "fun value_of(box : Box<a>) : a"
                (box_type ^ "fun value_of(box) = box.value\nmain = 1"));
           test_case "a field of a field" `Quick
-            (has_signature "left" "fun left(line : Line) : Float"
+            (has_signature "left" "fun left(line : Line) : Int"
                (point_type
               ^ "type Line = Line(start : Point, stop : Point)\n\
                  fun left(line) = line.start.x\n\
                  main = 1"));
           test_case "the parameter of an anonymous function" `Quick
-            (has_signature "xs_of"
-               "fun xs_of(points : List<Point>) : List<Float>"
+            (has_signature "xs_of" "fun xs_of(points : List<Point>) : List<Int>"
                (point_type
               ^ "fun xs_of(points) = List.map(points, fn (point) -> point.x)\n\
                  main = 1"));
           test_case "in a value" `Quick
-            (accepts "List<Float>"
+            (accepts "List<Int>"
                (point_type ^ "main = List.map([], fn (point) -> point.x)"));
           test_case "a comparison of two fields" `Quick
             (has_signature "same" "fun same(a : Point, b : Point) : Bool"
@@ -7232,13 +7351,12 @@ main = outer(Box(step = fn () -> 1))|}
                (box_type ^ "fun bigger?(a, b) = a.value > b.value\nmain = 1"));
           test_case "what the field is used as has to agree" `Quick
             (rejects
-               "2:19: the field `x` of `Point` is a Float, but it is used here \
-                as an Int"
-               (point_type ^ "fun next(point) = point.x + 1\nmain = 1"));
+               "2:19: the field `x` of `Point` is an Int, but it is used here \
+                as a Bool"
+               (point_type ^ "fun next(point) = point.x and True\nmain = 1"));
           test_case "a value that turns out to be something else" `Quick
-            (rejects "2:41: `it` is an Int, not a record"
-               (point_type
-              ^ "fun f(it) = if it == 1 then 0.0 else it.x\nmain = 1"));
+            (rejects "2:39: `it` is an Int, not a record"
+               (point_type ^ "fun f(it) = if it == 1 then 0 else it.x\nmain = 1"));
         ] );
       ( "a field whose value the declaration says",
         [
@@ -7392,14 +7510,14 @@ main = outer(Box(step = fn () -> 1))|}
                (point_type ^ "fun f(point : Option<Point>) = point.x\nmain = 1"));
           test_case "a type that does not name its data" `Quick
             (rejects "2:25: `Meters` has no named fields"
-               "type Meters = Meters(Float)\n\
+               "type Meters = Meters(Int)\n\
                 fun f(it : Meters) = it.value\n\
                 main = 1");
           test_case "a type that does not name its data gets a hint" `Quick
             (hints
                "use `match` to unpack the value, or name the field in the \
                 declaration: `Meters(value : …)`"
-               "type Meters = Meters(Float)\n\
+               "type Meters = Meters(Int)\n\
                 fun f(it : Meters) = it.value\n\
                 main = 1");
           test_case "a list, as a language with methods finds its length" `Quick
@@ -7475,8 +7593,8 @@ main = outer(Box(step = fn () -> 1))|}
           test_case "a String" `Quick
             (rejects "1:29: `text` is a String, not a record"
                "fun f(text : String) = text.size\nmain = 1");
-          test_case "a Float, which is what a field of a field can be" `Quick
-            (rejects "2:24: this is a Float, not a record"
+          test_case "an Int, which is what a field of a field can be" `Quick
+            (rejects "2:24: this is an Int, not a record"
                (point_type ^ "fun f(p : Point) = p.x.y\nmain = 1"));
           test_case "a function" `Quick
             (rejects
@@ -7491,19 +7609,18 @@ main = outer(Box(step = fn () -> 1))|}
                "fun f(it : a) = it.name\nmain = 1");
           test_case "a field that is called like a function" `Quick
             (rejects
-               "2:20: this is a Float, not a function, so it cannot be called"
+               "2:20: this is an Int, not a function, so it cannot be called"
                (point_type ^ "fun f(p : Point) = p.x()\nmain = 1"));
           test_case "a field that is called before its value is known" `Quick
             (rejects
-               "2:12: the field `x` of `Point` is a Float, but it is used here \
+               "2:12: the field `x` of `Point` is an Int, but it is used here \
                 as a function of type `() -> a`"
                (point_type ^ "fun f(p) = p.x()\nmain = 1"));
         ] );
       ( "reading a field in a local function",
         [
           test_case "a field of its own parameter" `Quick
-            (has_signature "xs_of"
-               "fun xs_of(points : List<Point>) : List<Float>"
+            (has_signature "xs_of" "fun xs_of(points : List<Point>) : List<Int>"
                (point_type
               ^ "fun xs_of(points) =\n\
                 \  let\n\
@@ -7597,13 +7714,12 @@ main = outer(Box(step = fn () -> 1))|}
       ( "updating a value",
         [
           test_case "one field" `Quick
-            (has_signature "moved"
-               "fun moved(point : Point, dx : Float) : Point"
+            (has_signature "moved" "fun moved(point : Point, dx : Int) : Point"
                (point_type
-              ^ "fun moved(point, dx) = Point(..point, x = point.x +. dx)\n\
+              ^ "fun moved(point, dx) = Point(..point, x = point.x + dx)\n\
                  main = 1"));
           test_case "a name on its own" `Quick
-            (has_signature "at_x" "fun at_x(point : Point, x : Float) : Point"
+            (has_signature "at_x" "fun at_x(point : Point, x : Int) : Point"
                (point_type ^ "fun at_x(point, x) = Point(..point, x)\nmain = 1"));
           test_case "several fields" `Quick
             (has_signature "reset" "fun reset(user : User) : User"
@@ -7613,8 +7729,7 @@ main = outer(Box(step = fn () -> 1))|}
           test_case "a value" `Quick
             (accepts "Point"
                (point_type
-              ^ "origin = Point(x = 0.0, y = 0.0)\n\
-                 main = Point(..origin, y = 1.0)"));
+              ^ "origin = Point(x = 0, y = 0)\nmain = Point(..origin, y = 1)"));
           test_case "the constructor says what the value is" `Quick
             (has_signature "renamed" "fun renamed(it : Company) : Company"
                (user_type ^ company_type
@@ -7643,68 +7758,68 @@ main = outer(Box(step = fn () -> 1))|}
                  main = 1"));
           test_case "a field that the type does not have" `Quick
             (rejects "2:31: `Point` has no field named `z`"
-               (point_type ^ "fun f(point) = Point(..point, z = 1.0)\nmain = 1"));
+               (point_type ^ "fun f(point) = Point(..point, z = 1)\nmain = 1"));
           test_case "a field that the type does not have gets the ones it has"
             `Quick
             (hints "its fields are `x` and `y`"
-               (point_type ^ "fun f(point) = Point(..point, z = 1.0)\nmain = 1"));
+               (point_type ^ "fun f(point) = Point(..point, z = 1)\nmain = 1"));
           test_case "a value of the wrong type for its field" `Quick
             (rejects
-               "2:35: the field `x` of `Point` must be a Float, but this is an \
-                Int"
-               (point_type ^ "fun f(point) = Point(..point, x = 1)\nmain = 1"));
+               "2:35: the field `x` of `Point` must be an Int, but this is a \
+                Char"
+               (point_type ^ "fun f(point) = Point(..point, x = 'a')\nmain = 1"));
           test_case "a value of the wrong type gets a hint" `Quick
-            (hints "write this number as `1.0`"
-               (point_type ^ "fun f(point) = Point(..point, x = 1)\nmain = 1"));
+            (hints "convert this Char with `Char.to_int(…)`"
+               (point_type ^ "fun f(point) = Point(..point, x = 'a')\nmain = 1"));
           test_case "a name on its own of the wrong type" `Quick
             (rejects
-               "2:40: the field `x` of `Point` must be a Float, but this is an \
-                Int"
+               "2:41: the field `x` of `Point` must be an Int, but this is a \
+                Char"
                (point_type
-              ^ "fun f(point, x : Int) = Point(..point, x)\nmain = 1"));
+              ^ "fun f(point, x : Char) = Point(..point, x)\nmain = 1"));
           test_case "a field without its name" `Quick
             (rejects "2:31: an update names each field that it changes"
-               (point_type ^ "fun f(point) = Point(..point, 1.0)\nmain = 1"));
+               (point_type ^ "fun f(point) = Point(..point, 1)\nmain = 1"));
           test_case "a field without its name gets a hint" `Quick
             (hints "write the name of the field in front, as in `x = …`"
-               (point_type ^ "fun f(point) = Point(..point, 1.0)\nmain = 1"));
+               (point_type ^ "fun f(point) = Point(..point, 1)\nmain = 1"));
           test_case "fields out of order" `Quick
             (rejects
-               "2:40: the fields of `Point` are written in the order that the \
+               "2:38: the fields of `Point` are written in the order that the \
                 type declares them"
                (point_type
-              ^ "fun f(point) = Point(..point, y = 1.0, x = 2.0)\nmain = 1"));
+              ^ "fun f(point) = Point(..point, y = 1, x = 2)\nmain = 1"));
           test_case "a field given twice" `Quick
-            (rejects "2:40: `x` is given twice"
+            (rejects "2:38: `x` is given twice"
                (point_type
-              ^ "fun f(point) = Point(..point, x = 1.0, x = 2.0)\nmain = 1"));
+              ^ "fun f(point) = Point(..point, x = 1, x = 2)\nmain = 1"));
           test_case "every field" `Quick
             (rejects
                "2:16: this gives every field of `Point` a new value, so it \
                 copies nothing"
                (point_type
-              ^ "fun f(point) = Point(..point, x = 1.0, y = 2.0)\nmain = 1"));
+              ^ "fun f(point) = Point(..point, x = 1, y = 2)\nmain = 1"));
           test_case "every field gets a hint" `Quick
             (hints "write `Point(x = …, y = …)`"
                (point_type
-              ^ "fun f(point) = Point(..point, x = 1.0, y = 2.0)\nmain = 1"));
+              ^ "fun f(point) = Point(..point, x = 1, y = 2)\nmain = 1"));
           test_case "a type with several constructors" `Quick
             (rejects "2:16: an update is for a type with one constructor"
                (named_shape_type
-              ^ "fun f(shape) = Circle(..shape, radius = 1.0)\nmain = 1"));
+              ^ "fun f(shape) = Circle(..shape, radius = 1)\nmain = 1"));
           test_case "a type with several constructors is sent to match" `Quick
             (hints
                "`Shape` has 2 constructors, so the value could have been built \
                 by another one; take it apart with `match` and build the new \
                 one in the branch for `Circle`"
                (named_shape_type
-              ^ "fun f(shape) = Circle(..shape, radius = 1.0)\nmain = 1"));
+              ^ "fun f(shape) = Circle(..shape, radius = 1)\nmain = 1"));
           test_case "a constructor that does not name its data" `Quick
             (rejects
                "2:13: `Meters` does not name its data, so it has no fields to \
                 copy"
-               "type Meters = Meters(Float)\n\
-                fun f(it) = Meters(..it, value = 1.0)\n\
+               "type Meters = Meters(Int)\n\
+                fun f(it) = Meters(..it, value = 1)\n\
                 main = 1");
           test_case "a constructor that does not name its data gets a hint"
             `Quick
@@ -7712,12 +7827,12 @@ main = outer(Box(step = fn () -> 1))|}
                "an update copies the fields of a value, each by its name; \
                 build this one with every part, or give the data names where \
                 the type is declared"
-               "type Meters = Meters(Float)\n\
-                fun f(it) = Meters(..it, value = 1.0)\n\
+               "type Meters = Meters(Int)\n\
+                fun f(it) = Meters(..it, value = 1)\n\
                 main = 1");
           test_case "a constructor that is not declared" `Quick
             (rejects "1:13: there is no constructor named `Point`"
-               "fun f(it) = Point(..it, x = 1.0)\nmain = 1");
+               "fun f(it) = Point(..it, x = 1)\nmain = 1");
           test_case "a field of another type than the value has" `Quick
             (rejects
                "2:47: the field `value` of `Box` must be a String, but this is \
@@ -7746,11 +7861,11 @@ main = outer(Box(step = fn () -> 1))|}
       ( "fields across modules",
         [
           test_case "a file needs no import list to read a field" `Quick
-            (files_have_signatures [ "main : Float" ]
+            (files_have_signatures [ "main : Int" ]
                (with_points "import Points\nmain = Points.origin.x"));
           test_case "a type with its module in front" `Quick
             (files_have_signatures
-               [ "fun x_of(point : Points.Point) : Float"; "main : Int" ]
+               [ "fun x_of(point : Points.Point) : Int"; "main : Int" ]
                (with_points
                   "import Points\n\
                    fun x_of(point : Points.Point) = point.x\n\
@@ -7780,7 +7895,7 @@ main = outer(Box(step = fn () -> 1))|}
           test_case "the name of a field says a type that is listed with (..)"
             `Quick
             (files_have_signatures
-               [ "fun x_of(point : Point) : Float"; "main : Int" ]
+               [ "fun x_of(point : Point) : Int"; "main : Int" ]
                (with_points
                   "import Points exposing (Point(..))\n\
                    fun x_of(point) = point.x\n\
@@ -7791,19 +7906,19 @@ main = outer(Box(step = fn () -> 1))|}
                 `Vector`"
                (with_points
                   "import Points exposing (Point(..))\n\
-                   type Vector = Vector(x : Float, y : Float)\n\
+                   type Vector = Vector(x : Int, y : Int)\n\
                    fun x_of(point) = point.x\n\
                    main = 1"));
           test_case "a type of the file beside one that is not listed" `Quick
             (files_have_signatures
                [
-                 "type Vector = Vector(x : Float, y : Float)\n# derives Eq";
-                 "fun x_of(point : Vector) : Float";
+                 "type Vector = Vector(x : Int, y : Int)\n# derives Eq";
+                 "fun x_of(point : Vector) : Int";
                  "main : Int";
                ]
                (with_points
                   "import Points\n\
-                   type Vector = Vector(x : Float, y : Float)\n\
+                   type Vector = Vector(x : Int, y : Int)\n\
                    fun x_of(point) = point.x\n\
                    main = 1"));
           test_case "a message names the type the way the file does" `Quick
@@ -7855,7 +7970,7 @@ main = outer(Box(step = fn () -> 1))|}
                  ("main.nite", "import Vault\nmain = Vault.opened(Vault.sealed)");
                ]);
           test_case "a value of a module that the file does not import" `Quick
-            (files_have_signatures [ "main : Float" ]
+            (files_have_signatures [ "main : Int" ]
                [
                  geometry_points;
                  ( "Drawing.nite",
@@ -7867,18 +7982,17 @@ main = outer(Box(step = fn () -> 1))|}
           test_case "an update with the module in front" `Quick
             (files_have_signatures
                [
-                 "fun moved(point : Points.Point) : Points.Point";
-                 "main : Float";
+                 "fun moved(point : Points.Point) : Points.Point"; "main : Int";
                ]
                (with_points
                   "import Points\n\
-                   fun moved(point) = Points.Point(..point, x = 1.0)\n\
+                   fun moved(point) = Points.Point(..point, x = 1)\n\
                    main = moved(Points.origin).x"));
           test_case "an update of a type that an import lists" `Quick
             (files_have_signatures [ "main : Point" ]
                (with_points
                   "import Points exposing (Point(..))\n\
-                   main = Point(..Points.origin, y = 2.0)"));
+                   main = Point(..Points.origin, y = 2)"));
           test_case "an update of a type without its constructor" `Quick
             (files_reject
                "main.nite:2:15: the constructor `Hidden` is private to `Points`"
@@ -7890,7 +8004,7 @@ main = outer(Box(step = fn () -> 1))|}
             (files_hint "write `Points.Point(x = …, y = …)`"
                (with_points
                   "import Points\n\
-                   main = Points.Point(..Points.origin, x = 1.0, y = 2.0)"));
+                   main = Points.Point(..Points.origin, x = 1, y = 2)"));
         ] );
       ( "named arguments",
         [
@@ -7971,10 +8085,10 @@ main = outer(Box(step = fn () -> 1))|}
                (pad_function ^ "main = pad(7, ~width = 3, ~fill = \"0\")"));
           test_case "a variable of the wrong type" `Quick
             (rejects
-               "2:41: the argument `width` of `pad` must be an Int, but this \
-                is a Float"
+               "2:40: the argument `width` of `pad` must be an Int, but this \
+                is a Char"
                (pad_function
-              ^ "fun f(text, width : Float) = pad(text, ~width, ~fill = \"0\")\n\
+              ^ "fun f(text, width : Char) = pad(text, ~width, ~fill = \"0\")\n\
                  main = 1"));
         ] );
       ( "named argument errors",
@@ -8233,7 +8347,8 @@ main = outer(Box(step = fn () -> 1))|}
                 fun press(button : Button) = 1 |> button.on_click()\n\
                 main = 1");
           test_case "a foreign function" `Quick
-            (accepts "Int" "main = 2.5 |> Float.round()");
+            (accepts "Option<Int>"
+               "import Float64 as F\nmain = 2.5f64 |> F.truncate()");
           test_case "a function whose name ends in a question mark" `Quick
             (accepts "Bool" "main = [1] |> List.empty?()");
           test_case "a generic function picks its type at each pipe" `Quick
@@ -8335,10 +8450,10 @@ main = outer(Box(step = fn () -> 1))|}
             (rejects
                "2:8: the data of `Point` is given by name, and the value \
                 before a `|>` has no name"
-               (point_type ^ "main = 0.0 |> Point(y = 1.0)"));
+               (point_type ^ "main = 0 |> Point(y = 1)"));
           test_case "a constructor that names its data gets the call" `Quick
             (hints "write the call out: `Point(x = …, y = …)`"
-               (point_type ^ "main = 0.0 |> Point(y = 1.0)"));
+               (point_type ^ "main = 0 |> Point(y = 1)"));
           test_case "a name in a call of a function that is held" `Quick
             (rejects
                "1:27: an argument is passed by name only where a `fun` is \
@@ -8413,9 +8528,9 @@ main = outer(Box(step = fn () -> 1))|}
                "main = [1, 2] |> List.length() |> List.reverse()");
           test_case "the other kind of number gets the function for it" `Quick
             (hints
-               "`Int.to_string` takes an Int; for a Float, use \
-                `Float.to_string(…)`"
-               "main = 1.5 |> Int.to_string()");
+               "`Int.to_string` takes an Int; for a F.Float64, use \
+                `F.to_string(…)`"
+               "import Float64 as F\nmain = 1.5f64 |> Int.to_string()");
           test_case "an argument is counted as the function declares it" `Quick
             (rejects
                "2:19: argument 2 of `pad` must be an Int, but this is a String"
@@ -8474,26 +8589,26 @@ main = outer(Box(step = fn () -> 1))|}
                 parentheses"
                (with_text "import Text\nmain = \"7\" |> Text.shout(\"!\")"));
           test_case "a constructor of another module" `Quick
-            (files_have_signatures [ "main : Float" ]
+            (files_have_signatures [ "main : Int" ]
                (with_shape
-                  "import Shape\nmain = 2.0 |> Shape.Circle() |> Shape.area()"));
+                  "import Shape\nmain = 2 |> Shape.Circle() |> Shape.area()"));
         ] );
       ( "match",
         [
           test_case "takes a value apart" `Quick
-            (has_type "area" "(Shape) -> Float"
+            (has_type "area" "(Shape) -> Int"
                (shape_type
               ^ "fun area(shape) =\n\
                 \  match shape with\n\
-                \  | Circle(r) -> 3.0 *. r *. r\n\
-                \  | Rectangle(w, h) -> w *. h\n\
+                \  | Circle(r) -> 3 * r * r\n\
+                \  | Rectangle(w, h) -> w * h\n\
                 \  end\n\
                  main = 1"));
           test_case "has the type of its branches" `Quick
             (accepts "Int"
                (shape_type
-              ^ "main = match Circle(1.0) with | Circle(r) -> Float.round(r) | \
-                 Rectangle(w, h) -> Float.round(w +. h) end"));
+              ^ "main = match Circle(1) with | Circle(r) -> r | Rectangle(w, \
+                 h) -> w + h end"));
           test_case "on any expression" `Quick
             (accepts "Int" "main = match 1 + 2 with | x -> x + 1 end");
           test_case "a pattern says what is matched" `Quick
@@ -8501,8 +8616,8 @@ main = outer(Box(step = fn () -> 1))|}
                "fun f(o) = match o with | Some(x) -> x | None -> 0 end\n\
                 main = 1");
           test_case "the use of a name says what a constructor holds" `Quick
-            (has_type "f" "(Option<Float>) -> Float"
-               "fun f(o) = match o with | Some(x) -> x +. 1.0 | None -> 0.0 end\n\
+            (has_type "f" "(Option<Int>) -> Int"
+               "fun f(o) = match o with | Some(x) -> x + 1 | None -> 0 end\n\
                 main = 1");
           test_case "a function that matches is generic" `Quick
             (has_type "with_default" "(Option<a>, a) -> a"
@@ -8515,11 +8630,11 @@ main = outer(Box(step = fn () -> 1))|}
                "fun with_default(option, fallback) =\n\
                \  match option with | Some(x) -> x | None -> fallback end\n\
                 main = with_default(Some(1), 0) + \
-                Float.round(with_default(Some(1.5), 0.0))");
+                Char.to_int(with_default(Some('a'), 'b'))");
           test_case "what a wildcard matches stays open" `Quick
             (has_type "f" "(Option<a>) -> Int"
                "fun f(o) = match o with | Some(_) -> 1 | None -> 0 end\n\
-                main = f(Some(1.5)) + f(Some(True))");
+                main = f(Some(1.5f64)) + f(Some(True))");
           test_case "a recursive function over a recursive type" `Quick
             (has_type "size" "(Tree<a>) -> Int"
                (tree_type
@@ -8528,7 +8643,7 @@ main = outer(Box(step = fn () -> 1))|}
                 \  | Leaf -> 0\n\
                 \  | Node(left, _, right) -> size(left) + 1 + size(right)\n\
                 \  end\n\
-                 main = size(Node(Leaf, 1.5, Leaf))"));
+                 main = size(Node(Leaf, 1.5f64, Leaf))"));
           test_case "a match in a branch" `Quick
             (has_type "largest" "(Tree<Int>) -> Option<Int>"
                (tree_type
@@ -8554,16 +8669,16 @@ main = outer(Box(step = fn () -> 1))|}
             (rejects
                ~related:("1:38", "1", "this branch is an Int")
                "1:50: the branches of a `match` must have the same type, but \
-                this one is a Float"
-               "fun f(o) = match o with | Some(x) -> 1 | None -> 1.5 end\n\
+                this one is a Float64.Float64"
+               "fun f(o) = match o with | Some(x) -> 1 | None -> 1.5f64 end\n\
                 main = 1");
           test_case "the second branch settled the first" `Quick
             (rejects
-               ~related:("1:50", "1.5", "this branch is a Float")
-               "1:67: the branches of a `match` must have the same type, but \
+               ~related:("1:50", "1.5f64", "this branch is a Float64.Float64")
+               "1:70: the branches of a `match` must have the same type, but \
                 this one is a Bool"
-               "fun f(o) = match o with | Some(x) -> x | None -> 1.5 | Some(y) \
-                -> True end\n\
+               "fun f(o) = match o with | Some(x) -> x | None -> 1.5f64 | \
+                Some(y) -> True end\n\
                 main = 1");
           test_case "None does not decide the type inside Some" `Quick
             (related "4:12" "Some(3)" "this branch is an Option<Int>"
@@ -8589,9 +8704,9 @@ main = 0|});
                (tree_type ^ "fun build(tree) = Node(tree, tree, Leaf)\nmain = 1"));
           test_case "a match on the wrong type as an argument" `Quick
             (rejects
-               "1:20: argument 1 of `Float.round` must be a Float, but this is \
+               "1:20: argument 1 of `Char.to_int` must be a Char, but this is \
                 an Int"
-               "main = Float.round(match Some(1) with | Some(x) -> x | None -> \
+               "main = Char.to_int(match Some(1) with | Some(x) -> x | None -> \
                 0 end)");
         ] );
       ( "patterns",
@@ -8614,10 +8729,10 @@ main = 0|});
                "fun f(o) = match o with | Some(0) -> True | _ -> False end\n\
                 main = 1");
           test_case "a name is in scope in its branch" `Quick
-            (accepts "Float"
-               (pair_type
-              ^ "main = match Both(1, 2.5) with | Both(n, x) -> \
-                 Int.to_float(n) +. x end"));
+            (accepts "F.Float64"
+               ("import Float64 as F\n" ^ pair_type
+              ^ "main = match Both(1, 2.5f64) with | Both(n, x) -> \
+                 F.add(F.from_int(n), x) end"));
           test_case "a name is not in scope in the next branch" `Quick
             (rejects "1:50: there is no value named `x` in scope"
                "fun f(o) = match o with | Some(x) -> x | None -> x end\n\
@@ -8634,7 +8749,7 @@ main = 0|});
             `Quick
             (hints
                "a constructor is declared by a `type`, as in `type Shape = \
-                Circle(Float)`; `True` and `False` are built in"
+                Circle(Int)`; `True` and `False` are built in"
                (shape_type
               ^ "fun f(s) = match s with | Triangle(x) -> 1 | _ -> 2 end\n\
                  main = 1"));
@@ -8698,22 +8813,23 @@ main = 0|});
                (shape_type
               ^ "fun f(s : Shape) : Int = match s with | 0 -> 1 | _ -> 2 end\n\
                  main = 1"));
-          test_case "an Int for a Float" `Quick
+          test_case "an Int for a Float64" `Quick
             (rejects
-               "1:25: this pattern is an Int, but the value matched here is a \
-                Float"
-               "main = match 1.5 with | 0 -> 1 | _ -> 2 end");
-          test_case "an Int for a Float is told to compare" `Quick
+               "1:28: this pattern is an Int, but the value matched here is a \
+                Float64.Float64"
+               "main = match 1.5f64 with | 0 -> 1 | _ -> 2 end");
+          test_case "an Int for a Float64 is told to compare" `Quick
             (hints
-               "a Float cannot be matched against a number; match a name and \
+               "a Float64 cannot be matched against a number; match a name and \
                 compare it in the branch"
-               "main = match 1.5 with | 0 -> 1 | _ -> 2 end");
-          test_case "an Int for a Float inside a constructor" `Quick
+               "main = match 1.5f64 with | 0 -> 1 | _ -> 2 end");
+          test_case "an Int for a Float64 inside a constructor" `Quick
             (rejects
-               "1:54: this pattern is an Int, but the value matched here is a \
-                Float"
-               "fun f(o : Option<Float>) : Int = match o with | Some(0) -> 1 | \
-                _ -> 2 end\n\
+               "2:56: this pattern is an Int, but the value matched here is a \
+                Float64"
+               "import Float64 exposing (Float64)\n\
+                fun f(o : Option<Float64>) : Int = match o with | Some(0) -> 1 \
+                | _ -> 2 end\n\
                 main = 1");
           test_case "an Int for a value of any type" `Quick
             (hints
@@ -8779,20 +8895,20 @@ main = 0|});
             (rejects "1:27: `f` is already defined"
                "fun f(n) = match n with | f -> 1 end\nmain = 1");
           test_case "a function that an import lists" `Quick
-            (rejects "2:27: `round` is already defined"
-               "import Float exposing (round)\n\
-                fun f(n) = match n with | round -> 1 end\n\
+            (rejects "2:27: `sqrt` is already defined"
+               "import Float64 exposing (sqrt)\n\
+                fun f(n) = match n with | sqrt -> 1 end\n\
                 main = 1");
           test_case "a function that an import lists is told where" `Quick
-            (related "1:24" "round" "imports `round` from `Float`"
-               "import Float exposing (round)\n\
-                fun f(n) = match n with | round -> 1 end\n\
+            (related "1:26" "sqrt" "imports `sqrt` from `Float64`"
+               "import Float64 exposing (sqrt)\n\
+                fun f(n) = match n with | sqrt -> 1 end\n\
                 main = 1");
           test_case "a name with its module is not a pattern" `Quick
             (rejects
-               "1:33: `Float.round` is not a constructor, so it cannot be a \
+               "1:35: `Float64.sqrt` is not a constructor, so it cannot be a \
                 pattern"
-               "fun f(n) = match n with | Float.round -> 1 end\nmain = 1");
+               "fun f(n) = match n with | Float64.sqrt -> 1 end\nmain = 1");
           test_case "a name twice in one pattern" `Quick
             (rejects "2:35: `x` is already defined"
                (pair_type
@@ -8813,7 +8929,7 @@ main = 0|});
                 with | Some(x) -> x | None -> 0 end end\n\
                 main = 1");
           test_case "the same name in two branches" `Quick
-            (has_type "f" "(Shape) -> Float"
+            (has_type "f" "(Shape) -> Int"
                (shape_type
               ^ "fun f(s) = match s with | Circle(x) -> x | Rectangle(x, _) -> \
                  x end\n\
@@ -9004,8 +9120,9 @@ main = 0|});
             (rejects
                ~related:("1:35", "1", "this branch is an Int")
                "1:47: the branches of a `match` must have the same type, but \
-                this one is a Float"
-               "fun f(b) = match b with | True -> 1 | True -> 2.0 end\nmain = 1");
+                this one is a Float64.Float64"
+               "fun f(b) = match b with | True -> 1 | True -> 2.0f64 end\n\
+                main = 1");
         ] );
       ( "patterns in a let",
         [
@@ -9026,10 +9143,10 @@ main = 0|});
                 fun to_int(id) = let UserId(n) = id in n\n\
                 main = 1");
           test_case "the data of a constructor by its names" `Quick
-            (has_signature "norm" "fun norm(point : Point) : Float"
-               "type Point = Point(x : Float, y : Float)\n\
-                fun norm(point) = let Point(x, y = up) = point in x *. x +. up \
-                *. up\n\
+            (has_signature "norm" "fun norm(point : Point) : Int"
+               "type Point = Point(x : Int, y : Int)\n\
+                fun norm(point) = let Point(x, y = up) = point in x * x + up * \
+                up\n\
                 main = 1");
           test_case "a pattern inside a pattern" `Quick
             (has_signature "f" "fun f(nested : Pair<Pair<Int, a>, Int>) : Int"
@@ -9062,9 +9179,9 @@ main = 0|});
             (has_signature "f" "fun f(pair : Pair<Int, Int>) : () -> Int"
                "fun f(pair) = let Pair(a, b) = pair in fn () -> a + b\nmain = 1");
           test_case "a field of a name from the pattern is read" `Quick
-            (has_signature "f" "fun f(pair : Pair<Point, Float>) : Float"
-               "type Point = Point(x : Float, y : Float)\n\
-                fun f(pair) = let Pair(point, n) = pair in point.x +. n\n\
+            (has_signature "f" "fun f(pair : Pair<Point, Int>) : Int"
+               "type Point = Point(x : Int, y : Int)\n\
+                fun f(pair) = let Pair(point, n) = pair in point.x + n\n\
                 main = 1");
           test_case "the value can be a read of a field" `Quick
             (has_signature "f" "fun f(line : Line) : Int"
@@ -9093,9 +9210,9 @@ main = 0|});
           test_case "a use that does not fit the parts" `Quick
             (rejects
                "2:10: argument 1 of `f` must be a Pair<Int, Int>, but this is \
-                a Pair<Int, Float>"
+                a Pair<Int, Float64.Float64>"
                "fun f(pair) = let Pair(a, b) = pair in a + b\n\
-                main = f(Pair(1, 2.5))");
+                main = f(Pair(1, 2.5f64))");
           test_case "a name of a pattern has one type" `Quick
             (rejects
                "1:62: argument 1 of `same` must be an Int, but this is a String"
@@ -9123,12 +9240,12 @@ main = 0|});
                "fun f(pair) = let Both(a, b) = pair in a\nmain = 1");
           test_case "a field that is left out" `Quick
             (rejects "2:20: this pattern leaves out the field `y` of `Point`"
-               "type Point = Point(x : Float, y : Float)\n\
+               "type Point = Point(x : Int, y : Int)\n\
                 fun f(point) = let Point(x) = point in x\n\
                 main = 1");
           test_case "a field that is left out gets a hint" `Quick
             (hints "write `_` for a field that is not used: `Point(x, _)`"
-               "type Point = Point(x : Float, y : Float)\n\
+               "type Point = Point(x : Int, y : Int)\n\
                 fun f(point) = let Point(x) = point in x\n\
                 main = 1");
           test_case "the names are not in scope in the value" `Quick
@@ -9230,8 +9347,8 @@ main = 0|});
             `Quick
             (files_have_signatures
                [
-                 "fun first(value : Option<Points.Point>) : Option<Float>";
-                 "main : Option<Float>";
+                 "fun first(value : Option<Points.Point>) : Option<Int>";
+                 "main : Option<Int>";
                ]
                (with_points
                   "import Points\n\
@@ -9380,7 +9497,7 @@ main = 0|});
             (rejects
                "2:20: this pattern does not match every value: it leaves out \
                 `Square(_)`"
-               "type Shape = Circle(Float) | Square(Float) | Dot\n\
+               "type Shape = Circle(Int) | Square(Int) | Dot\n\
                 fun f(shape) = let Circle(r) = shape in r\n\
                 main = 1");
           test_case "such a constructor inside the pattern" `Quick
@@ -9459,13 +9576,13 @@ main = 0|});
                 main = 1");
           test_case "a field on its own that a parameter is named after" `Quick
             (rejects "2:29: `x` is already defined"
-               "type Point = Point(x : Float, y : Float)\n\
-                fun f(point, x) = let Point(x, y) = point in x +. y\n\
+               "type Point = Point(x : Int, y : Int)\n\
+                fun f(point, x) = let Point(x, y) = point in x + y\n\
                 main = 1");
           test_case "a field on its own gets the hint of a field" `Quick
             (hints "give the field's value another name, as in `x = other`"
-               "type Point = Point(x : Float, y : Float)\n\
-                fun f(point, x) = let Point(x, y) = point in x +. y\n\
+               "type Point = Point(x : Int, y : Int)\n\
+                fun f(point, x) = let Point(x, y) = point in x + y\n\
                 main = 1");
           test_case "the same name in two blocks is two values" `Quick
             (has_signature "f" "fun f(pair : Pair<Int, Int>) : Int"
@@ -9477,18 +9594,18 @@ main = 0|});
         [
           test_case "a constructor that an import lists" `Quick
             (files_have_signatures
-               [ "fun norm(point : Point) : Float"; "main : Float" ]
+               [ "fun norm(point : Point) : Int"; "main : Int" ]
                (with_points
                   "import Points exposing (Point(..))\n\
-                   fun norm(point) = let Point(x, y) = point in x *. x +. y *. y\n\
-                   main = norm(Point(x = 3.0, y = 4.0))"));
+                   fun norm(point) = let Point(x, y) = point in x * x + y * y\n\
+                   main = norm(Point(x = 3, y = 4))"));
           test_case "a constructor with its module" `Quick
             (files_have_signatures
-               [ "fun norm(point : Points.Point) : Float"; "main : Int" ]
+               [ "fun norm(point : Points.Point) : Int"; "main : Int" ]
                (with_points
                   "import Points\n\
-                   fun norm(point) = let Points.Point(x, y) = point in x *. x \
-                   +. y *. y\n\
+                   fun norm(point) = let Points.Point(x, y) = point in x * x + \
+                   y * y\n\
                    main = 1"));
           test_case "a constructor that the module keeps" `Quick
             (files_reject
@@ -9518,7 +9635,7 @@ main = 0|});
       ( "comparing declared types",
         [
           test_case "equal" `Quick
-            (accepts "Bool" (shape_type ^ "main = Circle(1.0) == Circle(1.0)"));
+            (accepts "Bool" (shape_type ^ "main = Circle(1) == Circle(1)"));
           test_case "not equal" `Quick (accepts "Bool" "main = Some(1) /= None");
           test_case "the other side says what a constructor without data is"
             `Quick
@@ -9533,7 +9650,7 @@ main = 0|});
                "fun f(o) = o == Some(1)\nmain = f(None)");
           test_case "a nested declared type" `Quick
             (accepts "Bool"
-               (shape_type ^ "main = Some(Circle(1.0)) == Some(Circle(1.0))"));
+               (shape_type ^ "main = Some(Circle(1)) == Some(Circle(1))"));
           test_case "a type that nothing settles" `Quick
             (rejects "2:30: `==` needs a type for `a` in `Tree<a>`"
                (tree_type
@@ -9670,29 +9787,29 @@ main = 0|});
               ^ "main = Fixed(1) == Fixed(1)"));
           test_case "two types" `Quick
             (rejects
-               "2:23: `==` compares two values of the same type, but the left \
+               "2:21: `==` compares two values of the same type, but the left \
                 side is a Shape and the right side is an Int"
-               (shape_type ^ "main = Circle(1.0) == 1"));
+               (shape_type ^ "main = Circle(1) == 1"));
           test_case "one type applied to two types" `Quick
             (rejects
                "1:19: `==` compares two values of the same type, but the left \
-                side is an Option<Int> and the right side is an Option<Float>"
-               "main = Some(1) == Some(1.5)");
+                side is an Option<Int> and the right side is an Option<Char>"
+               "main = Some(1) == Some('a')");
           test_case "an order" `Quick
             (rejects
                "2:8: `<` needs a type that implements `Comparable`, but this \
                 is a Shape"
-               (shape_type ^ "main = Circle(1.0) < Circle(2.0)"));
+               (shape_type ^ "main = Circle(1) < Circle(2)"));
           test_case "an order can be given by the type's module" `Quick
             (hints
                "compare what is inside, or declare `implement Comparable for \
                 Shape = compare` in the module that declares the type"
-               (shape_type ^ "main = Circle(1.0) < Circle(2.0)"));
+               (shape_type ^ "main = Circle(1) < Circle(2)"));
           test_case "an order on an opaque type is not told to match" `Quick
             (hints
                "the constructors of `Set` are not in scope here; use a \
-                comparison function or compare keys of type `Int`, `Float`, \
-                `Char` or `String`"
+                comparison function or compare keys of type `Int`, `Char` or \
+                `String`"
                "import Set exposing (Set)\n\
                 fun earlier(a : Set<Int>, b : Set<Int>) = a < b\n\
                 main = 0");
@@ -9709,13 +9826,13 @@ main = 0|});
                  "== Shape";
                  "== Int";
                  "/= Bool";
-                 "== Float";
+                 "== Char";
                  "/= Option.Option<Int>";
                ]
                (shape_type
               ^ "fun f(a : Shape, b : Shape) : Bool =\n\
-                \  a == b and 1 == 1 and True /= False and 1.5 == 1.5\n\
-                 main = f(Circle(1.0), Circle(1.0)) and Some(1) /= None"));
+                \  a == b and 1 == 1 and True /= False and 'a' == 'a'\n\
+                 main = f(Circle(1), Circle(1)) and Some(1) /= None"));
           test_case "a comparison settled by its right side" `Quick
             (comparisons
                [ "== Option.Option<Int>" ]
@@ -9735,15 +9852,15 @@ main = 0|});
             `Quick
             (has_signature "same" "fun same(a : a, b : a) : Bool where a : Eq"
                (generic_same ^ "main = same(1, 2)"));
-          test_case "one function is used at an Int and at a Float" `Quick
+          test_case "one function is used at an Int and at a Char" `Quick
             (accepts "Int"
-               (generic_max ^ "main = max(3, 7) + Float.round(max(1.5, 2.5))"));
+               (generic_max ^ "main = max(3, 7) + Char.to_int(max('a', 'b'))"));
           test_case "equality is used at a number, a Bool and a declared type"
             `Quick
             (accepts "Bool"
                (shape_type ^ generic_same
-              ^ "main = same(1, 2) or same(True, False) or same(Circle(1.0), \
-                 Circle(1.0))"));
+              ^ "main = same(1, 2) or same(True, False) or same(Circle(1), \
+                 Circle(1))"));
           test_case "the constraint is on the type inside a declared type"
             `Quick
             (has_signature "contains"
@@ -9784,7 +9901,7 @@ main = 0|});
                "fun f(x) = let y = x == x in y\nmain = f(1)");
           test_case "a comparison inside an fn" `Quick
             (has_signature "g" "fun g(x : a) : Bool where a : Eq"
-               (apply ^ "fun g(x) = apply(fn (y) -> y == x, x)\nmain = g(1.5)"));
+               (apply ^ "fun g(x) = apply(fn (y) -> y == x, x)\nmain = g('a')"));
           test_case "a constraint is passed on by a caller" `Quick
             (has_signature "g" "fun g(x : a) : Bool where a : Eq"
                (generic_same ^ "fun g(x) = same(x, x)\nmain = g(1)"));
@@ -9817,7 +9934,7 @@ main = 0|});
                  insert(right, value))\n\
                 \      else tree\n\
                 \  end\n\
-                 main = insert(insert(Leaf, 2.5), 1.5)"));
+                 main = insert(insert(Leaf, 'b'), 'a')"));
           test_case "functions that call each other" `Quick
             (has_signature "odd" "fun odd(n : a, k : Int) : Bool where a : Eq"
                "fun even(n, k) = if k == 0 then n == n else odd(n, k - 1)\n\
@@ -9840,7 +9957,7 @@ main = 0|});
           test_case "a local fun is generic in what it compares" `Quick
             (has_signature "outer" "fun outer(n : Int) : Bool"
                "fun outer(n : Int) = let fun lt(a, b) = a < b in lt(n, 1) and \
-                lt(1.5, 2.5)\n\
+                lt('a', 'b')\n\
                 main = outer(0)");
           test_case "a local fun that compares with a parameter around it"
             `Quick
@@ -9881,11 +9998,11 @@ main = 0|});
                "fun max(a : t, b : t) : t where t : Comparable = if a > b then \
                 a else b\n\
                 main = max(1, 2)");
-          test_case "is met by a Float" `Quick
-            (accepts "Float"
+          test_case "is met by a Char" `Quick
+            (accepts "Char"
                "fun max(a : t, b : t) : t where t : Comparable = if a > b then \
                 a else b\n\
-                main = max(1.5, 2.5)");
+                main = max('a', 'b')");
           test_case "Eq" `Quick
             (has_signature "same" "fun same(a : t, b : t) : Bool where t : Eq"
                "fun same(a : t, b : t) : Bool where t : Eq = a == b\n\
@@ -9894,7 +10011,7 @@ main = 0|});
             (accepts "Bool"
                (shape_type
               ^ "fun same(a : t, b : t) : Bool where t : Eq = a == b\n\
-                 main = same(Some(Circle(1.0)), None)"));
+                 main = same(Some(Circle(1)), None)"));
           test_case "Comparable allows equality" `Quick
             (accepts "Bool"
                "fun same(a : t, b : t) : Bool where t : Comparable = a == b\n\
@@ -10068,8 +10185,7 @@ main = 0|});
             (hints "`Comparable` includes `Eq`; keep `a : Comparable`"
                "fun f(x : a) : Bool where a : Eq, a : Comparable = True\n\
                 main = 1");
-          test_case
-            "two constraints on one type variable, the other way Float.round"
+          test_case "two constraints on one type variable, the other way round"
             `Quick
             (hints "`Comparable` includes `Eq`; keep `a : Comparable`"
                "fun f(x : a) : Bool where a : Comparable, a : Eq = True\n\
@@ -10728,12 +10844,12 @@ main = 0|});
             (rejects
                "3:12: argument 1 of `max` must be a value whose type \
                 implements `Comparable`, but this is a Shape"
-               (shape_type ^ generic_max
-              ^ "main = max(Circle(1.0), Circle(2.0))"));
+               (shape_type ^ generic_max ^ "main = max(Circle(1), Circle(2))"));
           test_case "the two arguments still have to agree" `Quick
             (rejects
-               "2:15: argument 2 of `max` must be an Int, but this is a Float"
-               (generic_max ^ "main = max(1, 2.5)"));
+               "2:15: argument 2 of `max` must be an Int, but this is a \
+                Float64.Float64"
+               (generic_max ^ "main = max(1, 2.5f64)"));
           test_case "a function where equality is needed" `Quick
             (rejects
                "2:13: argument 1 of `same` must be a value that `==` can \
@@ -11107,17 +11223,20 @@ main = 0|});
         [
           test_case "a parameter that is not used" `Quick
             (has_type "first" "(a, b) -> a"
-               "fun first(x, _) = x\nmain = first(1, 2.0)");
+               "fun first(x, _) = x\nmain = first(1, 2.0f64)");
           test_case "several parameters that are not used" `Quick
-            (accepts "Int" "fun first(x, _, _) = x\nmain = first(1, 2.0, True)");
+            (accepts "Int"
+               "fun first(x, _, _) = x\nmain = first(1, 2.0f64, True)");
           test_case "each has its own type" `Quick
             (has_type "first" "(a, b, c) -> a"
-               "fun first(x, _, _) = x\nmain = first(1, 2.0, True)");
+               "fun first(x, _, _) = x\nmain = first(1, 2.0f64, True)");
           test_case "with an annotation" `Quick
-            (has_type "zero" "(Float) -> Int"
-               "fun zero(_ : Float) : Int = 0\nmain = zero(1.5)");
+            (has_type "zero" "(F.Float64) -> Int"
+               "import Float64 as F\n\
+                fun zero(_ : F.Float64) : Int = 0\n\
+                main = zero(1.5f64)");
           test_case "in an fn" `Quick
-            (accepts "Int" (apply ^ "main = apply(fn (_) -> 1, 2.0)"));
+            (accepts "Int" (apply ^ "main = apply(fn (_) -> 1, 2.0f64)"));
           test_case "in a local fun" `Quick
             (accepts "Int" "main = let fun const(x, _) = x in const(1, 2)");
           test_case "still takes an argument" `Quick
@@ -11126,7 +11245,7 @@ main = 0|});
           test_case "is printed in a signature" `Quick
             (signatures
                [ "fun first(x : a, _ : b, _ : c) : a"; "main : Int" ]
-               "fun first(x, _, _) = x\nmain = first(1, 2.0, True)");
+               "fun first(x, _, _) = x\nmain = first(1, 2.0f64, True)");
           test_case "inside a function with a parameter of that name" `Quick
             (accepts "Int"
                "fun f(_, o) = match o with | Some(_) -> 1 | _ -> 0 end\n\
@@ -11139,14 +11258,14 @@ main = 0|});
             (signatures
                [
                  "type Shape =\n\
-                 \  | Circle(Float)\n\
-                 \  | Rectangle(Float, Float)\n\
+                 \  | Circle(Int)\n\
+                 \  | Rectangle(Int, Int)\n\
                   # derives Eq";
                  "type Tree<a> =\n\
                  \  | Leaf\n\
                  \  | Node(Tree<a>, a, Tree<a>)\n\
                   # derives Eq where a : Eq";
-                 "fun area(shape : Shape) : Float";
+                 "fun area(shape : Shape) : Int";
                  "fun insert(tree : Tree<Int>, value : Int) : Tree<Int>";
                  "fun smallest(tree : Tree<a>) : Option<a>";
                  "fun with_default(option : Option<a>, fallback : a) : a";
@@ -11361,8 +11480,9 @@ main = twice("a")|});
                {|main = ["a" < "b", "a" <= "b", "a" > "b", "a" >= "b"]|});
           test_case "an order of Ints" `Quick
             (comparisons [ "< Int" ] "main = 1 < 2");
-          test_case "an order of Floats" `Quick
-            (comparisons [ ">= Float" ] "main = 1.5 >= 2.5");
+          test_case "an order of Float64 keys" `Quick
+            (comparisons [ ">= Float64.Key" ]
+               "import Float64 as F\nmain = F.key(1.5f64) >= F.key(2.5f64)");
           test_case "an order of Chars" `Quick
             (comparisons [ "< Char" ] "main = 'a' < 'b'");
           test_case "a String order is itself a Bool" `Quick
@@ -11394,9 +11514,11 @@ main = twice("a")|});
           test_case "an Int on the right of <> is told how to convert" `Quick
             (hints "convert this Int with `Int.to_string(…)`"
                {|main = "a" <> 1|});
-          test_case "a Float on the right of <> is told how to convert" `Quick
-            (hints "convert this Float with `Float.to_string(…)`"
-               {|main = "a" <> 1.5|});
+          test_case "a Float64 on the right of <> is told how to convert" `Quick
+            (hints
+               "convert this number with `Float64.to_string(…)` after `import \
+                Float64`"
+               {|main = "a" <> 1.5f64|});
           test_case "an Int on the left of a String" `Quick
             (rejects "1:8: `<>` needs a String on each side, but this is an Int"
                {|main = 1 <> "a"|});
@@ -11447,9 +11569,6 @@ main = twice("a")|});
           test_case "+ with a String on the right is told about <>" `Quick
             (hints "`+` works on Ints; use `<>` to join Strings"
                {|main = 1 + "a"|});
-          test_case "+. on strings is told about <>" `Quick
-            (hints "`+.` works on Floats; use `<>` to join Strings"
-               {|main = "a" +. "b"|});
           test_case "^ on strings, as in OCaml, is told about <>" `Quick
             (hints "`^` works on Ints; use `<>` to join Strings"
                {|main = "a" ^ "b"|});
@@ -11474,11 +11593,11 @@ main = twice("a")|});
                "1:12: `<` compares two values of the same type, but the left \
                 side is an Int and the right side is a String"
                {|main = 1 < "a"|});
-          test_case "an order between a String and a Float" `Quick
+          test_case "an order between a String and a Float64" `Quick
             (rejects
                "1:15: `>=` compares two values of the same type, but the left \
-                side is a String and the right side is a Float"
-               {|main = "a" >= 1.5|});
+                side is a String and the right side is a Float64.Float64"
+               {|main = "a" >= 1.5f64|});
           test_case "an equality of a String and an Int" `Quick
             (rejects
                "1:15: `==` compares two values of the same type, but the left \
@@ -11501,32 +11620,36 @@ main = twice("a")|});
         [
           test_case "Int.to_string" `Quick
             (accepts "String" {|main = "n = " <> Int.to_string(42)|});
-          test_case "Float.to_string" `Quick
-            (accepts "String" {|main = Float.to_string(1.5) <> "!"|});
+          test_case "Float64.to_string" `Quick
+            (accepts "String"
+               {|import Float64 as F
+main = F.to_string(1.5f64) <> "!"|});
           test_case "their types" `Quick
             (accepts "List<(Int) -> String>" "main = [Int.to_string]");
           test_case "passed as a value" `Quick
-            (accepts "String" (apply ^ "main = apply(Float.to_string, 2.5)"));
-          test_case "a Float given to Int.to_string" `Quick
+            (accepts "String"
+               ("import Float64 as F\n" ^ apply
+              ^ "main = apply(F.to_string, 2.5f64)"));
+          test_case "a Float64 given to Int.to_string" `Quick
             (rejects
                "1:22: argument 1 of `Int.to_string` must be an Int, but this \
-                is a Float"
-               "main = Int.to_string(1.5)");
-          test_case "a Float given to Int.to_string is told its twin" `Quick
+                is a Float64.Float64"
+               "main = Int.to_string(1.5f64)");
+          test_case "a Float64 given to Int.to_string is told its twin" `Quick
             (hints
-               "`Int.to_string` takes an Int; for a Float, use \
-                `Float.to_string(…)`"
-               "main = Int.to_string(1.5)");
-          test_case "an Int given to Float.to_string" `Quick
+               "`Int.to_string` takes an Int; for a Float64.Float64, use \
+                `Float64.to_string(…)` after `import Float64`"
+               "main = Int.to_string(1.5f64)");
+          test_case "an Int given to Float64.to_string" `Quick
             (rejects
-               "1:24: argument 1 of `Float.to_string` must be a Float, but \
+               "2:20: argument 1 of `F.to_string` must be a F.Float64, but \
                 this is an Int"
-               "main = Float.to_string(1)");
-          test_case "an Int given to Float.to_string is told its twin" `Quick
+               "import Float64 as F\nmain = F.to_string(1)");
+          test_case "an Int given to Float64.to_string is told its twin" `Quick
             (hints
-               "`Float.to_string` takes a Float; for an Int, use \
+               "`F.to_string` takes a F.Float64; for an Int, use \
                 `Int.to_string(…)`"
-               "main = Float.to_string(1)");
+               "import Float64 as F\nmain = F.to_string(1)");
           test_case "converting what is already a String" `Quick
             (hints "this is already a String, so there is nothing to convert"
                {|main = Int.to_string("1")|});
@@ -11538,9 +11661,9 @@ main = twice("a")|});
             (accepts "String"
                "import Int exposing (to_string)\nmain = to_string(1)");
           test_case "listed from both modules" `Quick
-            (rejects "2:24: `to_string` is already imported"
+            (rejects "2:26: `to_string` is already imported"
                "import Int exposing (to_string)\n\
-                import Float exposing (to_string)\n\
+                import Float64 exposing (to_string)\n\
                 main = to_string(1)");
         ] );
       ( "the characters of a String",
@@ -11790,8 +11913,10 @@ main = twice("a")|});
         [
           test_case "String.to_int" `Quick
             (accepts "Option<Int>" {|main = String.to_int("42")|});
-          test_case "String.to_float" `Quick
-            (accepts "Option<Float>" {|main = String.to_float("2.5")|});
+          test_case "Float64.from_string" `Quick
+            (accepts "Option<F.Float64>"
+               {|import Float64 as F
+main = F.from_string("2.5")|});
           test_case "one of them handed to Option.and_then" `Quick
             (accepts "Option<Int>"
                {|main = List.first(["1"]) |> Option.and_then(String.to_int)|});
@@ -11808,10 +11933,10 @@ main = twice("a")|});
             `Quick
             (hints "this is already an Int, so there is nothing to convert"
                "main = String.to_int(5)");
-          test_case "a Float given to String.to_float is told it is one already"
+          test_case "a Float64 given to from_string is told it is one already"
             `Quick
-            (hints "this is already a Float, so there is nothing to convert"
-               "main = String.to_float(2.5)");
+            (hints "this is already a F.Float64, so there is nothing to convert"
+               "import Float64 as F\nmain = F.from_string(2.5f64)");
           test_case "a base is not an argument" `Quick
             (rejects
                "1:8: `String.to_int` takes 1 argument, but this call passes 2"
@@ -11829,10 +11954,11 @@ main = twice("a")|});
           test_case "so is one with a minus" `Quick
             (hints "an Int is written without quotes: `-3`"
                {|main = List.take([1], ~count = "-3")|});
-          test_case "a String literal that writes a Float is told the same"
+          test_case "a String literal that writes a Float64 is told the suffix"
             `Quick
-            (hints "a Float is written without quotes: `2.5`"
-               {|main = Float.round("2.5")|});
+            (hints "write `2.5f64` without quotes"
+               {|import Float64 as F
+main = F.truncate("2.5")|});
           test_case "a String literal that writes an Int beside an operator"
             `Quick
             (rejects "1:8: `*` needs an Int on each side, but this is a String"
@@ -11855,22 +11981,26 @@ main = twice("a")|});
                 (fun (written, function_name) ->
                   hints
                     (Printf.sprintf "the function is `%s`" function_name)
-                    (Printf.sprintf "main = %s(\"5\")" written)
+                    (Printf.sprintf "import Float64\nmain = %s(\"5\")" written)
                     ())
                 [
                   ("int_of_string", "String.to_int");
                   ("parse_int", "String.to_int");
                   ("parseInt", "String.to_int");
-                  ("float_of_string", "String.to_float");
-                  ("parse_float", "String.to_float");
-                  ("parseFloat", "String.to_float");
+                  ("float_of_string", "Float64.from_string");
+                  ("parse_float", "Float64.from_string");
+                  ("parseFloat", "Float64.from_string");
                 ]);
-          test_case "to_float without its module is told the two that have one"
-            `Quick
+          test_case "the former Int conversion needs an import" `Quick
+            (hints "the function is `Float64.from_int` after `import Float64`"
+               "main = Int.to_float(1)");
+          test_case "the former String conversion points to the alias" `Quick
+            (hints "the function is `F.from_string`"
+               "import Float64 as F\nmain = String.to_float(\"1\")");
+          test_case "the former flat parser needs an import" `Quick
             (hints
-               "`Int` and `String` each expose a `to_float`: write \
-                `Int.to_float` or `String.to_float`"
-               "main = to_float(1)");
+               "the function is `Float64.from_string` after `import Float64`"
+               "main = parseFloat(\"1\")");
         ] );
       ( "characters",
         [
@@ -12082,21 +12212,21 @@ main = twice("a")|});
                "`Int.to_string` takes an Int; for a Char, use \
                 `Char.to_string(…)`"
                "main = Int.to_string('a')");
-          test_case "a Char given to Float.to_string is told its twin" `Quick
+          test_case "a Char given to Float64.to_string is told its twin" `Quick
             (hints
-               "`Float.to_string` takes a Float; for a Char, use \
+               "`F.to_string` takes a F.Float64; for a Char, use \
                 `Char.to_string(…)`"
-               "main = Float.to_string('a')");
+               "import Float64 as F\nmain = F.to_string('a')");
           test_case "an Int given to Char.to_string is told its twin" `Quick
             (hints
                "`Char.to_string` takes a Char; for an Int, use \
                 `Int.to_string(…)`"
                "main = Char.to_string(1)");
-          test_case "a Float given to Char.to_string is told its twin" `Quick
+          test_case "a Float64 given to Char.to_string is told its twin" `Quick
             (hints
-               "`Char.to_string` takes a Char; for a Float, use \
-                `Float.to_string(…)`"
-               "main = Char.to_string(1.5)");
+               "`Char.to_string` takes a Char; for a F.Float64, use \
+                `F.to_string(…)`"
+               "import Float64 as F\nmain = Char.to_string(1.5f64)");
           test_case "an Int given to Char.to_int" `Quick
             (hints "this is already an Int, so there is nothing to convert"
                "main = Char.to_int(97)");
@@ -12125,7 +12255,8 @@ main = twice("a")|});
           test_case "a list of Strings" `Quick
             (accepts "List<String>" {|main = ["a", "b"]|});
           test_case "a list of lists" `Quick
-            (accepts "List<List<Float>>" "main = [[1.5], [], [2.5, 3.5]]");
+            (accepts "List<List<Float64.Float64>>"
+               "main = [[1.5f64], [], [2.5f64, 3.5f64]]");
           test_case "a list of functions" `Quick
             (accepts "List<(Int) -> Int>"
                "main = [fn (x) -> x, fn (y) -> y + 1]");
@@ -12208,15 +12339,13 @@ main = Team("a", ["b", "c"])|});
             (rejects
                ~related:("1:9", "1", "this element is an Int")
                "1:15: the elements of a list must have the same type, but this \
-                one is a Float"
-               {|main = [1, 2, 3.0, "a"]|});
-          test_case "a Float among Ints is told how to convert" `Quick
-            (hints
-               "convert this Float with `Float.round(…)`, `Float.floor(…)`, \
-                `Float.ceiling(…)` or `Float.truncate(…)`"
-               "main = [1, 2.0]");
-          test_case "an Int among Floats is told how to write it" `Quick
-            (hints "write this number as `2.0`" "main = [1.0, 2]");
+                one is a Float64.Float64"
+               {|main = [1, 2, 3.0f64, "a"]|});
+          test_case "a Float64 among Ints is told how to convert" `Quick
+            (hints "use `F.truncate(…)` to drop the fraction and handle `None`"
+               "import Float64 as F\nmain = [1, 2.0f64]");
+          test_case "an Int among Float64 values is told how to write it" `Quick
+            (hints "write this number as `2.0f64`" "main = [1.0f64, 2]");
           test_case "lists of two types in a list" `Quick
             (rejects
                ~related:("1:9", "[1]", "this element is a List<Int>")
@@ -12250,11 +12379,11 @@ main = [identity, record, "other"]|}
             (rejects
                ~related:
                  ( "1:9",
-                   "Float.round",
-                   "this element is a function of type `(Float) -> Int`" )
+                   "Char.to_int",
+                   "this element is a function of type `(Char) -> Int`" )
                "1:22: the elements of a list must have the same type, but this \
-                one is a function of type `(Int) -> Float`"
-               "main = [Float.round, Int.to_float]");
+                one is a function of type `(Int) -> String`"
+               "main = [Char.to_int, Int.to_string]");
           test_case "something that is not a list after ::" `Quick
             (rejects
                "1:13: `::` puts an element in front of a list, but this is an \
@@ -12286,11 +12415,12 @@ main = [identity, record, "other"]|}
                "1:15: `::` puts an element in front of a list of its own type, \
                 but the element is a String and the list is a List<Int>"
                {|main = "a" :: [1]|});
-          test_case "an Int in front of Floats" `Quick
+          test_case "an Int in front of Float64s" `Quick
             (rejects
                "1:13: `::` puts an element in front of a list of its own type, \
-                but the element is an Int and the list is a List<Float>"
-               "main = 1 :: [2.0]");
+                but the element is an Int and the list is a \
+                List<Float64.Float64>"
+               "main = 1 :: [2.0f64]");
           test_case "a list in front of a list like it" `Quick
             (rejects
                "1:15: `::` puts an element in front of a list of its own type, \
@@ -12348,9 +12478,9 @@ main = [identity, record, "other"]|}
                "main = [1, 2](0)");
           test_case "a list where another is declared" `Quick
             (rejects
-               "1:39: `f` is declared to return a List<Float>, but its body is \
+               "1:38: `f` is declared to return a List<Char>, but its body is \
                 a List<Int>"
-               "fun f(xs : List<Int>) : List<Float> = xs\nmain = 1");
+               "fun f(xs : List<Int>) : List<Char> = xs\nmain = 1");
           test_case "a local empty list cannot be two types" `Quick
             (rejects
                "1:46: `::` puts an element in front of a list of its own type, \
@@ -12518,8 +12648,8 @@ main = [identity, record, "other"]|}
                {|main = String(1)|});
           test_case "String as a constructor is told the conversions" `Quick
             (hints
-               "`String` is a type, not a constructor; `Int.to_string(…)` and \
-                `Float.to_string(…)` turn a number into a String"
+               "`String` is a type, not a constructor; `Int.to_string(…)` \
+                turns an Int into a String"
                {|main = String(1)|});
           test_case "List as a constructor is told the brackets" `Quick
             (hints
@@ -13215,14 +13345,17 @@ main = f('a')|});
                (adder ^ "main : (Int) -> Int = adder(1)"));
           test_case "cannot be a function of the library" `Quick
             (rejects "1:1: `main` must be a value, not a function"
-               "main = Float.round");
+               "main = Char.to_int");
           test_case "that is a function is told to call it" `Quick
             (hints
                "this `main` is a function of type `() -> Int`; call the \
                 function, so that `main` is what it returns"
                "fun f() : Int = 1\nmain = f");
           test_case "needs no annotation" `Quick
-            (accepts "Float" "fun half(x) = x /. 2.0\nmain = half(3.0)");
+            (accepts "F.Float64"
+               "import Float64 as F\n\
+                fun half(x) = F.divide(x, 2.0f64)\n\
+                main = half(3.0f64)");
           test_case "cannot be a generic function" `Quick
             (rejects "2:1: `main` must be a value, not a function"
                (identity ^ "main = identity"));
@@ -13243,14 +13376,14 @@ main = f('a')|});
       ( "modules",
         [
           test_case "a name with its module" `Quick
-            (files_have_signatures [ "main : Float" ]
+            (files_have_signatures [ "main : Int" ]
                (with_shape "import Shape\nmain = Shape.area(Shape.unit)"));
           test_case "a name that the import lists" `Quick
-            (files_have_signatures [ "main : Float" ]
+            (files_have_signatures [ "main : Int" ]
                (with_shape
                   "import Shape exposing (area, unit)\nmain = area(unit)"));
           test_case "a listed name can still have its module" `Quick
-            (files_have_signatures [ "main : Float" ]
+            (files_have_signatures [ "main : Int" ]
                (with_shape
                   "import Shape exposing (area)\nmain = Shape.area(Shape.unit)"));
           test_case "constructors with their module" `Quick
@@ -13258,14 +13391,14 @@ main = f('a')|});
                [ "shapes : List<Shape.Shape>"; "main : Int" ]
                (with_shape
                   "import Shape\n\
-                   shapes = [Shape.unit, Shape.Rectangle(2.0, 3.0)]\n\
+                   shapes = [Shape.unit, Shape.Rectangle(2, 3)]\n\
                    main = 1"));
           test_case "constructors that the import lists" `Quick
             (files_have_signatures
                [ "shapes : List<Shape>"; "main : Int" ]
                (with_shape
                   "import Shape exposing (Shape(..))\n\
-                   shapes = [Circle(1.0), Shape.Rectangle(2.0, 3.0)]\n\
+                   shapes = [Circle(1), Shape.Rectangle(2, 3)]\n\
                    main = 1"));
           test_case "a type that the import lists, without its constructors"
             `Quick
@@ -13274,7 +13407,7 @@ main = f('a')|});
                (with_shape
                   "import Shape exposing (Shape)\n\
                    fun same(shape : Shape) = shape\n\
-                   main = same(Shape.Circle(1.0))"));
+                   main = same(Shape.Circle(1))"));
           test_case "a type with its module" `Quick
             (files_have_signatures
                [ "fun same(shape : Shape.Shape) : Shape.Shape"; "main : Int" ]
@@ -13315,15 +13448,15 @@ main = f('a')|});
             (files_have_signatures
                [
                  "type Shape =\n\
-                 \  | Circle(Float)\n\
-                 \  | Rectangle(Float, Float)\n\
+                 \  | Circle(Int)\n\
+                 \  | Rectangle(Int, Int)\n\
                   # derives Eq";
                  "type Size =\n  | Small\n  | Big";
                  "type Hidden = Hidden(Int)\n# derives Eq";
                  "unit : Shape";
                  "big : Size";
                  "secret : Int";
-                 "fun area(shape : Shape) : Float";
+                 "fun area(shape : Shape) : Int";
                ]
                [ shape ]);
           test_case "a module shows its private declarations too" `Quick
@@ -13490,12 +13623,12 @@ main = f('a')|});
         [
           test_case "a module that is not imported" `Quick
             (files_reject "main.nite:1:8: the module `Shape` is not imported"
-               (with_shape "main = Shape.area(1.0)"));
+               (with_shape "main = Shape.area(1)"));
           test_case "a module that is not imported gets a hint" `Quick
             (files_hint
                "a name of another module needs an import: write `import Shape` \
                 above the first declaration of this file"
-               (with_shape "main = Shape.area(1.0)"));
+               (with_shape "main = Shape.area(1)"));
           test_case "a type of a module that is not imported" `Quick
             (files_reject "main.nite:1:5: the module `Shape` is not imported"
                (with_shape "x : Shape.Shape = 1\nmain = 1"));
@@ -13595,13 +13728,13 @@ main = f('a')|});
           test_case "a constructor that needs its module" `Quick
             (files_reject
                "main.nite:2:8: there is no constructor named `Circle`"
-               (with_shape "import Shape\nmain = Circle(1.0)"));
+               (with_shape "import Shape\nmain = Circle(1)"));
           test_case "a constructor that needs its module gets a hint" `Quick
             (files_hint
                "`Shape` exposes the constructor `Circle`: write \
                 `Shape.Circle`, or import its type with its constructors, as \
                 in `import Shape exposing (Shape(..))`"
-               (with_shape "import Shape\nmain = Circle(1.0)"));
+               (with_shape "import Shape\nmain = Circle(1)"));
           test_case "a constructor in a pattern that needs its module" `Quick
             (files_hint
                "`Shape` exposes the constructor `Circle`: write \
@@ -13637,7 +13770,7 @@ main = f('a')|});
           test_case "a standard module without functions gets a hint" `Quick
             (hints "`Unit` exposes no values or functions" "main = Unit.unit");
           test_case "a standard module that is there" `Quick
-            (accepts "Int" "main = Float.round(1.5)");
+            (accepts "Int" "main = Char.to_int('a')");
           test_case "a value that a standard module does not have" `Quick
             (rejects "1:12: the module `Int` has no value named `max`"
                "main = Int.max");
@@ -13647,8 +13780,7 @@ main = f('a')|});
                "`Int` exposes `checked_add`, `checked_div`, `checked_mod`, \
                 `checked_multiply`, `checked_negate`, `checked_power`, \
                 `checked_subtract`, `checked_sum`, `max_value`, `min_value`, \
-                `mul_div`, `product_parts`, `to_char`, `to_float` and \
-                `to_string`"
+                `mul_div`, `product_parts`, `to_char` and `to_string`"
                "main = Int.max");
           test_case "a type of a standard module by its whole name" `Quick
             (accepts "Option<Int>" "main : Option.Option<Int> = Some(1)");
@@ -13657,8 +13789,8 @@ main = f('a')|});
             (accepts "Bool"
                "main = Option.Some(1) == Some(1) and Option.None /= Some(2)");
           test_case "a type that a standard module does not have" `Quick
-            (rejects "1:11: the module `Float` has no type named `Float`"
-               "x : Float.Float = 1.5\nmain = 1");
+            (rejects "1:10: the module `Char` has no type named `Char`"
+               "x : Char.Char = 'a'\nmain = 1");
           test_case "a type in front of a dot" `Quick
             (rejects "2:8: `Colour` is a type, not a module"
                "type Colour = Red | Green\nmain = Colour.Red");
@@ -13934,16 +14066,16 @@ main = f('a')|});
                    "module A exposing (T, x)\ntype T = T(Int)\nx = T(1)" );
                ]);
           test_case "a function of the standard library" `Quick
-            (files_reject "A.nite:1:20: `round` is not declared in this file"
-               [ ("A.nite", "module A exposing (round)\nx = 1") ]);
+            (files_reject "A.nite:1:20: `sqrt` is not declared in this file"
+               [ ("A.nite", "module A exposing (sqrt)\nx = 1") ]);
           test_case "a function of the standard library that it lists" `Quick
             (files_hint
-               "it is imported from `Float`, and a module exposes only what it \
-                declares; a file that needs it imports `Float` too"
+               "it is imported from `Float64`, and a module exposes only what \
+                it declares; a file that needs it imports `Float64` too"
                [
                  ( "A.nite",
-                   "module A exposing (round)\n\
-                    import Float exposing (round)\n\
+                   "module A exposing (sqrt)\n\
+                    import Float64 exposing (sqrt)\n\
                     x = 1" );
                ]);
           test_case "a type of the standard library" `Quick
@@ -14172,7 +14304,7 @@ main = f('a')|});
           test_case "a constructor without its module has the usual hint" `Quick
             (files_hint
                "a constructor is declared by a `type`, as in `type Shape = \
-                Circle(Float)`; `True` and `False` are built in"
+                Circle(Int)`; `True` and `False` are built in"
                (with_shape "import Shape exposing (Size)\nmain = Small"));
           test_case "a match with a name" `Quick
             (files_have_signatures [ "main : Int" ]
@@ -14386,18 +14518,18 @@ main = f('a')|});
         [
           test_case "a name of one has the whole name in front" `Quick
             (files_have_signatures
-               [ "fun same(x : Geometry.Shape.Shape) : Bool"; "main : Float" ]
+               [ "fun same(x : Geometry.Shape.Shape) : Bool"; "main : Int" ]
                (with_geometry
                   "import Geometry.Shape\n\
                    fun same(x) = x == Geometry.Shape.unit\n\
-                   main = Geometry.Shape.area(Geometry.Shape.Circle(1.0))"));
+                   main = Geometry.Shape.area(Geometry.Shape.Circle(1))"));
           test_case "an import lists names as any other does" `Quick
             (files_have_signatures
-               [ "fun grow(shape : Shape) : Shape"; "main : Float" ]
+               [ "fun grow(shape : Shape) : Shape"; "main : Int" ]
                (with_geometry
                   "import Geometry.Shape exposing (Shape(..), area)\n\
                    fun grow(shape : Shape) = shape\n\
-                   main = area(grow(Circle(1.0)))"));
+                   main = area(grow(Circle(1)))"));
           test_case "a type is written with the whole name" `Quick
             (files_reject
                "main.nite:2:28: argument 1 of `Geometry.Shape.area` must be a \
@@ -14467,7 +14599,7 @@ main = f('a')|});
             (files_reject "main.nite:2:8: `Shape` is a type, not a module"
                (with_geometry
                   "import Geometry.Shape exposing (Shape(..))\n\
-                   main = Shape.area(Circle(1.0))"));
+                   main = Shape.area(Circle(1))"));
           test_case "the last name where it is a type gets a hint" `Quick
             (files_hint
                "this file imports `Geometry.Shape` under its whole name: write \
@@ -14475,14 +14607,14 @@ main = f('a')|});
                 Geometry.Shape as Shape`"
                (with_geometry
                   "import Geometry.Shape exposing (Shape(..))\n\
-                   main = Shape.area(Circle(1.0))"));
+                   main = Shape.area(Circle(1))"));
           test_case "a constructor behind its type still says so" `Quick
             (files_hint
                "`Circle` is a constructor of `Shape`, and a constructor is \
                 written on its own: `Circle`"
                (with_geometry
                   "import Geometry.Shape exposing (Shape(..))\n\
-                   main = Shape.Circle(1.0)"));
+                   main = Shape.Circle(1)"));
           test_case "a module does not qualify its own names" `Quick
             (files_reject
                "Geometry/Shape.nite:3:9: a module does not qualify its own \
@@ -14522,7 +14654,7 @@ main = f('a')|});
                (with_geometry
                   "import Geometry.Shape\nmain = Geometry.Shape.secret"));
           test_case "an entry in a directory can be run" `Quick
-            (files_have_signatures ~runs:true [ "main : Float" ]
+            (files_have_signatures ~runs:true [ "main : Int" ]
                [
                  geometry;
                  ( "Geometry/Demo.nite",
@@ -14542,14 +14674,14 @@ main = f('a')|});
                    main = Shape.big"));
           test_case "a module that has no dots can have one too" `Quick
             (files_have_signatures [ "main : S.Shape" ]
-               (with_shape "import Shape as S\nmain = S.Circle(1.0)"));
+               (with_shape "import Shape as S\nmain = S.Circle(1)"));
           test_case "the import lists names as any other does" `Quick
             (files_have_signatures
-               [ "fun grow(shape : Shape) : Shape"; "main : Float" ]
+               [ "fun grow(shape : Shape) : Shape"; "main : Int" ]
                (with_geometry
                   "import Geometry.Shape as Shape exposing (Shape(..), area)\n\
                    fun grow(shape : Shape) = shape\n\
-                   main = area(grow(Circle(1.0))) +. Shape.area(Shape.unit)"));
+                   main = area(grow(Circle(1))) + Shape.area(Shape.unit)"));
           test_case "types, constructors and patterns take it" `Quick
             (files_have_signatures
                [ "fun round(shape : G.Shape) : Bool"; "main : Bool" ]
@@ -14560,7 +14692,7 @@ main = f('a')|});
                   \  | G.Circle(_) -> True\n\
                   \  | G.Rectangle(_, _) -> False\n\
                   \  end\n\
-                   main = round(G.Circle(1.0))"));
+                   main = round(G.Circle(1))"));
           test_case "it is the module's only name" `Quick
             (files_reject
                "main.nite:2:8: `Geometry.Shape` is called `Shape` in this file"
@@ -14597,7 +14729,7 @@ main = f('a')|});
                "main.nite:2:8: `Geometry.Shape` is called `Shape` in this file"
                (with_geometry
                   "import Geometry.Shape as Shape\n\
-                   main = Geometry.Shape.Circle(1.0)"));
+                   main = Geometry.Shape.Circle(1)"));
           test_case "also in a pattern" `Quick
             (files_reject
                "main.nite:3:5: `Geometry.Shape` is called `Shape` in this file"
@@ -14712,8 +14844,7 @@ main = f('a')|});
                "`Geometry.Shape` exposes the constructor `Circle`: write \
                 `Shape.Circle`, or import its type with its constructors, as \
                 in `import Geometry.Shape as Shape exposing (Shape(..))`"
-               (with_geometry
-                  "import Geometry.Shape as Shape\nmain = Circle(1.0)"));
+               (with_geometry "import Geometry.Shape as Shape\nmain = Circle(1)"));
           test_case "a type that needs it in front" `Quick
             (files_hint
                "`Geometry.Shape` exposes the type `Size`: write `Shape.Size`, \
@@ -14824,16 +14955,16 @@ main = f('a')|});
           test_case "a value can have the name of a module" `Quick
             (accepts "Int" "fun option(n) = n\nmain = option(1)");
           test_case "no value comes without its module" `Quick
-            (rejects "1:8: there is no function named `to_float` in scope"
-               "main = to_float(1)");
+            (rejects "1:8: there is no function named `to_char` in scope"
+               "main = to_char(1)");
           test_case "an import adds a name to the ones a file has" `Quick
             (accepts "Int"
-               "import Float exposing (round)\n\
-                main = round(2.5) + Float.floor(2.5)");
+               "import Char exposing (to_int)\n\
+                main = to_int('a') + Char.to_int('b')");
           test_case "an import of one module leaves the others as they are"
             `Quick
-            (accepts "Option<Float>"
-               "import Int exposing (to_float)\nmain = Some(to_float(1))");
+            (accepts "Option<String>"
+               "import Int exposing (to_string)\nmain = Some(to_string(1))");
           test_case "a type that an import lists and every file has" `Quick
             (files_reject ~library:lookalikes
                "main.nite:1:23: the type `Option` is already imported"
@@ -14882,8 +15013,8 @@ main = f('a')|});
             `Quick
             (files_reject
                ~library:
-                 (with_bool "module Bool exposing (x)\nx = Float.round(1.5)")
-               "midnite/Bool.nite:2:5: the module `Float` is not imported"
+                 (with_bool "module Bool exposing (x)\nx = Float64.sqrt(1.5f64)")
+               "midnite/Bool.nite:2:5: the module `Float64` is not imported"
                [ ("main.nite", "import Bool\nmain = Bool.x") ]);
           test_case "a module of the library that a file does not import" `Quick
             (files_reject
@@ -14915,8 +15046,8 @@ main = f('a')|});
           test_case "an argument of the wrong type" `Quick
             (files_reject ~library:foreign
                "main.nite:2:19: argument 1 of `Bool.twice` must be an Int, but \
-                this is a Float"
-               [ ("main.nite", "import Bool\nmain = Bool.twice(2.5)") ]);
+                this is a Float64.Float64"
+               [ ("main.nite", "import Bool\nmain = Bool.twice(2.5f64)") ]);
           test_case "listed in an import" `Quick
             (files_have_signatures ~library:foreign [ "main : Int" ]
                [
@@ -14950,8 +15081,8 @@ main = f('a')|});
                  );
                ]);
           test_case "an ordering constraint" `Quick
-            (files_have_signatures ~library:foreign [ "main : Float" ]
-               [ ("main.nite", "import Bool\nmain = Bool.largest(1.5, 2.5)") ]);
+            (files_have_signatures ~library:foreign [ "main : Char" ]
+               [ ("main.nite", "import Bool\nmain = Bool.largest('a', 'b')") ]);
           test_case "a foreign function that the module keeps to itself" `Quick
             (files_reject
                ~library:
@@ -15019,22 +15150,19 @@ main = f('a')|});
           test_case "the ones of the standard library" `Quick
             (signatures
                [
-                 "int_to_float : (Int) -> Float";
+                 "from_int : (Int) -> F.Float64";
                  "int_to_string : (Int) -> String";
-                 "round : (Float) -> Int";
-                 "floor : (Float) -> Int";
-                 "ceiling : (Float) -> Int";
-                 "truncate : (Float) -> Int";
-                 "float_to_string : (Float) -> String";
+                 "add : (F.Float64, F.Float64) -> F.Float64";
+                 "truncate : (F.Float64) -> Option<Int>";
+                 "float_to_string : (F.Float64) -> String";
                  "main : Int";
                ]
-               "int_to_float = Int.to_float\n\
+               "import Float64 as F\n\
+                from_int = F.from_int\n\
                 int_to_string = Int.to_string\n\
-                round = Float.round\n\
-                floor = Float.floor\n\
-                ceiling = Float.ceiling\n\
-                truncate = Float.truncate\n\
-                float_to_string = Float.to_string\n\
+                add = F.add\n\
+                truncate = F.truncate\n\
+                float_to_string = F.to_string\n\
                 main = 1");
         ] );
       ( "structured concurrency",

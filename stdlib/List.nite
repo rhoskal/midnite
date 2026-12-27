@@ -286,7 +286,6 @@ fun fold(list : List<a>, f : (b, a) uses e -> b, ~initial : b) uses e : b =
 
 
 ## The elements in ascending order. Elements that tie keep their order.
-## For `Float`s, any `NaN`s come last.
 ##
 ## ```
 ## List.sort([3, 1, 2, 1]) == [1, 1, 2, 3]
@@ -298,7 +297,7 @@ fun sort(list : List<a>) : List<a> where a : Comparable =
 
 ## The elements in ascending order of the keys that `f` gives them.
 ## Call `f` once per element, from first to last. Keep the original order
-## among keys that tie, and put any `NaN` keys last.
+## among keys that tie.
 ##
 ## ```
 ## List.sort_by(["bee", "a", "ant"], String.length) == ["a", "bee", "ant"]

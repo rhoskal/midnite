@@ -2,8 +2,8 @@
 
     A helper exists where JavaScript has no operator with the meaning Midnite
     needs: [Int] arithmetic that must fit in 64 signed bits, division rounded
-    down and its remainder, checked shift counts, conversions from [Float] to
-    [Int], the text of a [Float], structural equality, immutable bytes, what
+    down and its remainder, checked shift counts, conversions from [Float64] to
+    [Int], the text of a [Float64], structural equality, immutable bytes, what
     builds a list, and what counts the characters of a [String], which
     JavaScript holds in units of UTF-16, splits one, trims it, changes its case
     or says whether it writes a number. Other helpers dispatch operations, save
@@ -35,14 +35,12 @@ type helper =
   | Shift_count
       (** [$shift_count(count)]: the count for a shift, failing unless it is
           between 0 and 63 inclusive. *)
-  | To_int
-      (** [$int(value)]: a whole [Float] as an [Int]; fails when it is not one,
-          as for [NaN], an infinity, or a value outside the range of an [Int].
-      *)
-  | Round  (** [$round(value)]: the nearest [Int], halves away from zero. *)
+  | Truncate
+      (** [$truncate(value)]: drop the fraction of a [Float64]. Return [None]
+          for [NaN], infinities or a result outside [Int]. *)
   | Float_to_string
-      (** [$float_to_string(value)]: a [Float] as text, always with a decimal
-          point or an exponent. *)
+      (** [$float_to_string(value)]: a [Float64] as text, preserving signed zero
+          and writing a point or an exponent on finite values. *)
   | Equal_scalar  (** Scalar equality passed as a value. *)
   | Equal_bytes  (** Byte sequence equality by content. *)
   | Equal_list  (** List comparison with the supplied element operation. *)
@@ -102,20 +100,17 @@ type helper =
   | Is_int
       (** [$is_int(text)]: whether a [String] writes an [Int]: a [-] or none and
           then digits, for a number in the range of an [Int]. *)
-  | Is_float
-      (** [$is_float(text)]: whether a [String] writes a [Float] that is not
-          infinite: what [$is_int] reads, then a point with digits after it or
-          none, then an exponent or none. *)
+  | Read_float64
+      (** [$read_float64(text)]: read a finite [Float64] or return [None]. *)
   | Compare
       (** [$compare(a, b)]: a number below zero when [a] comes before [b], above
           zero when it comes after, and zero when the two are equal, for two
-          [String]s, by their characters, or for two numbers. With a [NaN] among
-          two numbers it is a [NaN]. *)
+          [String]s by their characters, two [Int]s or two [Char]s. *)
   | Order
       (** [$order(a, b)]: the primitive implementation of [Order.compare]. *)
   | Relation
       (** [$relation(compare, a, b)]: the sign to test against zero at a
-          relational operator. With a primitive [NaN] it is a [NaN]. *)
+          relational operator. *)
   | Perform
       (** [$perform(handlers, group, operation, ...args)]: call the branch at
           index [operation] of the nearest frame answering [group], with the

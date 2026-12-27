@@ -28,8 +28,6 @@ import Unit exposing (Unit(..))
 ##
 ## Two values that tie under `Order.compare` count as one element. `==`
 ## compares the elements in ascending order using their own equality.
-## All `NaN`s count as one element, but a set containing one isn't equal
-## to itself.
 ##
 ## ```
 ## Set.from_list([2, 1, 2]) == Set.from_list([1, 2])
@@ -117,7 +115,7 @@ fun from_list(list : List<a>) : Set<a> where a : Comparable =
     Set(items)
 
 
-## The elements in ascending order, with any `NaN` last.
+## The elements in ascending order.
 ##
 ## ```
 ## Set.to_list(Set.from_list([3, 1, 2])) == [1, 2, 3]

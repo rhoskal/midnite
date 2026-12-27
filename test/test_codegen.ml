@@ -78,10 +78,10 @@ let generates_checked expected = generates (checked ^ expected)
 
 (* What the Midnite expression [source] compiles to, taken from the module
    generated for [main = source]. *)
-let expression source =
+let expression ?(imports = "") source =
   let prefix = "const main = " in
   let suffix = ";\n\nexport { main };\n" in
-  let javascript = javascript ("main = " ^ source) in
+  let javascript = javascript (imports ^ "main = " ^ source) in
   let without_helpers =
     (* Skip anything emitted before [main], such as the [$mod] helper. *)
     let rec find index =
@@ -100,6 +100,10 @@ let expression source =
 
 let compiles_to expected source () =
   check string source expected (expression source)
+
+let float64_compiles_to expected source () =
+  check string source expected
+    (expression ~imports:"import Float64 as F\n" source)
 
 (* What the function that JavaScript knows as [name] compiles to, taken from
    the module generated for [source]. *)
@@ -268,14 +272,14 @@ let test_host_answers () =
 let shape =
   ( "Shape.nite",
     "module Shape exposing (Shape(..), Size, area, unit)\n\
-     type Shape = Circle(Float) | Dot\n\
+     type Shape = Circle(Int) | Dot\n\
      type Size = Small | Big\n\
-     unit = Circle(1.0)\n\
+     unit = Circle(1)\n\
      secret = Small\n\
      fun area(shape) =\n\
     \  match shape with\n\
-    \  | Circle(radius) -> 3.0 *. radius *. radius\n\
-    \  | Dot -> 0.0\n\
+    \  | Circle(radius) -> 3 * radius * radius\n\
+    \  | Dot -> 0\n\
     \  end" )
 
 (* A program whose entry is [source] and imports {!shape}. *)
@@ -296,7 +300,7 @@ let cube =
   ( "Geometry/Solid/Cube.nite",
     "module Geometry.Solid.Cube exposing (Cube(..), face, smallest)\n\
      import Geometry.Shape as Shape exposing (Shape(..))\n\
-     type Cube = Cube(Float)\n\
+     type Cube = Cube(Int)\n\
      fun face(cube : Cube) : Shape =\n\
     \  match cube with\n\
     \  | Cube(side) -> Circle(side)\n\
@@ -407,7 +411,7 @@ let test_runner_prints_main () =
   in
   ends_with "console.log(String($entry.main));\n" "main = 1";
   ends_with "console.log($entry.main ? \"True\" : \"False\");\n" "main = True";
-  ends_with "console.log($float_to_string($entry.main));\n" "main = 1.5";
+  ends_with "console.log($float_to_string($entry.main));\n" "main = 1.5f64";
   (* A String is what the program has to say, so it is printed as it is. *)
   ends_with "console.log($entry.main);\n" {|main = "hello"|}
 
@@ -689,11 +693,11 @@ export { console, process, main };
 (* A [main] of a declared type is written the way it is in Midnite, which
    takes its type and the types of the program. *)
 let test_runner_shows_declared_types () =
-  let script = runner "type Slot<a> = Full(a) | Empty\nmain = Full(1.5)" in
+  let script = runner "type Slot<a> = Full(a) | Empty\nmain = Full(1.5f64)" in
   let suffix =
     Runtime.source Runtime.Show
     ^ {|
-console.log($show($entry.main, ["Slot", "Float"], { Slot: { Full: ["Full", [0]], Empty: ["Empty", []] } }));
+console.log($show($entry.main, ["Slot", "Float64"], { Slot: { Full: ["Full", [0]], Empty: ["Empty", []] } }));
 |}
   in
   check bool "ends with the helper and the call" true
@@ -719,7 +723,7 @@ let shows expected source () = check string source expected (shown source)
 let test_module_has_no_show () =
   check bool "the module does not print" false
     (contains "$show"
-       (javascript "type Slot<a> = Full(a) | Empty\nmain = Full(1.5)"));
+       (javascript "type Slot<a> = Full(a) | Empty\nmain = Full(1.5f64)"));
   check bool "an Int needs no helper to be printed" false
     (contains "$show"
        (runner
@@ -748,19 +752,19 @@ let test_runner_prints_strings_and_lists () =
     (shown {|type Team = Team(String, List<String>)
 main = Team("a", ["b"])|})
 
-(* A Float is printed by the helper that [Float.to_string] compiles to, so the
+(* A Float64 is printed by the helper that [Float64.to_string] compiles to, so the
    runner brings it along, whether the program uses it or not. *)
 let test_runner_brings_the_float_helper () =
   let has_helper source =
     contains "function $float_to_string(value) {" (runner source)
   in
-  check bool "a Float" true (has_helper "main = 1.5");
-  check bool "a list, which may hold one" true (has_helper "main = [1.5]");
+  check bool "a Float64" true (has_helper "main = 1.5f64");
+  check bool "a list, which may hold one" true (has_helper "main = [1.5f64]");
   check bool "an Int" false (has_helper "main = 1");
   check bool "a Bool" false (has_helper "main = True");
   check bool "a String" false (has_helper {|main = "a"|});
   check bool "the module on its own" false
-    (contains "$float_to_string" (javascript "main = 1.5"))
+    (contains "$float_to_string" (javascript "main = 1.5f64"))
 
 (* The launcher runs the program on a thread whose stack it asks for, and
    turns what goes wrong there into one line. *)
@@ -1163,23 +1167,20 @@ export { main };
                "main = 7 div 2");
           test_case "a helper is included once, with the helpers it calls"
             `Quick
-            (generates_checked
-               {|function $int(value) {
-  if (!Number.isInteger(value) || !$in_range(value)) {
-    throw new Error("cannot convert " + value + " to an Int");
-  }
-  return BigInt(value);
+            (generates
+               (in_range
+              ^ {|function $truncate(value) {
+  const whole = Math.trunc(value);
+  return $in_range(whole) ? { $: "Some", $0: BigInt(whole) } : { $: "None" };
 }
 
-function $round(value) {
-  return $int(value < 0 ? -Math.round(-value) : Math.round(value));
-}
-
-const main = $checked($round(2.5) + $round(-2.5));
+const main = true ? $truncate(2.5) : $truncate(-2.5);
 
 export { main };
 |}
-               "main = Float.round(2.5) + Float.round(-2.5)");
+               )
+               "import Float64 as F\n\
+                main = if True then F.truncate(2.5f64) else F.truncate(-2.5f64)");
           test_case "names JavaScript reserves are renamed, exports are not"
             `Quick
             (generates_checked
@@ -1377,10 +1378,11 @@ const main = compose(identity, (x) => Number(x))(apply(identity, 2n));
 export { identity, compose, apply, main };
 |}
                )
-               "fun identity(x) = x\n\
+               "import Float64 as F\n\
+                fun identity(x) = x\n\
                 fun compose(f, g) = fn (x) -> f(g(x))\n\
                 fun apply(f : (a) -> b, x : a) : b = f(x)\n\
-                main = compose(identity, Int.to_float)(apply(identity, 2))");
+                main = compose(identity, F.from_int)(apply(identity, 2))");
           test_case "an fn with several parameters, and with none" `Quick
             (compiles_to
                "$checked(((a, b) => $checked(a + b))(1n, 2n) + (() => 42n)())"
@@ -1469,30 +1471,18 @@ export { class$ as class, main };
           test_case "a built-in passed as a value is wrapped in a function"
             `Quick
             (generates
-               (in_range
-              ^ {|function $int(value) {
-  if (!Number.isInteger(value) || !$in_range(value)) {
-    throw new Error("cannot convert " + value + " to an Int");
-  }
-  return BigInt(value);
-}
-
-function $round(value) {
-  return $int(value < 0 ? -Math.round(-value) : Math.round(value));
-}
-
-function convert(f, x) {
+               {|function apply(f, x) {
   return f(x);
 }
 
-const main = convert((x) => $round(x), 2.5);
+const main = apply((x) => Math.sqrt(x), 2.5);
 
-export { convert, main };
+export { apply, main };
 |}
-               )
-               "fun convert(f : (Float) -> Int, x : Float) : Int = f(x)\n\
-                main = convert(Float.round, 2.5)");
-          test_case "Int.to_float as a value" `Quick
+               "import Float64 as F\n\
+                fun apply(f : (F.Float64) -> F.Float64, x : F.Float64) = f(x)\n\
+                main = apply(F.sqrt, 2.5f64)");
+          test_case "Float64.from_int as a value" `Quick
             (generates
                {|function widen(f, n) {
   return f(n);
@@ -1502,12 +1492,13 @@ const main = widen((x) => Number(x), 2n);
 
 export { widen, main };
 |}
-               "fun widen(f : (Int) -> Float, n : Int) : Float = f(n)\n\
-                main = widen(Int.to_float, 2)");
+               "import Float64 as F\n\
+                fun widen(f : (Int) -> F.Float64, n : Int) : F.Float64 = f(n)\n\
+                main = widen(F.from_int, 2)");
           test_case "built-ins chosen between by an if" `Quick
-            (compiles_to
-               "(true ? ((x) => $round(x)) : ((x) => $int(Math.floor(x))))(2.5)"
-               "(if True then Float.round else Float.floor)(2.5)");
+            (float64_compiles_to
+               "(true ? ((x) => Math.sqrt(x)) : ((x) => Math.abs(x)))(2.5)"
+               "(if True then F.sqrt else F.abs)(2.5f64)");
         ] );
       ( "invocation context",
         [
@@ -1809,29 +1800,30 @@ main = [later(3)]|});
       ( "parentheses",
         [
           test_case "kept on the right of subtraction" `Quick
-            (compiles_to "1.0 - (2.0 - 3.0)" "1.0 -. (2.0 -. 3.0)");
+            (float64_compiles_to "1.0 - (2.0 - 3.0)"
+               "F.subtract(1.0f64, F.subtract(2.0f64, 3.0f64))");
           test_case "dropped on the left of subtraction" `Quick
-            (compiles_to "1.0 - 2.0 - 3.0" "(1.0 -. 2.0) -. 3.0");
+            (float64_compiles_to "1.0 - 2.0 - 3.0"
+               "F.subtract(F.subtract(1.0f64, 2.0f64), 3.0f64)");
           test_case "kept around a sum that is multiplied" `Quick
-            (compiles_to "(1.0 + 2.0) * 3.0" "(1.0 +. 2.0) *. 3.0");
+            (float64_compiles_to "(1.0 + 2.0) * 3.0"
+               "F.multiply(F.add(1.0f64, 2.0f64), 3.0f64)");
           test_case "dropped where precedence already agrees" `Quick
-            (compiles_to "1.0 + 2.0 * 3.0" "1.0 +. (2.0 *. 3.0)");
+            (float64_compiles_to "1.0 + 2.0 * 3.0"
+               "F.add(1.0f64, F.multiply(2.0f64, 3.0f64))");
           test_case "kept on the right of division" `Quick
-            (compiles_to "8.0 / (4.0 / 2.0) / 1.0" "8.0 /. (4.0 /. 2.0) /. 1.0");
+            (float64_compiles_to "8.0 / (4.0 / 2.0) / 1.0"
+               "F.divide(F.divide(8.0f64, F.divide(4.0f64, 2.0f64)), 1.0f64)");
           test_case "double negation is not a decrement" `Quick
-            (compiles_to "-(-5.0)" "-. -5.0");
+            (float64_compiles_to "-(-5.0)" "F.negate(-5.0f64)");
           test_case "subtracting a negative" `Quick
-            (compiles_to "1.0 - -2.0" "1.0 -. -2.0");
+            (float64_compiles_to "1.0 - -2.0" "F.subtract(1.0f64, -2.0f64)");
           test_case "negating a sum" `Quick
-            (compiles_to "-(1.0 + 2.0)" "-.(1.0 +. 2.0)");
-          test_case "power is right-associative" `Quick
-            (compiles_to "2.0 ** 3.0 ** 2.0" "2.0 ^. 3.0 ^. 2.0");
-          test_case "power on the left of power" `Quick
-            (compiles_to "(2.0 ** 3.0) ** 2.0" "(2.0 ^. 3.0) ^. 2.0");
-          test_case "negative base must be parenthesized" `Quick
-            (compiles_to "(-2.0) ** 2.0" "(-2.0) ^. 2.0");
-          test_case "negated power" `Quick
-            (compiles_to "-(2.0 ** 2.0)" "-2.0 ^. 2.0");
+            (float64_compiles_to "-(1.0 + 2.0)"
+               "F.negate(F.add(1.0f64, 2.0f64))");
+          test_case "addition keeps the right subtree even for two sums" `Quick
+            (float64_compiles_to "1.0 + (2.0 + 3.0)"
+               "F.add(1.0f64, F.add(2.0f64, 3.0f64))");
           test_case "or inside and" `Quick
             (compiles_to "true && (false || true)" "True and (False or True)");
           test_case "and inside or" `Quick
@@ -1911,24 +1903,42 @@ main = B.shift_right_logical(top(1), ~by = 63)|});
             (compiles_to "$pow(2n, $pow(3n, 2n))" "2 ^ 3 ^ 2");
           test_case "negated int power" `Quick
             (compiles_to "$checked(-$pow(2n, 2n))" "-2 ^ 2");
-          test_case "negative float literal" `Quick
-            (compiles_to "2.0 * -1.5" "2.0 *. -1.5");
-          test_case "dotted negation" `Quick (compiles_to "-1.5" "-.1.5");
-          test_case "float operators" `Quick
-            (compiles_to "1.5 + 2.5 * 2.0 - 1.0 / 4.0"
-               "1.5 +. 2.5 *. 2.0 -. 1.0 /. 4.0");
+          test_case "negative Float64 literal" `Quick
+            (float64_compiles_to "2.0 * -1.5" "F.multiply(2.0f64, -1.5f64)");
+          test_case "negative zero keeps its sign without an import" `Quick
+            (compiles_to "-0.0" "-0.0f64");
+          test_case "Float64 functions lower directly to arithmetic" `Quick
+            (float64_compiles_to "1.5 + 2.5 * 2.0 - 1.0 / 4.0"
+               "F.subtract(F.add(1.5f64, F.multiply(2.5f64, 2.0f64)), \
+                F.divide(1.0f64, 4.0f64))");
+          test_case "numerical predicates do not go through generic evidence"
+            `Quick
+            (float64_compiles_to "1.0 === 2.0 || 1.0 < 2.0 && 1.0 <= 2.0"
+               "F.equal?(1.0f64, 2.0f64) or F.less?(1.0f64, 2.0f64) and \
+                F.at_most?(1.0f64, 2.0f64)");
+          test_case "a square root and its classification" `Quick
+            (float64_compiles_to "Number.isFinite(Math.sqrt(Math.abs(-1.0)))"
+               "F.finite?(F.sqrt(F.abs(-1.0f64)))");
           test_case "nested mod" `Quick
             (compiles_to "$mod(8n, $mod(5n, 3n))" "8 mod (5 mod 3)");
-          test_case "Int.to_float converts the checked result" `Quick
-            (compiles_to "Number($checked(1n + 2n)) / 2.0"
-               "Int.to_float(1 + 2) /. 2.0");
-          test_case "round" `Quick
-            (compiles_to "$round(2.5)" "Float.round(2.5)");
-          test_case "floor, ceiling and truncate" `Quick
-            (compiles_to
-               "$checked($checked($int(Math.floor(2.5)) + \
-                $int(Math.ceil(2.5))) + $int(Math.trunc(2.5)))"
-               "Float.floor(2.5) + Float.ceiling(2.5) + Float.truncate(2.5)");
+          test_case "Float64.from_int converts the checked result" `Quick
+            (float64_compiles_to "Number($checked(1n + 2n)) / 2.0"
+               "F.divide(F.from_int(1 + 2), 2.0f64)");
+          test_case "truncate" `Quick
+            (float64_compiles_to "$truncate(2.5)" "F.truncate(2.5f64)");
+          test_case "validate the whole string, then convert once" `Quick
+            (generates
+               {|function $read_float64(text) {
+  if (!/^-?[0-9]+(\.[0-9]+)?([eE][+-]?[0-9]+)?$/.test(text)) return { $: "None" };
+  const value = Number(text);
+  return Number.isFinite(value) ? { $: "Some", $0: value } : { $: "None" };
+}
+
+const main = $read_float64("1e3");
+
+export { main };
+|}
+               "import Float64 as F\nmain = F.from_string(\"1e3\")");
           test_case "underscores are dropped from numbers" `Quick
             (compiles_to "1000000n" "1_000_000");
           test_case "a number in hexadecimal is written in decimal" `Quick
@@ -1937,16 +1947,18 @@ main = B.shift_right_logical(top(1), ~by = 63)|});
           test_case "binary and octal are written in decimal" `Quick
             (compiles_to "$checked($checked(240n + 493n) + $checked(-5n))"
                "0b1111_0000 + 0o7_55 + -0b101");
-          test_case "floats keep their value" `Quick
-            (compiles_to "3.14159 + 0.1 + 100.0" "3.14159 +. 0.1 +. 100.0");
-          test_case "a Float with an exponent is the number it writes" `Quick
-            (compiles_to "1500.0 + 0.0025 + -1000.0" "1.5e3 +. 2.5e-3 +. -1.0e3");
-          test_case "a large or a small Float keeps an exponent" `Quick
-            (compiles_to "1e+21 + 6.02214076e+23 + 1e-07 + 1.5e-10"
-               "1.0e21 +. 6.02214076e23 +. 1.0e-7 +. 1.5e-10");
-          test_case "the largest Float and the smallest above zero" `Quick
-            (compiles_to "1.7976931348623157e+308 + 5e-324"
-               "1.7976931348623157e308 +. 5.0e-324");
+          test_case "Float64 literals keep their value" `Quick
+            (compiles_to "$list([3.14159, 0.1, 100.0])"
+               "[3.14159f64, 0.1f64, 100.0f64]");
+          test_case "a Float64 with an exponent is the number it writes" `Quick
+            (compiles_to "$list([1500.0, 0.0025, -1000.0])"
+               "[1.5e3f64, 2.5e-3f64, -1.0e3f64]");
+          test_case "a large or a small Float64 keeps an exponent" `Quick
+            (compiles_to "$list([1e+21, 6.02214076e+23, 1e-07, 1.5e-10])"
+               "[1.0e21f64, 6.02214076e23f64, 1.0e-7f64, 1.5e-10f64]");
+          test_case "the largest Float64 and the smallest above zero" `Quick
+            (compiles_to "$list([1.7976931348623157e+308, 5e-324])"
+               "[1.7976931348623157e308f64, 5.0e-324f64]");
           test_case "the smallest Int needs no positive Int" `Quick
             (compiles_to "-9223372036854775808n" "-0x8000_0000_0000_0000");
           test_case "negating the smallest Int is still checked" `Quick
@@ -1985,9 +1997,10 @@ main = B.shift_right_logical(top(1), ~by = 63)|});
           test_case "Int.to_string" `Quick
             (compiles_to {|"n = " + String($checked(1n + 2n))|}
                {|"n = " <> Int.to_string(1 + 2)|});
-          test_case "Float.to_string has a helper" `Quick
+          test_case "Float64.to_string has a helper" `Quick
             (generates
                {|function $float_to_string(value) {
+  if (Object.is(value, -0)) return "-0.0";
   const text = String(value);
   return Number.isInteger(value) && !text.includes("e") ? text + ".0" : text;
 }
@@ -1996,10 +2009,11 @@ const main = $float_to_string(1.5);
 
 export { main };
 |}
-               "main = Float.to_string(1.5)");
+               "import Float64 as F\nmain = F.to_string(1.5f64)");
           test_case "the two as values" `Quick
             (generates
                {|function $float_to_string(value) {
+  if (Object.is(value, -0)) return "-0.0";
   const text = String(value);
   return Number.isInteger(value) && !text.includes("e") ? text + ".0" : text;
 }
@@ -2012,8 +2026,9 @@ const main = apply((x) => String(x), 1n) + apply((x) => $float_to_string(x), 2.5
 
 export { apply, main };
 |}
-               "fun apply(f, x) = f(x)\n\
-                main = apply(Int.to_string, 1) <> apply(Float.to_string, 2.5)");
+               "import Float64 as F\n\
+                fun apply(f, x) = f(x)\n\
+                main = apply(Int.to_string, 1) <> apply(F.to_string, 2.5f64)");
         ] );
       ( "characters",
         [
@@ -2077,7 +2092,7 @@ export { main };
             (generates
                {|function $compare(a, b) {
   if (typeof a !== "string") {
-    return a < b ? -1 : a > b ? 1 : a === b ? 0 : NaN;
+    return a < b ? -1 : a > b ? 1 : 0;
   }
   const length = Math.min(a.length, b.length);
   for (let index = 0; index < length; index++) {
@@ -2098,10 +2113,11 @@ export { before$q, main };
 |}
                {|fun before?(a : String, b : String) = a < b
 main = before?("a", "b") and "b" <= "a" and "b" > "a" and "a" >= "a"|});
-          test_case "an order of numbers beside one of Strings is JavaScript's"
+          test_case "a numerical predicate beside two generic comparisons"
             `Quick
-            (compiles_to {|$compare("a", "b") < 0 && 1n < 2n && 1.5 >= 2.5|}
-               {|"a" < "b" and 1 < 2 and 1.5 >= 2.5|});
+            (float64_compiles_to
+               {|$compare("a", "b") < 0 && 1n < 2n && 1.5 <= 2.5|}
+               {|"a" < "b" and 1 < 2 and F.at_most?(1.5f64, 2.5f64)|});
           test_case "an order that is settled later as one of Ints" `Quick
             (generates
                {|function f(a, b) {
@@ -2529,8 +2545,9 @@ const main = Rectangle(2.0, 3.5);
 
 export { Circle, Rectangle, Dot, main };
 |}
-               {|type Shape = Circle(Float) | Rectangle(Float, Float) | Dot
-main = Rectangle(2.0, 3.5)|});
+               {|import Float64 as F exposing (Float64)
+type Shape = Circle(Float64) | Rectangle(Float64, Float64) | Dot
+main = Rectangle(2.0f64, 3.5f64)|});
           test_case
             "constructors named like JavaScript globals are renamed, exports \
              are not"
@@ -2618,13 +2635,14 @@ const main = area(Rectangle(2.0, 3.5));
 
 export { Circle, Rectangle, area, square, main };
 |}
-               {|type Shape = Circle(radius : Float) | Rectangle(width : Float, height : Float)
+               {|import Float64 as F exposing (Float64)
+type Shape = Circle(radius : Float64) | Rectangle(width : Float64, height : Float64)
 fun area(shape) = match shape with
-  | Circle(radius) -> 3.0 *. radius *. radius
-  | Rectangle(width = w, height = h) -> w *. h
+  | Circle(radius) -> F.multiply(F.multiply(3.0f64, radius), radius)
+  | Rectangle(width = w, height = h) -> F.multiply(w, h)
   end
 fun square(width) = Rectangle(width, height = width)
-main = area(Rectangle(width = 2.0, height = 3.5))|});
+main = area(Rectangle(width = 2.0f64, height = 3.5f64))|});
           test_case "a field that is not used is not read" `Quick
             (generates
                {|function Point($0, $1) {
@@ -2640,9 +2658,10 @@ const main = y_of(Point(1.0, 2.0));
 
 export { Point, y_of, main };
 |}
-               {|type Point = Point(x : Float, y : Float)
+               {|import Float64 as F exposing (Float64)
+type Point = Point(x : Float64, y : Float64)
 fun y_of(point) = match point with | Point(_, y) -> y end
-main = y_of(Point(x = 1.0, y = 2.0))|});
+main = y_of(Point(x = 1.0f64, y = 2.0f64))|});
         ] );
       ( "named arguments",
         [
@@ -2702,8 +2721,8 @@ main = pad("7", ~width = 3, ~fill = "0")|});
                 = 0)");
           test_case "a foreign function is compiled where it is piped into"
             `Quick
-            (compiles_to "Number($round(2.5))"
-               "2.5 |> Float.round() |> Int.to_float()");
+            (float64_compiles_to "$truncate(Number(2n))"
+               "2 |> F.from_int() |> F.truncate()");
           test_case "a foreign function that is a method in JavaScript" `Quick
             (compiles_to {|"abc".includes("b")|}
                {|"abc" |> String.contains?(~part = "b")|});
@@ -2816,9 +2835,10 @@ const main = y_of(Point(1.0, 2.0));
 
 export { Point, y_of, main };
 |}
-               {|type Point = Point(x : Float, y : Float)
+               {|import Float64 as F exposing (Float64)
+type Point = Point(x : Float64, y : Float64)
 fun y_of(point) = point.y
-main = y_of(Point(x = 1.0, y = 2.0))|});
+main = y_of(Point(x = 1.0f64, y = 2.0f64))|});
           test_case "a name has the place that the type of the value gives it"
             `Quick
             (generates_checked
@@ -2860,10 +2880,11 @@ const main = width(Line(Point(1.0, 0.0), Point(4.5, 0.0)));
 
 export { Point, Line, width, main };
 |}
-               {|type Point = Point(x : Float, y : Float)
+               {|import Float64 as F exposing (Float64)
+type Point = Point(x : Float64, y : Float64)
 type Line = Line(start : Point, stop : Point)
-fun width(line) = line.stop.x -. line.start.x
-main = width(Line(start = Point(x = 1.0, y = 0.0), stop = Point(x = 4.5, y = 0.0)))|});
+fun width(line) = F.subtract(line.stop.x, line.start.x)
+main = width(Line(start = Point(x = 1.0f64, y = 0.0f64), stop = Point(x = 4.5f64, y = 0.0f64)))|});
           test_case "a field that holds a function is called" `Quick
             (generates_checked
                {|function Button($0, $1) {
@@ -2891,8 +2912,9 @@ const main = (true ? Point(1.0, 2.0) : Point(3.0, 4.0)).$1;
 
 export { Point, main };
 |}
-               {|type Point = Point(x : Float, y : Float)
-main = (if True then Point(x = 1.0, y = 2.0) else Point(x = 3.0, y = 4.0)).y|});
+               {|import Float64 as F exposing (Float64)
+type Point = Point(x : Float64, y : Float64)
+main = (if True then Point(x = 1.0f64, y = 2.0f64) else Point(x = 3.0f64, y = 4.0f64)).y|});
           test_case "an update spreads the old value" `Quick
             (generates
                {|function Point($0, $1) {
@@ -2907,9 +2929,10 @@ const main = moved(Point(1.0, 2.0), 0.5);
 
 export { Point, moved, main };
 |}
-               {|type Point = Point(x : Float, y : Float)
-fun moved(point, dx) = Point(..point, x = point.x +. dx)
-main = moved(Point(x = 1.0, y = 2.0), 0.5)|});
+               {|import Float64 as F exposing (Float64)
+type Point = Point(x : Float64, y : Float64)
+fun moved(point, dx) = Point(..point, x = F.add(point.x, dx))
+main = moved(Point(x = 1.0f64, y = 2.0f64), 0.5f64)|});
           test_case "an update of several fields, one by a name on its own"
             `Quick
             (generates
@@ -2970,10 +2993,11 @@ const main = first.$0 + 1.0;
 
 export { Point, base, first, main };
 |}
-               {|type Point = Point(x : Float, y : Float)
-main = first.x +. 1.0
-first = Point(..base, x = 2.0)
-base = Point(x = 0.0, y = 0.0)|});
+               {|import Float64 as F exposing (Float64)
+type Point = Point(x : Float64, y : Float64)
+main = F.add(first.x, 1.0f64)
+first = Point(..base, x = 2.0f64)
+base = Point(x = 0.0f64, y = 0.0f64)|});
           test_case "an update as the body of an anonymous function" `Quick
             (generates
                {|import * as $List from "./midnite/List.mjs";
@@ -2990,8 +3014,9 @@ const main = 1n;
 
 export { Point, flipped, main };
 |}
-               {|type Point = Point(x : Float, y : Float)
-fun flipped(points) = List.map(points, fn (point) -> Point(..point, y = 0.0 -. point.y))
+               {|import Float64 as F exposing (Float64)
+type Point = Point(x : Float64, y : Float64)
+fun flipped(points) = List.map(points, fn (point) -> Point(..point, y = F.subtract(0.0f64, point.y)))
 main = 1|});
           test_case "an update at the start of an arrow's condition" `Quick
             (defines "flags"
@@ -3103,9 +3128,10 @@ const main = norm(Point(3.0, 4.0));
 
 export { Point, norm, main };
 |}
-               {|type Point = Point(x : Float, y : Float)
-fun norm(point) = let Point(x, y = up) = point in x *. x +. up *. up
-main = norm(Point(x = 3.0, y = 4.0))|});
+               {|import Float64 as F exposing (Float64)
+type Point = Point(x : Float64, y : Float64)
+fun norm(point) = let Point(x, y = up) = point in F.add(F.multiply(x, x), F.multiply(up, up))
+main = norm(Point(x = 3.0f64, y = 4.0f64))|});
           test_case "among other bindings, in the order they are written" `Quick
             (generates
                ({|import * as $Pair from "./midnite/Pair.mjs";
@@ -3291,19 +3317,7 @@ main = 0|});
         [
           test_case "in a function body becomes an if chain" `Quick
             (generates
-               (in_range
-              ^ {|function $int(value) {
-  if (!Number.isInteger(value) || !$in_range(value)) {
-    throw new Error("cannot convert " + value + " to an Int");
-  }
-  return BigInt(value);
-}
-
-function $round(value) {
-  return $int(value < 0 ? -Math.round(-value) : Math.round(value));
-}
-
-function Circle($0) {
+               {|function Circle($0) {
   return { $: "Circle", $0: $0 };
 }
 
@@ -3322,18 +3336,18 @@ function area(shape) {
   }
 }
 
-const main = $round(area(Circle(1.0)));
+const main = area(Circle(1.0));
 
 export { Circle, Rectangle, area, main };
 |}
-               )
-               {|type Shape = Circle(Float) | Rectangle(Float, Float)
+               {|import Float64 as F exposing (Float64)
+type Shape = Circle(Float64) | Rectangle(Float64, Float64)
 fun area(shape) =
   match shape with
-  | Circle(radius) -> 3.0 *. radius *. radius
-  | Rectangle(width, height) -> width *. height
+  | Circle(radius) -> F.multiply(F.multiply(3.0f64, radius), radius)
+  | Rectangle(width, height) -> F.multiply(width, height)
   end
-main = Float.round(area(Circle(1.0)))|});
+main = area(Circle(1.0f64))|});
           test_case "a constructor without data is told by its tag" `Quick
             (generates
                {|const Red = { $: "Red" };
@@ -3728,9 +3742,10 @@ const main = value(Meters(1.5));
 
 export { Meters, value, main };
 |}
-               {|type Meters = Meters(Float)
+               {|import Float64 as F exposing (Float64)
+type Meters = Meters(Float64)
 fun value(m) = match m with | Meters(v) -> v end
-main = value(Meters(1.5))|});
+main = value(Meters(1.5f64))|});
           test_case "a wildcard or a name on its own needs no test" `Quick
             (generates_checked
                {|function Full($0) {
@@ -4211,14 +4226,14 @@ function differ(a, b) {
   return !$eq$Shape(a, b);
 }
 
-const main = same(Circle(1.0), Circle(1.0)) && !differ(Circle(1.0), Circle(1.0)) && 1n === 1n && true === true;
+const main = same(Circle(1n), Circle(1n)) && !differ(Circle(1n), Circle(1n)) && 1n === 1n && true === true;
 
 export { Circle, Rectangle, same, differ, main };
 |}
-               {|type Shape = Circle(Float) | Rectangle(Float, Float)
+               {|type Shape = Circle(Int) | Rectangle(Int, Int)
 fun same(a : Shape, b : Shape) : Bool = a == b
 fun differ(a : Shape, b : Shape) : Bool = a /= b
-main = same(Circle(1.0), Circle(1.0)) and not differ(Circle(1.0), Circle(1.0)) and 1 == 1 and True == True|});
+main = same(Circle(1), Circle(1)) and not differ(Circle(1), Circle(1)) and 1 == 1 and True == True|});
         ] );
       ( "constraints",
         [
@@ -4283,13 +4298,13 @@ main = same(1, 1) and differ(True, False)|});
   return $relation($e1, x, x) < 0 || n === 0n;
 }
 
-const main = f($order, $equal_scalar, 1.5, 0n);
+const main = f($order, $equal_scalar, 97, 0n);
 
 export { f as $generic$f, main };
 |}
                )
                {|fun f(x, n) = x < x or n == 0
-main = f(1.5, 0)|});
+main = f('a', 0)|});
         ] );
       ( "underscore",
         [
@@ -4304,13 +4319,14 @@ const main = $checked(first(1n, 2.0, true) + ((_) => 1n)(2n));
 export { first, main };
 |}
                {|fun first(x, _, _) = x
-main = first(1, 2.0, True) + (fn (_) -> 1)(2)|});
+main = first(1, 2.0f64, True) + (fn (_) -> 1)(2)|});
         ] );
       ( "programs of several files",
         [
           test_case "a module exports what its header lists" `Quick
             (generates_module "entry"
-               {|function Circle($0) {
+               (checked
+              ^ {|function Circle($0) {
   return { $: "Circle", $0: $0 };
 }
 
@@ -4333,18 +4349,19 @@ function $eq$Shape(a, b) {
 function area(shape) {
   if (shape.$ === "Circle") {
     const radius = shape.$0;
-    return 3.0 * radius * radius;
+    return $checked($checked(3n * radius) * radius);
   } else {
-    return 0.0;
+    return 0n;
   }
 }
 
-const unit = Circle(1.0);
+const unit = Circle(1n);
 
 const secret = Small;
 
 export { Circle, Dot, area, unit, $eq$Shape };
 |}
+               )
                [ shape ]);
           test_case "no structural comparison for an opaque type" `Quick
             (generates_module "entry"
@@ -4408,12 +4425,14 @@ export { moved, main };
                [
                  ( "Points.nite",
                    "module Points exposing (Point(..), origin)\n\
-                    type Point = Point(x : Float, y : Float)\n\
-                    origin = Point(x = 0.0, y = 0.0)" );
+                    import Float64 exposing (Float64)\n\
+                    type Point = Point(x : Float64, y : Float64)\n\
+                    origin = Point(x = 0.0f64, y = 0.0f64)" );
                  ( "main.nite",
-                   "import Points\n\
+                   "import Float64 as F\n\
+                    import Points\n\
                     fun moved(point) = Points.Point(..point, x = point.y)\n\
-                    main = moved(Points.origin).x +. Points.origin.y" );
+                    main = F.add(moved(Points.origin).x, Points.origin.y)" );
                ]);
           test_case "an update by a constructor that an import lists or renames"
             `Quick
@@ -4435,10 +4454,11 @@ export { up, across, main };
                [
                  ( "Geometry/Points.nite",
                    "module Geometry.Points exposing (Point(..))\n\
-                    type Point = Point(x : Float, y : Float)" );
+                    import Float64 exposing (Float64)\n\
+                    type Point = Point(x : Float64, y : Float64)" );
                  ( "main.nite",
                    "import Geometry.Points as P exposing (Point(..))\n\
-                    fun up(point) = Point(..point, y = 1.0)\n\
+                    fun up(point) = Point(..point, y = 1.0f64)\n\
                     fun across(point) = P.Point(..point, x = point.y)\n\
                     main = 1" );
                ]);
@@ -4454,8 +4474,9 @@ export { main };
                [
                  ( "Points.nite",
                    "module Points exposing (Point(..), origin)\n\
-                    type Point = Point(x : Float, y : Float)\n\
-                    origin = Point(x = 0.0, y = 0.0)" );
+                    import Float64 exposing (Float64)\n\
+                    type Point = Point(x : Float64, y : Float64)\n\
+                    origin = Point(x = 0.0f64, y = 0.0f64)" );
                  ( "Drawing.nite",
                    "module Drawing exposing (start)\n\
                     import Points\n\
@@ -4474,21 +4495,23 @@ export { main };
                   "import Shape exposing (area, unit)\nmain = area(unit)"));
           test_case "a constructor of another module" `Quick
             (generates_module "entry"
-               {|import * as $Shape from "./Shape.mjs";
+               ({|import * as $Shape from "./Shape.mjs";
 
-const build = $Shape.Circle;
+|} ^ checked
+              ^ {|const build = $Shape.Circle;
 
 const other = $Shape.Circle;
 
-const main = $Shape.area(build(2.0)) + $Shape.area($Shape.Dot) + $Shape.area($Shape.Dot);
+const main = $checked($checked($Shape.area(build(2n)) + $Shape.area($Shape.Dot)) + $Shape.area($Shape.Dot));
 
 export { build, other, main };
 |}
+               )
                (with_shape
                   "import Shape exposing (Shape(..))\n\
                    build = Circle\n\
                    other = Shape.Circle\n\
-                   main = Shape.area(build(2.0)) +. Shape.area(Dot) +. \
+                   main = Shape.area(build(2)) + Shape.area(Dot) + \
                    Shape.area(Shape.Dot)"));
           test_case "a pattern of another module tests the same name" `Quick
             (generates_module "entry"
@@ -4507,7 +4530,7 @@ function flat(shape) {
     return true;
   } else {
     const radius = shape.$0;
-    return radius === 0.0;
+    return radius === 0n;
   }
 }
 
@@ -4525,7 +4548,7 @@ export { is_round, flat, main };
                    fun flat(shape) =\n\
                   \  match shape with\n\
                   \  | Dot -> True\n\
-                  \  | Circle(radius) -> radius == 0.0\n\
+                  \  | Circle(radius) -> radius == 0\n\
                   \  end\n\
                    main = is_round(Shape.unit) and flat(Shape.unit)"));
           test_case "a file's own name is not the import's" `Quick
@@ -4538,7 +4561,7 @@ function area(x) {
 
 const unit = 2n;
 
-const main = area(unit) === 2n && $Shape.area($Shape.unit) === 3.0;
+const main = area(unit) === 2n && $Shape.area($Shape.unit) === 3n;
 
 export { area, unit, main };
 |}
@@ -4546,7 +4569,7 @@ export { area, unit, main };
                   "import Shape\n\
                    fun area(x) = x\n\
                    unit = 2\n\
-                   main = area(unit) == 2 and Shape.area(Shape.unit) == 3.0"));
+                   main = area(unit) == 2 and Shape.area(Shape.unit) == 3"));
           test_case "a value of another module's type is compared part by part"
             `Quick
             (generates_module "entry"
@@ -4646,11 +4669,11 @@ export { main };
           test_case "the runner writes a type of a module with its module"
             `Quick
             (shows_program
-               {|console.log($show($entry.main, ["List", ["Shape.Shape"]], { "Shape.Shape": { Circle: ["Shape.Circle", ["Float"]], Dot: ["Shape.Dot", []] } }));|}
+               {|console.log($show($entry.main, ["List", ["Shape.Shape"]], { "Shape.Shape": { Circle: ["Shape.Circle", ["Int"]], Dot: ["Shape.Dot", []] } }));|}
                (with_shape "import Shape\nmain = [Shape.unit, Shape.Dot]"));
           test_case "and without it where the import lists it" `Quick
             (shows_program
-               {|console.log($show($entry.main, ["List", ["Shape"]], { Shape: { Circle: ["Circle", ["Float"]], Dot: ["Dot", []] } }));|}
+               {|console.log($show($entry.main, ["List", ["Shape"]], { Shape: { Circle: ["Circle", ["Int"]], Dot: ["Dot", []] } }));|}
                (with_shape
                   "import Shape exposing (Shape(..))\nmain = [Shape.unit, Dot]"));
           test_case "a type that keeps its constructors is written all the same"
@@ -4660,7 +4683,7 @@ export { main };
                [
                  ( "Shape.nite",
                    "module Shape exposing (Shape(..), Size, big)\n\
-                    type Shape = Circle(Float) | Dot\n\
+                    type Shape = Circle(Int) | Dot\n\
                     type Size = Small | Big\n\
                     big = Big" );
                  ("main.nite", "import Shape exposing (Size)\nmain = Shape.big");
@@ -4685,13 +4708,13 @@ export { main };
             (generates_module "entry"
                {|import * as $Geometry$Shape from "./Geometry/Shape.mjs";
 
-const main = $Geometry$Shape.area($Geometry$Shape.Circle(2.0));
+const main = $Geometry$Shape.area($Geometry$Shape.Circle(2n));
 
 export { main };
 |}
                (with_geometry
                   "import Geometry.Shape\n\
-                   main = Geometry.Shape.area(Geometry.Shape.Circle(2.0))"));
+                   main = Geometry.Shape.area(Geometry.Shape.Circle(2))"));
           test_case "another name for the module is the same import" `Quick
             (generates_module "entry"
                {|import * as $Geometry$Shape from "./Geometry/Shape.mjs";
@@ -4724,7 +4747,7 @@ function round(shape) {
   }
 }
 
-const main = round($Geometry$Shape.Dot) && $Geometry$Shape.area($Geometry$Shape.unit) > 1.0;
+const main = round($Geometry$Shape.Dot) && $Geometry$Shape.area($Geometry$Shape.unit) > 1n;
 
 export { round, main };
 |}
@@ -4735,7 +4758,7 @@ export { round, main };
                   \  | S.Circle(_) -> True\n\
                   \  | S.Dot -> False\n\
                   \  end\n\
-                   main = round(S.Dot) and area(S.unit) > 1.0"));
+                   main = round(S.Dot) and area(S.unit) > 1"));
           test_case "the only constructor of a type is not tested under it"
             `Quick
             (generates_module "entry"
@@ -4746,7 +4769,7 @@ function edge(cube) {
   return side;
 }
 
-const main = edge($Geometry$Solid$Cube.Cube(2.0));
+const main = edge($Geometry$Solid$Cube.Cube(2n));
 
 export { edge, main };
 |}
@@ -4756,7 +4779,7 @@ export { edge, main };
                   \  match cube with\n\
                   \  | Box.Cube(side) -> side\n\
                   \  end\n\
-                   main = edge(Box.Cube(2.0))"));
+                   main = edge(Box.Cube(2))"));
           test_case "a module goes back up for what it imports" `Quick
             (generates_module "Geometry/Solid/Cube.mjs"
                {|import * as $Option from "../../midnite/Option.mjs";
@@ -4783,12 +4806,12 @@ export { Cube, face, smallest, $eq$Cube };
           test_case "an entry in a directory" `Quick test_entry_in_its_own_place;
           test_case "the runner writes a type under the other name" `Quick
             (shows_program
-               {|console.log($show($entry.main, ["List", ["Box.Cube"]], { "Box.Cube": { Cube: ["Box.Cube", ["Float"]] } }));|}
+               {|console.log($show($entry.main, ["List", ["Box.Cube"]], { "Box.Cube": { Cube: ["Box.Cube", ["Int"]] } }));|}
                (with_geometry
-                  "import Geometry.Solid.Cube as Box\nmain = [Box.Cube(2.0)]"));
+                  "import Geometry.Solid.Cube as Box\nmain = [Box.Cube(2)]"));
           test_case "and under the whole name of a module in a directory" `Quick
             (shows_program
-               {|console.log($show($entry.main, ["Geometry.Shape.Shape"], { "Geometry.Shape.Shape": { Circle: ["Geometry.Shape.Circle", ["Float"]], Dot: ["Geometry.Shape.Dot", []] } }));|}
+               {|console.log($show($entry.main, ["Geometry.Shape.Shape"], { "Geometry.Shape.Shape": { Circle: ["Geometry.Shape.Circle", ["Int"]], Dot: ["Geometry.Shape.Dot", []] } }));|}
                (with_geometry
                   "import Geometry.Shape\nmain = Geometry.Shape.unit"));
         ] );
@@ -4796,7 +4819,11 @@ export { Cube, face, smallest, $eq$Cube };
         [
           test_case "a program that only calls its functions is one file" `Quick
             (is_written_as [ "entry" ]
-               [ ("main.nite", "main = Float.round(2.5) + Float.floor(2.5)") ]);
+               [
+                 ( "main.nite",
+                   "import Float64 as F\nmain = F.add(2.5f64, F.sqrt(2.5f64))"
+                 );
+               ]);
           test_case "a constructor is a member of its module" `Quick
             (generates_module "entry"
                {|import * as $Option from "./midnite/Option.mjs";
@@ -5116,21 +5143,23 @@ export { main, b };
                ]);
           test_case "a function that an import lists is compiled in place"
             `Quick
-            (defines "nearest" {|function nearest(x) {
-  return $round(x);
+            (defines "whole" {|function whole(x) {
+  return $truncate(x);
 }
 |}
-               "import Float exposing (round)\n\
-                fun nearest(x) = round(x)\n\
-                main = nearest(2.5)");
+               "import Float64 exposing (truncate)\n\
+                fun whole(x) = truncate(x)\n\
+                main = whole(2.5f64)");
           test_case "a function of a program with the name of one of its own"
             `Quick
-            (defines "round"
-               {|function round(x) {
-  return $checked($round(x) + 1n);
+            (defines "sqrt"
+               {|function sqrt(x) {
+  return Math.sqrt(x) + 1.0;
 }
 |}
-               "fun round(x) = Float.round(x) + 1\nmain = round(2.5)");
+               "import Float64\n\
+                fun sqrt(x) = Float64.add(Float64.sqrt(x), 1.0f64)\n\
+                main = sqrt(2.5f64)");
           test_case "modules of the library are side by side" `Quick
             (generates_module
                ~library:
@@ -5191,17 +5220,17 @@ main = TimeZone.lookup("UTC", ~rules = Tzdb.v2026f)|}
             (generates_module
                ~library:
                  (with_bool
-                    "module Bool exposing (nearest_even)\n\
-                     import Float\n\
-                     fun nearest_even(x) = Float.round(x /. 2.0) * 2")
+                    "module Bool exposing (half)\n\
+                     import Float64 as F\n\
+                     fun half(x) = F.divide(x, 2.0f64)")
                "entry"
                {|import * as $Bool from "./midnite/Bool.mjs";
 
-const main = $Bool.nearest_even(2.5);
+const main = $Bool.half(2.5);
 
 export { main };
 |}
-               [ ("main.nite", "import Bool\nmain = Bool.nearest_even(2.5)") ]);
+               [ ("main.nite", "import Bool\nmain = Bool.half(2.5f64)") ]);
           test_case "every foreign function of the library has code" `Quick
             test_foreign_functions_have_code;
           test_case "the host answers the operations in order" `Quick
@@ -5398,10 +5427,6 @@ function $is_int(text) {
   return /^-?0*[0-9]{1,19}$/.test(text) && $in_range(BigInt(text));
 }
 
-function $is_float(text) {
-  return /^-?[0-9]+(\.[0-9]+)?([eE][+-]?[0-9]+)?$/.test(text) && Number.isFinite(Number(text));
-}
-
 function at(text, index) {
   return index < 0n ? $Option.None : $List.first($list(Array.from($take($drop(text, index), 1n), (char) => char.codePointAt(0))));
 }
@@ -5431,10 +5456,6 @@ function to_int(text) {
   return $is_int(text) ? $Option.Some(BigInt(text)) : $Option.None;
 }
 
-function to_float(text) {
-  return $is_float(text) ? $Option.Some(Number(text)) : $Option.None;
-}
-
 function repeat(text, times) {
   return repeat_onto(text, times, "");
 }
@@ -5451,7 +5472,7 @@ function repeat_onto(text, times, repeated) {
   }
 }
 
-export { at, pad_start, pad_end, replace, trim, to_int, to_float, repeat };
+export { at, pad_start, pad_end, replace, trim, to_int, repeat };
 |}
                )
                [ ("main.nite", {|main = String.repeat("ab", ~times = 2)|}) ]);
@@ -5642,9 +5663,7 @@ export { main };
               tables {|String.to_lower("A")|} ~upper:false ~lower:true;
               tables {|String.to_lower(String.to_upper("a"))|} ~upper:true
                 ~lower:true);
-          test_case
-            "String.to_int and String.to_float are functions of their module"
-            `Quick
+          test_case "String.to_int is a function of its module" `Quick
             (compiles_to {|$list([$String.to_int("42"), $String.to_int("x")])|}
                {|[String.to_int("42"), String.to_int("x")]|});
           test_case "a text is checked before JavaScript reads the number"
@@ -5661,16 +5680,8 @@ export { main };
   return /^-?0*[0-9]{1,19}$/.test(text) && $in_range(BigInt(text));
 }
 |};
-                  {|function $is_float(text) {
-  return /^-?[0-9]+(\.[0-9]+)?([eE][+-]?[0-9]+)?$/.test(text) && Number.isFinite(Number(text));
-}
-|};
                   {|function to_int(text) {
   return $is_int(text) ? $Option.Some(BigInt(text)) : $Option.None;
-}
-|};
-                  {|function to_float(text) {
-  return $is_float(text) ? $Option.Some(Number(text)) : $Option.None;
 }
 |};
                 ]);
@@ -5715,7 +5726,7 @@ export { main };
             test_module_has_no_show;
           test_case "prints a String as it is and a list the way it is written"
             `Quick test_runner_prints_strings_and_lists;
-          test_case "brings the helper that writes a Float" `Quick
+          test_case "brings the helper that writes a Float64" `Quick
             test_runner_brings_the_float_helper;
           test_case "the launcher asks for a larger stack" `Quick
             test_launcher_asks_for_a_stack;
@@ -5723,12 +5734,14 @@ export { main };
             test_launcher_reports_failures;
           test_case "a type without parameters" `Quick
             (shows
-               {|console.log($show($entry.main, ["Shape"], { Shape: { Circle: ["Circle", ["Float"]], Dot: ["Dot", []] } }));|}
-               "type Shape = Circle(Float) | Dot\nmain = Dot");
+               {|console.log($show($entry.main, ["Shape"], { Shape: { Circle: ["Circle", ["Float64"]], Dot: ["Dot", []] } }));|}
+               "import Float64 exposing (Float64)\n\
+                type Shape = Circle(Float64) | Dot\n\
+                main = Dot");
           test_case "a type of the standard library" `Quick
             (shows
-               {|console.log($show($entry.main, ["Option", "Float"], { Option: { Some: ["Some", [0]], None: ["None", []] } }));|}
-               "main = Some(1.5)");
+               {|console.log($show($entry.main, ["Option", "Float64"], { Option: { Some: ["Some", [0]], None: ["None", []] } }));|}
+               "main = Some(1.5f64)");
           test_case "a type of the standard library with two parameters" `Quick
             (shows
                {|console.log($show($entry.main, ["Result", "Int", "String"], { Result: { Ok: ["Ok", [0]], Err: ["Err", [1]] } }));|}
@@ -5737,7 +5750,7 @@ export { main };
             (shows
                {|console.log($show($entry.main, ["List", ["Colour"]], { Colour: { Red: ["Red", []], Green: ["Green", []] } }));|}
                "type Colour = Red | Green\n\
-                type Shape = Circle(Float) | Dot\n\
+                type Shape = Circle(Int) | Dot\n\
                 main = [Red]");
           test_case "every type that the value is made of comes along" `Quick
             (shows
@@ -5762,9 +5775,10 @@ export { main };
                "type Outcome = Error(Int) | Fine(Int)\nmain = Error(3)");
           test_case "data with names comes with the names" `Quick
             (shows
-               {|console.log($show($entry.main, ["Shape"], { Shape: { Circle: ["Circle", ["Float"], ["radius"]], Square: ["Square", ["Float"]], Dot: ["Dot", []] } }));|}
-               "type Shape = Circle(radius : Float) | Square(Float) | Dot\n\
-                main = Circle(radius = 1.5)");
+               {|console.log($show($entry.main, ["Shape"], { Shape: { Circle: ["Circle", ["Float64"], ["radius"]], Square: ["Square", ["Float64"]], Dot: ["Dot", []] } }));|}
+               "import Float64 exposing (Float64)\n\
+                type Shape = Circle(radius : Float64) | Square(Float64) | Dot\n\
+                main = Circle(radius = 1.5f64)");
           test_case "the names of a type with a parameter" `Quick
             (shows
                {|console.log($show($entry.main, ["Box", "Int"], { Box: { Box: ["Box", [0, "Int"], ["value", "count"]] } }));|}
@@ -5772,13 +5786,15 @@ export { main };
                 main = Box(value = 1, count = 2)");
           test_case "the names of a type of another module" `Quick
             (shows_program
-               {|console.log($show($entry.main, ["Points.Point"], { "Points.Point": { Point: ["Points.Point", ["Float", "Float"], ["x", "y"]] } }));|}
+               {|console.log($show($entry.main, ["Points.Point"], { "Points.Point": { Point: ["Points.Point", ["Float64", "Float64"], ["x", "y"]] } }));|}
                [
                  ( "Points.nite",
                    "module Points exposing (Point(..))\n\
-                    type Point = Point(x : Float, y : Float)" );
+                    import Float64 exposing (Float64)\n\
+                    type Point = Point(x : Float64, y : Float64)" );
                  ( "main.nite",
-                   "import Points\nmain = Points.Point(x = 1.0, y = 2.0)" );
+                   "import Points\nmain = Points.Point(x = 1.0f64, y = 2.0f64)"
+                 );
                ]);
         ] );
     ]

@@ -123,11 +123,11 @@ main = let fun empty(xs) = List.empty?(xs) in empty([])|});
 main = 0|});
           test_case "fields, labels and qualified names aren't uses" `Quick
             (findings
-               (List.map unused [ "value"; "count"; "round" ])
+               (List.map unused [ "value"; "count"; "length" ])
                {|type Box = Box(value : Int)
 fun read(b, value) = b.value
 fun fixed(count) = String.take("abc", ~count = 1)
-fun one(round) = Float.round(1.0)
+fun one(length) = String.length("a")
 main = 0|});
           test_case "puns, pipelines, forwarding and captures" `Quick
             (findings []

@@ -18,7 +18,7 @@ type 'a typed = { node : 'a; typ : Core.ty; location : Location.t }
 
 type literal =
   | Int of int64
-  | Float of float
+  | Float64 of float
   | Char of Uchar.t
   | String of string
 
@@ -194,7 +194,7 @@ let lower core decl =
     let literal x = emit (Atom (Literal x)) in
     match expr.node with
     | Int n -> literal (Int n)
-    | Float n -> literal (Float n)
+    | Float64 n -> literal (Float64 n)
     | String s -> literal (String s)
     | Char c -> literal (Char c)
     | Var _ | QualifiedVar _ ->

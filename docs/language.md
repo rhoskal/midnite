@@ -355,7 +355,7 @@ does above, but its entire definition can't be an `fn`. Use `fun` instead.
 | Type | Examples |
 |---|---|
 | `Int` | `42`, `-7`, `1_000_000`, `0b101`, `0o17`, `0x1F` |
-| `Float` | `3.14`, `-1.5`, `1_000.5`, `1.0e-3` |
+| `Float64.Float64` | `3.14f64`, `-1.5f64`, `1_000.5f64`, `1.0e-3f64` |
 | `Bool` | `True`, `False` |
 | `String` | `"hello"`, `""`, `"a\nb"` |
 | `Char` | `'a'`, `'\n'`, `'\u{1F600}'` |
@@ -379,17 +379,6 @@ Integers never wrap or silently lose precision: `2 ^ 53 + 1 == 2 ^ 53` is
   `0 - 9223372036854775808` and `-(9223372036854775808)` don't.
   Write `(-9223372036854775808) ^ 0` for `1`: without the parentheses the
   positive base would have to fit first.
-- `Float` literals need digits on both sides of the point. An optional
-  lowercase `e` takes an optional `-` and decimal digits, with no `+` or
-  underscores in the exponent. Write `1.0e3`, not `1e3`. Literals round to
-  the nearest representable number; overflow to infinity and rounding a
-  nonzero literal to zero are errors.
-
-`Int` and `Float` never mix implicitly. [`Int.to_float`](library/Int.md)
-can lose precision. To convert back, choose [`Float.round`](library/Float.md)
-(halves away from zero), `floor`, `ceiling` or `truncate`. The rounded
-result must fit. On JavaScript the largest `Int` rounds to 2^63 as a
-`Float`, so it won't convert back.
 
 ### Recoverable integer arithmetic
 
@@ -409,14 +398,58 @@ When only the final answer needs to fit, ask for it directly:
   `Int.product_parts` gives a quotient rounded towards zero, a signed
   remainder and the divisor.
 
+### Approximate numbers
+
+Use [`Float64`](library/Float64.md) for measurements and numerical work
+where a rounded answer is appropriate. The suffix `f64` chooses IEEE 754
+binary64. You can write a literal like `0.1f64` without an import. To name
+the type or use its functions, import the module as usual:
+
+```midnite
+import Float64 as F exposing (Float64)
+
+
+fun total(readings : List<Float64>) : Float64 =
+    List.fold(readings, F.add, ~initial = 0.0f64)
+
+
+main = total([0.1f64, 0.2f64])
+```
+
+This prints `0.30000000000000004`. Neither input is exact in binary.
+With just `import Float64`, the type is `Float64.Float64` and the function
+is `Float64.add`. With `import Float64 as F`, they're `F.Float64` and `F.add`.
+
+- Write digits on both sides of the point, then an optional exponent,
+  then `f64`. Use lowercase `e`, an optional `-` and decimal digits without
+  underscores: `1.0e3f64`, not `1e3f64`, `1.0e+3f64` or `1.0e3`.
+  `0x1f64` is still the hexadecimal **integer** 8036.
+- Literals, `add`, `subtract`, `multiply`, `divide` and `sqrt` each round
+  separately to the nearest binary64 value, breaking ties towards an even
+  last bit. Grouping matters. A literal can't overflow to infinity or round
+  a nonzero value to zero. A calculation can do both. Gradual underflow
+  keeps tiny values down to `5.0e-324f64` in magnitude.
+- `F.divide(1.0f64, -0.0f64)` gives negative infinity and
+  `F.divide(0.0f64, 0.0f64)` gives `NaN` (not a number). Neither stops the
+  program. Use `F.finite?` or `F.nan?` to check the result and choose how
+  to [compare](#comparing) it.
+- `Int` and `Float64` never mix implicitly. `F.from_int` can lose precision:
+  `F.from_int(Int.max_value)` rounds up to 2^63. `F.truncate(x)` drops the
+  fraction. For another rule, `import Rounding` and use, for example,
+  `F.to_int(x, ~rounding = Rounding.NearestEven)`. Both give `None` for
+  non-finite inputs or results outside `Int`. `Rounding.Exact` also refuses
+  a fraction. It checks the value you have, not the digits you started with.
+
 ### Reading a number
 
-Source literals and numbers in text have different rules.
-[`String.to_int` and `String.to_float`](library/String.md) read the whole
-text and return an `Option`. Neither skips whitespace or accepts `_`.
-`String.to_int` reads decimal only. `String.to_float` also accepts `"1"`,
-`"1e3"` and `"1E+3"`. Out-of-range integers, infinite results, `"Infinity"`
-and `"NaN"` give `None`. A very small number in text can round to zero.
+[`String.to_int`](library/String.md) reads a decimal integer.
+[`Float64.from_string`](library/Float64.md) reads a finite number. Both
+read the whole text and return an `Option`. Neither skips whitespace or
+accepts `_` or `f64`. Unlike a source literal, a number in text can be
+`"1"`, `"1e3"` or `"1E+3"` and can round to signed zero. Overflow,
+`"Infinity"` and `"NaN"` give `None`. `Float64.from_string` rounds like a
+literal, to nearest with ties to even. `Float64.to_string` writes finite
+numbers so that reading them back preserves the value, including `"-0.0"`.
 
 ### Strings
 
@@ -510,14 +543,13 @@ for a range including both ends. There is no indexing syntax.
 `List.filter_map(["2", "?", "1"], String.to_int)` gives `[2, 1]`, skipping
 `None`s. `List.sort` puts elements in ascending order and `List.sort_by`
 sorts by a key computed once per element, from first to last. Both keep
-input order on ties and put any `NaN`s last. For distinct elements, use
-a [set](#sets-and-maps).
+input order on ties. For distinct elements, use a [set](#sets-and-maps).
 
 ## Operators
 
 Loosest binding first. Operators on a row bind equally and group from the
-left unless noted. Plain arithmetic is for `Int`, dotted arithmetic for
-`Float`. There is no plain `/`.
+left unless noted. Arithmetic operators are for `Int`. There is no `/`.
+For [approximate numbers](#approximate-numbers), use named functions.
 
 | Operators | Meaning |
 |---|---|
@@ -528,10 +560,10 @@ left unless noted. Plain arithmetic is for `Int`, dotted arithmetic for
 | `\|>` | Pipe a value into a call |
 | `::` `++` | Prepend, append lists; group right together |
 | `<>` | Join strings; groups right |
-| `+` `-` `+.` `-.` | Add, subtract |
-| `*` `div` `mod` `*.` `/.` | Multiply, divide, take a remainder |
-| `-` `-.` | Prefix negation |
-| `^` `^.` | Power; groups right |
+| `+` `-` | Add, subtract |
+| `*` `div` `mod` | Multiply, divide, take a remainder |
+| `-` | Prefix negation |
+| `^` | Power; groups right |
 | `f(…)` `value.field` | Call, read a field |
 
 `if`, `let` and `fn` extend as far right as possible. `if c then x else y + 1`
@@ -540,8 +572,9 @@ adds only in the `else` branch. `match` and `handle` stop at `end`.
 - `div` rounds down. A nonzero `mod` has the divisor's sign: `-7 div 2`
   is `-4` and `-7 mod 2` is `1`. For the smallest `Int`, `div -1`
   overflows but `mod -1` gives `0`.
-- `-1.5` negates a `Float` literal. Otherwise use `-.` for a `Float`, as
-  in `-.x`. Powers bind more tightly: `-2 ^ 2` is `-4`, `(-2) ^ 2` is `4`.
+- In `-1.5f64` the sign belongs to the literal. To negate a `Float64`
+  expression, use `Float64.negate(x)`. The prefix operator `-` takes an
+  `Int`. Powers bind more tightly: `-2 ^ 2` is `-4`, `(-2) ^ 2` is `4`.
   `(-2) ^ 63` gives the smallest `Int`; `-2 ^ 63` overflows. `0 ^ 0` is `1`.
 
 ### Bitwise
@@ -573,7 +606,6 @@ test. Lists compare in element order. A type with public
 constructors compares **structurally**: same constructor, then equal fields
 in declaration order, stopping at the first difference. Each part uses its
 own equality, including [opaque values](#giving-an-opaque-type-equality).
-`NaN` is unequal to itself even inside a structural comparison.
 
 Structural equality requires equality on every possible field, not just
 those of the values at hand. Functions don't have it, so you can't compare
@@ -582,17 +614,28 @@ only if comparing the fields needs it. In `type Marked<p, a> = Here(a) |
 More(Marked<List<p>, a>)`, `a` needs `Eq` but `p` doesn't: no constructor
 stores a value of type `p`.
 
-`<`, `<=`, `>` and `>=` need `Comparable`. `Int`, `Float`, `Char` and
+`<`, `<=`, `>` and `>=` need `Comparable`. `Int`, `Char` and
 `String` have built-in orders. Characters compare by scalar value. Strings
 compare at the first different character, with a proper prefix first. This
 isn't dictionary order: `"Z" < "a"` is `True`. A declared type can have
 [an order of its own](#giving-a-type-an-order).
 
-All four operators give `False` if either `Float` is `NaN`. For the order
-used by sorting, maps and sets, `import Order` and write
-[`Order.compare(x, y)`](library/Order.md). The result is
-`Order.Less`, `Order.Equal` or `Order.Greater`. `NaN`s come last and tie
-with one another.
+For the order used by sorting, maps and sets, `import Order` and write
+[`Order.compare(x, y)`](library/Order.md). The result is `Order.Less`,
+`Order.Equal` or `Order.Greater`.
+
+`Float64` has neither `Eq` nor `Comparable`. Adding a `Float64` field can
+therefore remove a type's structural equality. With `import Float64 as F`,
+choose the comparison you need:
+
+- **As numbers**, `F.equal?(-0.0f64, 0.0f64)` is `True`. `F.equal?`,
+  `F.less?` and `F.at_most?` are all `False` if either input is `NaN`.
+  `F.compare(x, y)` then gives `None`, otherwise `Some(order)`.
+- **As data**, `F.key(x)` has both `Eq` and `Comparable`. Negative zero
+  comes immediately before positive zero, since their reciprocals differ.
+  All `NaN`s share one key after positive infinity. `List.sort_by(xs, F.key)`
+  sorts the original numbers in that order. `F.value(k)` gets the number
+  back from a key.
 
 ### The pipe operator
 
@@ -638,7 +681,7 @@ main = size(Node(Leaf, "root", Leaf))
 ### Constructors
 
 - Separate alternatives with `|`. The first `|` is optional with several
-  constructors and forbidden with just one: `type Meters = Meters(Float)`.
+  constructors and forbidden with just one: `type Meters = Meters(Int)`.
 - Angle brackets hold type arguments, parentheses hold constructor data.
   `Tree<Int>` takes all its arguments. Every type variable used in a
   constructor must be a parameter of the type, and every parameter must be
@@ -724,7 +767,7 @@ parentheses group them.
 
 | Pattern | Matches |
 |---|---|
-| `-1`, `True`, `'a'`, `"yes"` | That exact value. No `Float` patterns or ranges. |
+| `-1`, `True`, `'a'`, `"yes"` | That exact value. No `Float64` patterns or ranges. |
 | `Some(Pair(x, _))` | A `Some` holding a pair; binds the first part |
 | `[]`, `[x, y]` | Exactly zero or two elements |
 | `x :: y :: rest` | At least two elements; `rest` is the remaining list |
@@ -932,9 +975,8 @@ Choose equality for the **value** your type represents. Different internal
 caches shouldn't make two equal values different, and public functions
 shouldn't tell equal values apart. Aim for a terminating, reflexive,
 symmetric and transitive comparison. The compiler checks the types and
-purity, not these laws. Mind the exceptions for `Float`: `NaN` isn't equal
-to itself and opposite zeros compare equal despite different reciprocals.
-Use a separate predicate for questions like “close enough?”.
+purity, not these laws. Use a separate predicate for questions like
+“close enough?”.
 
 #### Giving a type an order
 
@@ -968,13 +1010,13 @@ with itself must give `Equal`. Reversing the arguments swaps `Less` and
 `Greater`. If `x` comes before `y` and `y` before `z`, `x` must come before
 `z`. Values that tie must compare alike against every other value. A tie
 counts as one key in a map or one element in a set. Equal values should
-tie, and ties should be equal, subject to the `Float` exceptions. Distinguish
-different values even if a report would sort them together. Use `List.sort_by`
-for that report instead. The compiler checks the types, not these laws.
+tie, and ties should be equal. Distinguish different values even if a report
+would sort them together. Use `List.sort_by` for that report instead. The
+compiler checks the types, not these laws.
 
 For a value with several parts, compare the next part only if the previous
-one gave `Order.Equal`. Use `Order.compare` on parts that might be `NaN`:
-testing just `<` and `>` would tie a `NaN` with *every* number.
+one gave `Order.Equal`. For a `Float64` part, compare its [key](#comparing)
+in both the equality and the order.
 
 #### Declaring a constraint
 
@@ -1080,19 +1122,19 @@ module Geometry.Shape exposing
 
 
 type Shape =
-    | Square(Float)
-    | Rectangle(Float, Float)
+    | Square(Int)
+    | Rectangle(Int, Int)
 
 
 ## The area of a shape.
 ##
 ## ```
-## Geometry.Shape.area(Geometry.Shape.Rectangle(2.0, 3.0)) == 6.0
+## Geometry.Shape.area(Geometry.Shape.Rectangle(2, 3)) == 6
 ## ```
 fun area(shape) =
     match shape with
-    | Square(side) -> side *. side
-    | Rectangle(width, height) -> width *. height
+    | Square(side) -> side * side
+    | Rectangle(width, height) -> width * height
     end
 ````
 
@@ -1102,10 +1144,10 @@ Beside the `Geometry` directory, put this in `report.nite`:
 import Geometry.Shape as S exposing (Shape(..))
 
 
-main = S.area(Rectangle(2.0, 3.0))
+main = S.area(Rectangle(2, 3))
 ```
 
-`midnite run report.nite` prints `6.0`. A script can import modules but
+`midnite run report.nite` prints `6`. A script can import modules but
 can't be imported. Only files reachable from the entry through imports are
 read. Imports can't form cycles.
 
@@ -1193,7 +1235,7 @@ are in `Bytes`. The signature shows exactly which
 
 ### Names in scope without an import
 
-- `Int`, `Float`, `String`, `Char`, `Bytes`, `List` and `Bool` (with `True`
+- `Int`, `String`, `Char`, `Bytes`, `List` and `Bool` (with `True`
   and `False`) are built in. All but `Bool` have [library modules](library/index.md).
 - [`Option<a>`](library/Option.md) gives `Some(value)` or `None`.
   [`Result<value, error>`](library/Result.md) gives `Ok(value)` or `Err(error)`.
@@ -1202,16 +1244,16 @@ are in `Bytes`. The signature shows exactly which
   also called `Unit`.
 
 Those modules, types and constructors need no import. Functions still need
-the module name unless you explicitly add one, as in `import Float exposing
-(round)`. A default module can't be aliased, and an import adding nothing,
-such as `import Float`, is an error.
+the module name unless you explicitly add one, as in `import Char exposing
+(digit?)`. A default module can't be aliased, and an import adding nothing,
+such as `import Char`, is an error.
 
 Import all other [library modules](library/index.md) explicitly. For
 example, `import Function exposing (identity)` lets you write
 `List.filter_map(options, identity)` to keep just the values inside the
 `Some`s. All standard module names and `Bool` are reserved as module names
 and path prefixes, including `List.Extra`. Only the library can declare
-`foreign fun` or `foreign effect`.
+`foreign type`, `foreign fun` or `foreign effect`.
 
 ### Dates and timestamps
 
@@ -1322,7 +1364,7 @@ alone doesn't add the tables to the output.
 **experimental**. For a document of unknown shape, write `import Json`.
 `Json.parse(text)` gives a `Result<Json.Value, Json.Error>`. Objects keep
 member order and repeated names. Numbers keep their exact spelling, even
-outside the range of `Int` or `Float`. Write compact JSON with `Json.to_string`
+outside the range of `Int` or `Float64`. Write compact JSON with `Json.to_string`
 or indent it with `Json.pretty(value, ~indent = 2)`.
 
 For a known shape, pass a reader to `Json.Decode.parse`. A reader is a
@@ -1387,9 +1429,8 @@ main =
 This gives `[80, 443]`. Set elements and map keys must be
 [`Comparable`](#constraints). Both collections keep ascending order and
 use [`Order.compare`](library/Order.md) to decide which keys coincide.
-In `Map.from_list` the last pair for a key wins. All `Float` `NaN`s count
-as one key for lookup or membership;
-[as usual](#comparing), `==` is false for a value containing a `NaN`.
+In `Map.from_list` the last pair for a key wins. To use approximate numbers
+as keys, choose [data identity](#comparing) with `Float64.key`.
 
 Start with `Set.empty()` or `Map.empty()` and use `insert` or `remove` to
 make a new collection. The current implementations use sorted lists: a
@@ -1995,12 +2036,12 @@ import Test
 
 
 fun square() =
-    Shape.area(Shape.Square(3.0))
-    |> Test.equal(~expected = 9.0)
+    Shape.area(Shape.Square(3))
+    |> Test.equal(~expected = 9)
 
 
 fun rectangle() =
-    Test.equal(Shape.area(Shape.Rectangle(2.0, 5.0)), ~expected = 10.0)
+    Test.equal(Shape.area(Shape.Rectangle(2, 5)), ~expected = 10)
 ```
 
 Run `midnite test` from the directory containing `test/`. No manifest or
@@ -2059,8 +2100,9 @@ shortened too.
 
 Values opaque to the test appear by type, not by constructor. To see
 why two durations differ, for instance, compare their public millisecond
-counts. Even without opaque types, two values can look alike and still
-[compare unequal](#comparing) if they contain `NaN`.
+counts. `Test.equal_by(actual, Float64.key, ~expected)` compares the
+[keys](#comparing) but shows the original numbers on failure. For a
+tolerance test, check a predicate instead.
 
 ### Test imports and effects
 
@@ -2228,17 +2270,16 @@ Unlike `None` or `Err`, these stop the program. A handler can't catch them:
 
 - overflow in an integer operator, including negating the smallest `Int`;
 - `div` or `mod` by zero, or `^` with a negative exponent;
-- a shift count outside `0` through `63`;
-- conversion to `Int` of a non-finite `Float` or a result outside the range.
+- a shift count outside `0` through `63`.
 
 The first such failure in [evaluation order](#evaluation-order) stops the
 expression, even if its value is unused. `let unused = 1 div 0 in 2 ^ -1`
 fails at the division. The power never runs. This rule doesn't order
 separate jobs or skip [cleanup](#waiting-and-cancellation).
 
-Floating-point arithmetic itself doesn't trap: `1.0 /. 0.0` is `Infinity`
-and `0.0 /. 0.0` is `NaN`. A program can also exhaust memory, the stack or
-the backend's maximum length for a `String` or `Bytes` value.
+[Float64 arithmetic](#approximate-numbers) doesn't trap. A program can
+also exhaust memory, the stack or the backend's maximum length for a
+`String` or `Bytes` value.
 
 ## JavaScript output
 
@@ -2258,7 +2299,7 @@ passed.
 | Midnite | JavaScript caller |
 |---|---|
 | `Int` | In-range `bigint`, even for small integers, arguments inside data and callback results |
-| `Float`, `Char` | `number` (a Unicode scalar number for `Char`) |
+| `Float64.Float64`, `Char` | `number` (a Unicode scalar number for `Char`) |
 | `Bool`, `String` | Boolean, string of whole Unicode characters |
 | `Bytes` | Opaque value. Pass it between Midnite functions from the same build; use `Bytes` in Midnite to construct or inspect it. |
 | Constructor | Use the exported value or call the constructor with data in declaration order. The tag is `$`, the parts `$0`, `$1`, … |
@@ -2288,5 +2329,5 @@ use `midnite run` to supply the standard command-line host.
   that limit. Prefer a list literal over a long chain of `::` in source.
 - JavaScript limits string size in UTF-16 units, about 536 million on
   Node.js 24. Midnite still measures positions in characters. A printed
-  `Float` can use JavaScript exponent notation like `1e+21`; in source
-  write `1.0e21`.
+  `Float64` can use exponent notation like `1e+21`; in source write
+  `1.0e21f64`.

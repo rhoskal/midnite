@@ -21,7 +21,7 @@ repeated `insert`s.
 - `keys`: The keys in ascending order.
 - `remove`: Remove the entry at `key` if there is one.
 - `size`: The number of distinct keys.
-- `to_list`: The key-value pairs in ascending key order, with any `NaN` key last.
+- `to_list`: The key-value pairs in ascending key order.
 - `union`: The entries of both maps. On a shared key, keep the left value.
 - `update`: Call `f` once with the answer of `get`. A `Some` sets the new value, a `None` removes the entry.
 - `values`: The values in the same order as their keys.
@@ -37,8 +37,6 @@ A map with one value per key.
 
 Two keys that tie under `Order.compare` share an entry. `==` compares
 the entries in ascending key order, using equality on keys and values.
-All `NaN`s share one key for lookup, but a map with a `NaN` key isn't
-equal to itself.
 
 ```
 Map.from_list([Pair("b", 2), Pair("a", 1)])
@@ -190,7 +188,7 @@ Map.size(Map.from_list([Pair('a', 1), Pair('a', 2)])) == 1
 fun to_list(map : Map<k, v>) : List<Pair<k, v>>
 ```
 
-The key-value pairs in ascending key order, with any `NaN` key last.
+The key-value pairs in ascending key order.
 
 ```
 Map.to_list(Map.from_list([Pair(2, "b"), Pair(1, "a")])) == [Pair(1, "a"), Pair(2, "b")]

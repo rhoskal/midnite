@@ -1,5 +1,7 @@
-type Shape = Circle(Float) | Rectangle(Float, Float)
+import Float64 exposing (Float64)
+
+type Shape = Circle(Float64) | Rectangle(Float64, Float64)
 
 type Report<a> = Report(Option<a>, Int, Bool, (Int) -> Int)
 
-main = Report(Some(Rectangle(2.0, 3.5)), -2, 1 < 2, fn (x) -> x + 1)
+main = Report(Some(Rectangle(2.0f64, 3.5f64)), -2, 1 < 2, fn (x) -> x + 1)

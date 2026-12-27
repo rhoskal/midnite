@@ -27,7 +27,7 @@ let parameter supply needs =
 
 type t =
   | Int
-  | Float
+  | Float64 of string
   | String
   | Char
   | Bytes
@@ -83,7 +83,7 @@ let rec fully_known ty =
   | Named (_, args) -> List.for_all fully_known args
   | Function (params, Uses _, result) ->
       List.for_all fully_known params && fully_known result
-  | Int | Float | Char | String | Bytes | Variable _ -> true
+  | Int | Float64 _ | Char | String | Bytes | Variable _ -> true
 
 let distinct ~level ty = Variable (ref (Solved (level, ty)))
 
@@ -107,13 +107,14 @@ let expose ~fresh ty =
       | Named (name, arguments) ->
           separate (Named (name, List.map child arguments))
       | Variable _ -> ty
-      | (Int | Float | String | Char | Bytes) as part -> part)
+      | (Int | Float64 _ | String | Char | Bytes) as part -> part)
   | _ -> ty
 
 let rec map ~name ~variable ty =
   let copy = map ~name ~variable in
   match resolve ty with
-  | (Int | Float | String | Char | Bytes) as same -> same
+  | (Int | String | Char | Bytes) as same -> same
+  | Float64 written -> Float64 (name written)
   | Variable v -> variable v
   | Named (type_name, arguments) ->
       Named (name type_name, List.map copy arguments)
@@ -275,7 +276,7 @@ let unification ~commit ~requirements expected actual =
   let solve variable level p ty =
     let rec absorb part =
       match resolve part with
-      | Int | Float | String | Char | Bytes -> ()
+      | Int | Float64 _ | String | Char | Bytes -> ()
       | Named (_, arguments) -> List.iter absorb arguments
       | Function (params, _, result) ->
           List.iter absorb params;
@@ -317,7 +318,12 @@ let unification ~commit ~requirements expected actual =
     | Variable ({ contents = Unsolved (level, p) } as variable), ty
     | ty, Variable ({ contents = Unsolved (level, p) } as variable) ->
         solve variable level p ty
-    | Int, Int | Float, Float | String, String | Char, Char | Bytes, Bytes -> ()
+    | Int, Int
+    | Float64 _, Float64 _
+    | String, String
+    | Char, Char
+    | Bytes, Bytes ->
+        ()
     | Named (name, arguments), Named (other_name, other_arguments)
       when name = other_name
            && List.compare_lengths arguments other_arguments = 0 ->
@@ -342,7 +348,7 @@ let can_unify ~requirements expected actual =
 
 let rec visit_variables f ty =
   match resolve ty with
-  | Int | Float | String | Char | Bytes -> ()
+  | Int | Float64 _ | String | Char | Bytes -> ()
   | Named (_, arguments) -> List.iter (visit_variables f) arguments
   | Function (params, _, result) ->
       List.iter (visit_variables f) params;
@@ -370,7 +376,7 @@ let instance supply ~level =
   fun ~invocation ty ->
     let rec copy ty =
       match ty with
-      | Int | Float | String | Char | Bytes -> ty
+      | Int | Float64 _ | String | Char | Bytes -> ty
       | Named (name, arguments) -> Named (name, List.map copy arguments)
       | Function (params, call, result) ->
           (* The parameters first, so that the needs come out in the order the
@@ -406,7 +412,7 @@ let instantiate supply ~level ty = instance supply ~level ~invocation:Fun.id ty
    most recently found first. *)
 let rec variables found ty =
   match resolve ty with
-  | Int | Float | String | Char | Bytes -> found
+  | Int | Float64 _ | String | Char | Bytes -> found
   | Named (_, arguments) -> List.fold_left variables found arguments
   | Function (params, _, result) ->
       variables (List.fold_left variables found params) result
@@ -513,7 +519,7 @@ let printer ?owner ?(avoid = fun _ -> false) types =
   let rec print ty =
     match resolve ty with
     | Int -> "Int"
-    | Float -> "Float"
+    | Float64 written -> written
     | String -> "String"
     | Char -> "Char"
     | Bytes -> "Bytes"

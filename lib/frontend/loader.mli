@@ -43,7 +43,7 @@
 
     The files of the library are a program of their own. They import each other
     and nothing else, they get no imports by default, and they are the only
-    files that can declare a foreign function or a foreign effect. *)
+    files that can declare a foreign type, function or effect. *)
 
 open Common
 

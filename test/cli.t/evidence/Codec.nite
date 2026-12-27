@@ -1,6 +1,7 @@
 module Codec exposing (Value(..), Encodable(..), Decodable(..), sorted)
 
 import Date as D
+import Float64 as F exposing (Float64)
 
 type Value = Number(Int) | Text(String) | Array(List<Value>)
 
@@ -21,12 +22,12 @@ implement Encodable for List<a> where a : Encodable = array
 # constraint is private, and clients don't need to supply it.
 constraint Printable<a> = fun print(x : a) : String end
 implement Printable for Char = character
-implement Printable for Float = decimal
+implement Printable for Float64 = decimal
 fun character(c) = Char.to_string(c)
-fun decimal(n) = Float.to_string(n)
+fun decimal(n) = F.to_string(n)
 
 implement Encodable for Char = printed
-implement Encodable for Float = printed
+implement Encodable for Float64 = printed
 fun printed(x) = Text(print(x))
 
 fun number(n) = Number(n)

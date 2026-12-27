@@ -1,1 +1,1 @@
-main : Float = 7 / 2
+main = 7 / 2

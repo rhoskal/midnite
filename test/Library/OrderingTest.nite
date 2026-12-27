@@ -7,8 +7,8 @@ module Library.OrderingTest exposing
     , distinct_instants
     , distinct_sensors
     , earlier_date
-    , equal_floats
     , equal_instants
+    , equal_keys
     , find_leap_day
     , find_nan_reading
     , integer_order
@@ -24,10 +24,11 @@ module Library.OrderingTest exposing
     , stable_by_time
     , string_literals
     , string_order
-    , unordered_nan
+    , zero_order
     )
 
 import Date
+import Float64 as F
 import Map
 import Order
 import Set
@@ -89,8 +90,7 @@ fun find_leap_day() =
     |> Test.equal(~expected = Ok(Some(1)))
 
 
-# Name the operators in a failure. For a declared type, <= and >= can
-# both hold even when == doesn't.
+# Name the operators in a failure.
 type Relations = Relations(equal : Bool, lt : Bool, le : Bool, gt : Bool, ge : Bool)
 
 
@@ -118,8 +118,8 @@ fun character_order() =
     |> Test.equal(~expected = greater_than)
 
 
-fun equal_floats() =
-    relations(1.5, 1.5)
+fun equal_keys() =
+    relations(F.key(1.5f64), F.key(1.5f64))
     |> Test.equal(~expected = equal_to)
 
 
@@ -251,7 +251,7 @@ fun one_nanosecond_later() =
     |> Test.equal(~expected = Ok(greater_than))
 
 
-type Reading = Reading(sensor : Int, value : Float)
+type Reading = Reading(sensor : Int, value : F.Key)
 
 
 implement Comparable for Reading = compare
@@ -264,7 +264,7 @@ fun compare(x, y) =
         Order.compare(x.sensor, y.sensor)
 
 
-nan = 0.0 /. 0.0
+nan = F.key(F.divide(0.0f64, 0.0f64))
 
 
 one = Reading(sensor = 1, value = nan)
@@ -273,24 +273,17 @@ one = Reading(sensor = 1, value = nan)
 two = Reading(sensor = 2, value = nan)
 
 
-finite = Reading(sensor = 1, value = 3.0)
+finite = Reading(sensor = 1, value = F.key(3.0f64))
 
 
-fun unordered_nan() =
-    let
-        unordered =
-            Relations(equal = False, lt = False, le = False, gt = False, ge = False)
-    in
-    [relations(nan, nan), relations(nan, 1.0)]
-    |> Test.equal(~expected = [unordered, unordered])
+fun zero_order() =
+    relations(F.key(-0.0f64), F.key(0.0f64))
+    |> Test.equal(~expected = less_than)
 
 
 fun reading_with_nan() =
     relations(one, one)
-    |> Test.equal(
-        ~expected =
-            Relations(equal = False, lt = False, le = True, gt = False, ge = True)
-    )
+    |> Test.equal(~expected = equal_to)
 
 
 fun readings() =
@@ -361,7 +354,7 @@ fun operand_order() =
     let
         calls =
             handle take() > take() with count = 0
-            | take() -> Pair(Reading(sensor = count, value = 1.0), count + 1)
+            | take() -> Pair(Reading(sensor = count, value = F.key(1.0f64)), count + 1)
             end
     in
     Test.equal(calls, ~expected = Pair(False, 2))

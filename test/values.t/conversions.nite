@@ -1,10 +1,15 @@
-fun convert(f : (Float) -> Int, x : Float) : Int =
-  f(x)
+import Float64 as F exposing (Float64)
+import Rounding
 
-fun widen(f : (Int) -> Float, n : Int) : Float =
-  f(n)
+fun convert(f : (Float64) -> Option<Int>, x : Float64) : Option<Int> = f(x)
 
-main : Int =
-  convert(Float.round, 2.5) * 1000 + convert(Float.floor, -2.5) * 100
-    + convert(Float.ceiling, 2.5) * 10 + convert(Float.truncate, -2.5)
-    + Float.round(widen(Int.to_float, 0))
+fun widen(f : (Int) -> Float64, n : Int) : Float64 = f(n)
+
+fun nearest(x) = F.to_int(x, ~rounding = Rounding.NearestAway)
+
+main =
+  [ convert(nearest, 2.5f64)
+  , convert(F.truncate, -2.5f64)
+  , convert(F.truncate, widen(F.from_int, 0))
+  , convert(F.truncate, widen(F.from_int, Int.max_value))
+  ]

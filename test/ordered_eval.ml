@@ -18,7 +18,7 @@ and handlers = (Core.id * value) list list
 
 let rec show = function
   | Scalar (Int n) -> Int64.to_string n
-  | Scalar (Float n) -> string_of_float n
+  | Scalar (Float64 n) -> string_of_float n
   | Scalar (Char c) -> Printf.sprintf "U+%04X" (Uchar.to_int c)
   | Scalar (String s) -> Printf.sprintf "%S" s
   | Elements xs -> "[" ^ show_all xs ^ "]"
@@ -310,7 +310,6 @@ let run (program : Type_checker.program) =
     | Unary (Negate, a) ->
         integer Sub 0L
           (match at a with Scalar (Int n) -> n | _ -> failwith "expected Int")
-    | Unary (NegateFloat, _) -> failwith "unsupported float arithmetic"
     | Binary (op, a, b, None) -> binary op (at a) (at b)
     | Bind_evidence use -> reference !frame use
     | Binary (((Eq | NotEq) as op), a, b, Some arg) ->

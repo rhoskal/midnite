@@ -68,7 +68,7 @@ The prefix is lowercase, and the digits have to belong to its base.
   > half = 0x1.8
   > EOF
   $ midnite check bases.nite
-  bases.nite:1:8: error: `0x1.8` is not a valid number: a hexadecimal number is an Int and has no point; a Float is written in decimal
+  bases.nite:1:8: error: `0x1.8` is not a valid number: a hexadecimal number is an Int and has no point; a Float64 is written in decimal
   
    1 | half = 0x1.8
      |        ^^^^^
@@ -77,7 +77,7 @@ The prefix is lowercase, and the digits have to belong to its base.
   [123]
 
 A pattern, a generic comparison and a list all distinguish adjacent Ints
-that a Float would round to the same value.
+that a Float64 would round to the same value.
 
   $ cat > bases.nite << EOF
   > fun label(n) =
@@ -159,15 +159,13 @@ before shifting, even though the mask will not change the answer.
   midnite: the program exited with code 1
   [123]
 
-A Float can have an exponent after its digits, and it keeps its point. A
-large Float is still written the way JavaScript writes it, which a literal
-does not take and `String.to_float` reads.
+A Float64 can have an exponent before the suffix. `Float64.to_string`
+writes a number for `Float64.from_string`, not a source literal.
 
   $ midnite run exponents.nite
   Report(thousand = 1000.0, thousandth = 0.0025, negative = -1000500.0, avogadro = 6.02214076e+23, written = ["1e+21", "1e-7"], read = [Some(1000.0), Some(1000.0)], same = True)
   $ midnite check exponents.nite
-  type Report = Report(thousand : Float, thousandth : Float, negative : Float, avogadro : Float, written : List<String>, read : List<Option<Float>>, same : Bool)
-  # derives Eq
+  type Report = Report(thousand : Float64, thousandth : Float64, negative : Float64, avogadro : Float64, written : List<String>, read : List<Option<Float64>>, same : Bool)
   main : Report
 
 An exponent that the language does not take is an error that writes the
@@ -177,7 +175,7 @@ number as it does.
   > main = 1e3
   > EOF
   $ midnite run exponent.nite
-  exponent.nite:1:8: error: `1e3` is not a valid number: a Float keeps its point, with a digit on each side of it; write `1.0e3`
+  exponent.nite:1:8: error: `1e3` is not a valid number: a Float64 keeps its point, with a digit on each side of it; write `1.0e3f64`
   
    1 | main = 1e3
      |        ^^^
@@ -188,7 +186,7 @@ number as it does.
   > large = 1E+21
   > EOF
   $ midnite check exponent.nite
-  exponent.nite:1:9: error: `1E+21` is not a valid number: a Float keeps its point, with a digit on each side of it; write `1.0e21`
+  exponent.nite:1:9: error: `1E+21` is not a valid number: a Float64 keeps its point, with a digit on each side of it; write `1.0e21f64`
   
    1 | large = 1E+21
      |         ^^^^^
@@ -199,7 +197,7 @@ number as it does.
   > small = 1.0e
   > EOF
   $ midnite check exponent.nite
-  exponent.nite:1:9: error: `1.0e` is not a valid number: an exponent has at least one digit after its `e`, as in `1.0e3`
+  exponent.nite:1:9: error: `1.0e` is not a valid number: an exponent has at least one digit after its `e`, as in `1.0e3f64`
   
    1 | small = 1.0e
      |         ^^^^
@@ -207,28 +205,27 @@ number as it does.
   midnite: could not compile exponent.nite
   [123]
 
-A literal writes a number that a Float holds: none beyond the largest, and
-none but zero that would be read as zero.
+A Float64 literal cannot overflow to infinity or round a nonzero value to zero.
 
   $ cat > exponent.nite << EOF
-  > main = 1.0e400
+  > main = 1.0e400f64
   > EOF
   $ midnite run exponent.nite
-  exponent.nite:1:8: error: the Float `1.0e400` is too large; the largest Float is 1.7976931348623157e308
+  exponent.nite:1:8: error: the Float64 `1.0e400f64` is too large; the largest Float64 is 1.7976931348623157e308f64
   
-   1 | main = 1.0e400
-     |        ^^^^^^^
+   1 | main = 1.0e400f64
+     |        ^^^^^^^^^^
   
   midnite: could not compile exponent.nite
   [123]
   $ cat > exponent.nite << EOF
-  > main = -1.0e-400
+  > main = -1.0e-400f64
   > EOF
   $ midnite run exponent.nite
-  exponent.nite:1:9: error: the Float `1.0e-400` is too small to tell from zero; the smallest Float above zero is 5.0e-324
+  exponent.nite:1:9: error: the Float64 `1.0e-400f64` is too small to tell from zero; the smallest Float64 above zero is 5.0e-324f64
   
-   1 | main = -1.0e-400
-     |         ^^^^^^^^
+   1 | main = -1.0e-400f64
+     |         ^^^^^^^^^^^
   
   midnite: could not compile exponent.nite
   [123]
@@ -275,7 +272,7 @@ A program can declare types of its own, build their values with constructors
 and take them apart with `match`.
 
   $ midnite run shapes.nite
-  11
+  10
 
 Checking a program lists its types as well. A type with more than one
 constructor has a line for each, the way a file is laid out, whether the
@@ -283,14 +280,14 @@ file has a `|` in front of the first one, as this one has, or not.
 
   $ midnite check shapes.nite
   type Shape =
-    | Circle(Float)
-    | Rectangle(Float, Float)
+    | Circle(Int)
+    | Rectangle(Int, Int)
   # derives Eq
   type Tree<a> =
     | Leaf
     | Node(Tree<a>, a, Tree<a>)
   # derives Eq where a : Eq
-  fun area(shape : Shape) : Float
+  fun area(shape : Shape) : Int
   fun insert(tree : Tree<Int>, value : Int) : Tree<Int>
   fun smallest(tree : Tree<a>) : Option<a>
   fun with_default(option : Option<a>, fallback : a) : a
@@ -305,12 +302,12 @@ built with them is the same wherever it comes from.
   Compiled shapes.nite to shapes.mjs
   $ node --input-type=module -e '
   > import { Circle, Rectangle, Leaf, area, insert, smallest, with_default } from "./shapes.mjs";
-  > console.log(area(Circle(2)), area(Rectangle(2, 3)));
+  > console.log(area(Circle(2n)), area(Rectangle(2n, 3n)));
   > const some = smallest(insert(insert(Leaf, 5n), 3n));
   > console.log(some.$, some.$0);
   > console.log(with_default(smallest(Leaf), "empty"));
   > '
-  12 6
+  12n 6n
   Some 3n
   empty
 
@@ -327,27 +324,24 @@ name of a field stands for both. It is printed with the names.
   $ midnite run records.nite
   Report(shapes = [Circle(centre = Point(x = 0.0, y = 0.0), radius = 1.5), Box(from = Point(x = 0.0, y = 0.0), to = Point(x = 4.0, y = 0.0))], widths = [3.0, 4.0])
   $ midnite check records.nite
-  type Point = Point(x : Float, y : Float)
-  # derives Eq
+  type Point = Point(x : Float64, y : Float64)
   type Shape =
-    | Circle(centre : Point, radius : Float)
+    | Circle(centre : Point, radius : Float64)
     | Box(from : Point, to : Point)
-  # derives Eq
-  fun moved(point : Point, dx : Float) : Point
-  fun width(shape : Shape) : Float
+  fun moved(point : Point, dx : Float64) : Point
+  fun width(shape : Shape) : Float64
   origin : Point
   shapes : List<Shape>
   main : Report
-  type Report = Report(shapes : List<Shape>, widths : List<Float>)
-  # derives Eq
+  type Report = Report(shapes : List<Shape>, widths : List<Float64>)
 
 Without the names it is an error.
 
   $ midnite run unnamed.nite
   unnamed.nite:3:14: error: the data of `Point` is given by name
   
-   3 | main = Point(0.0, 0.0)
-     |              ^^^
+   3 | main = Point(0, 0)
+     |              ^
   
   hint: write `Point(x = …, y = …)`
   
@@ -372,13 +366,12 @@ says what a `user` is.
   $ midnite run fields.nite
   Report(place = Point(x = 3.5, y = 2.0), boss = "Ada", labels = ["(gone)", "Ada"], count = 3)
   $ midnite check fields.nite
-  type Point = Point(x : Float, y : Float)
-  # derives Eq
+  type Point = Point(x : Float64, y : Float64)
   type User = User(name : String, active : Bool, visits : Int)
   # derives Eq
   type Company = Company(name : String, owner : User)
   # derives Eq
-  fun moved(point : Point, dx : Float) : Point
+  fun moved(point : Point, dx : Float64) : Point
   fun label(user : User) : String
   fun owner_of(company : Company) : String
   fun visited(user : User) : User
@@ -386,7 +379,6 @@ says what a `user` is.
   acme : Company
   main : Report
   type Report = Report(place : Point, boss : String, labels : List<String>, count : Int)
-  # derives Eq
 
 When two records share a field name, the annotation goes in the definition,
 not at the call site.
@@ -449,18 +441,18 @@ takes its arguments in order.
   007
 
 Two values of a declared type are equal when they were built by the same
-constructor from equal parts. A `NaN` inside one is not equal to itself, as it
-is not on its own.
+constructor from equal parts. The same rule applies to opaque keys: two
+NaNs give equal Float64 keys.
 
   $ midnite run equality.nite
-  Answers(True, False, False, True, False)
+  Answers(True, False, False, True, True)
   $ midnite build equality.nite
   Compiled equality.nite to equality.mjs
   $ node --input-type=module -e '
   > import { same, Rectangle } from "./equality.mjs";
   > import { Some, None } from "./midnite/Option.mjs";
-  > const shape = Some(Rectangle(1, 2));
-  > console.log(same(shape, shape), same(shape, Some(Rectangle(1, 2))), same(shape, Some(Rectangle(2, 1))), same(None, None));
+  > const shape = Some(Rectangle(1n, 2n));
+  > console.log(same(shape, shape), same(shape, Some(Rectangle(1n, 2n))), same(shape, Some(Rectangle(2n, 1n))), same(None, None));
   > '
   true true false true
 
@@ -525,7 +517,7 @@ that type is a constraint, written in a `where` clause or inferred, and
   fun insert(tree : Tree<a>, value : a) : Tree<a> where a : Comparable
   fun contains(tree : Tree<a>, value : a) : Bool where a : Eq
   fun max_int(a : Int, b : Int) : Int
-  fun max_float(a : Float, b : Float) : Float
+  fun max_float(a : Float64, b : Float64) : Float64
   fun max_string(a : String, b : String) : String
   fun insert_int(tree : Tree<Int>, value : Int) : Tree<Int>
   fun contains_int(tree : Tree<Int>, value : Int) : Bool
@@ -624,10 +616,10 @@ module exports it under its own name, and JavaScript keeps its global.
   Fine 2n
   still the global
 
-The functions of `Int` and `Float` can be passed like any other.
+The conversions of `Float64` can be passed like any other functions.
 
   $ midnite run conversions.nite
-  2728
+  [Some(3), Some(-2), Some(0), None]
 
 A program can work with text and with lists. A String is joined to another
 with `<>`, a list is taken apart with `match`, and a function over a list works
@@ -657,14 +649,13 @@ list.
   $ midnite run lists.nite
   Summary([1, 2, 3, 4], [[1.0, 2.5], []], ["7 and 2.0", "-1 and 0.30000000000000004"], True)
   $ midnite check lists.nite
-  type Summary = Summary(List<Int>, List<List<Float>>, List<String>, Bool)
-  # derives Eq
+  type Summary = Summary(List<Int>, List<List<Float64>>, List<String>, Bool)
   fun push(list : List<a>, element : a) : List<a>
   fun append(a : List<a>, b : List<a>) : List<a>
   fun same(a : a, b : a) : Bool where a : Eq
   fun same_int_lists(a : List<Int>, b : List<Int>) : Bool
   fun first(list : List<a>, otherwise : a) : a
-  fun describe(n : Int, x : Float) : String
+  fun describe(n : Int, x : Float64) : String
   main : Summary
 
 In JavaScript a String is a string, and a list is a chain of cells, each built

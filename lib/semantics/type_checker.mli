@@ -113,11 +113,11 @@
       list, and an element in front of a list. A list literal, [::] and the
       patterns for lists are those constructors under their own syntax, so a
       list is checked, compared and covered the way a declared type is.
-    - [String] is not: like [Int] and [Float] it is a type that no declaration
-      could describe. A [String] can be tested for being equal, and two of them
-      have an order: that of the first characters in which they differ. A
-      pattern for the start of one, ["http:" <> rest], matches a [String] and
-      names a [String].
+    - [String] is not: like [Int] it is a type that no declaration could
+      describe. A [String] can be tested for being equal, and two of them have
+      an order: that of the first characters in which they differ. A pattern for
+      the start of one, ["http:" <> rest], matches a [String] and names a
+      [String].
     - [Char] is one more of those. It has the order of the numbers of its
       characters, and a [Char] literal is a pattern, as an [Int] literal is.
     - [Bytes] is built in too. Two sequences of bytes can be tested for
@@ -156,7 +156,7 @@
       name of the field does, when one type that the file declares or that an
       import lists with [(..)] has a field of that name; otherwise the read is
       an error. No function is generic in "a type with this field".
-    - An update, [Point(..point, x = 1.0)], names the constructor, so it never
+    - An update, [Point(..point, x = 1)], names the constructor, so it never
       waits: the value it copies has the type that the constructor builds, and
       so has the new one. It gives a new value to some of the fields and not to
       all of them.
@@ -185,7 +185,7 @@ open Frontend
 (** A type, as it is written in source. *)
 type ty =
   | Int
-  | Float
+  | Float64 of string  (** The name of [Float64.Float64] in this file. *)
   | String
   | Char
   | Bytes
@@ -194,7 +194,7 @@ type ty =
           [Option<Int>]. A list is one of these: [List<Int>]. *)
   | Function of ty list * string list * ty
       (** The parameter types, invocation requirements and result type, as in
-          [(Int, Float) uses e -> Bool]. An empty list means pure. *)
+          [(Int, String) uses e -> Bool]. An empty list means pure. *)
   | Variable of string
       (** A type variable of a generic function, such as the [a] in [(a) -> a].
           It has the name it was given in the signature, or else a letter. *)
@@ -576,7 +576,7 @@ val signatures : checked -> string list
     ["fun twice(f : (a) uses e -> a, x : a) uses e : a"] for a function,
     ["main : Int"] for a value, and a type declaration whole, with the names of
     the data of a constructor that has them:
-    ["type Point = Point(x : Float, y : Float)\n# derives Eq"]. A type with more
+    ["type Point = Point(x : Int, y : Int)\n# derives Eq"]. A type with more
     than one constructor takes one line per constructor. Comments show invariant
     parameters and the prerequisites of automatically derived equality. An
     effect group gives the signature of each operation on its own line. A
@@ -609,6 +609,6 @@ val reference : checked -> documented list option
     order, each with its own doc comment. A constraint is followed by its
     function. Public implementations accompany a type or constraint, without
     revealing the implementing function. A foreign function is the [fun] that it
-    is to whoever calls it, ["fun round(x : Float) : Int"]: where the code of a
-    function comes from is not what a module exposes. [None] for a file without
-    a header, which exposes nothing to another file. *)
+    is to whoever calls it, ["fun from_int(n : Int) : Float64"]: where the code
+    of a function comes from is not what a module exposes. [None] for a file
+    without a header, which exposes nothing to another file. *)

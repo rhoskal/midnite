@@ -23,7 +23,7 @@ type variable
     these names for specialization or infer suspension from this display. *)
 type ty =
   | Int
-  | Float
+  | Float64
   | String
   | Char
   | Bytes

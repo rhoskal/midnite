@@ -65,7 +65,7 @@
 (rule
  (alias runtest)
  (action
-  (diff Float.md generated/Float.md)))
+  (diff Float64.md generated/Float64.md)))
 
 (rule
  (alias runtest)

@@ -61,7 +61,7 @@ let shape =
      ## A shape is flat.\n\
      module Shape exposing (Shape(..), Id, Box, area, largest, unit, same?)\n\n\
      ## A shape: a `Circle` or a `Square`.\n\
-     type Shape = Circle(radius : Float) | Square(Float)\n\n\
+     type Shape = Circle(radius : Int) | Square(Int)\n\n\
      type Id = Id(Int)\n\n\
      ## Something in a box.\n\
      type Box<a> = Box(a)\n\n\
@@ -70,16 +70,16 @@ let shape =
      ## See `largest` and `Shape.unit`.\n\
      fun area(shape, ~scale) =\n\
     \  match shape with\n\
-    \  | Circle(radius) -> scale *. radius *. radius\n\
-    \  | Square(side) -> scale *. side *. side\n\
+    \  | Circle(radius) -> scale * radius * radius\n\
+    \  | Square(side) -> scale * side * side\n\
     \  end\n\n\
      ## The larger of two.\n\
      fun largest(one, other) = if one < other then other else one\n\n\
-     unit = Square(double(0.5))\n\n\
+     unit = Square(double(1))\n\n\
      ## Whether two are the same.\n\
      fun same?(a : Shape, b : Shape) = a == b\n\n\
      ## Private, and in no reference.\n\
-     fun double(x) = x *. 2.0" )
+     fun double(x) = x * 2" )
 
 (* A module that imports the one above, and a script that reaches both. *)
 let drawing =
@@ -122,13 +122,13 @@ let test_pages () =
         Some "Shapes, and how large they are.",
         [
           ( "type Shape =\n\
-            \  | Circle(radius : Float)\n\
-            \  | Square(Float)\n\
+            \  | Circle(radius : Int)\n\
+            \  | Square(Int)\n\
              # derives Eq",
             Some "A shape: a `Circle` or a `Square`." );
           ("type Id", None);
           ("type Box<a>", Some "Something in a box.");
-          ( "fun area(shape : Shape, ~scale : Float) : Float",
+          ( "fun area(shape : Shape, ~scale : Int) : Int",
             Some "The area of a shape." );
           ( "fun largest(one : a, other : a) : a where a : Comparable",
             Some "The larger of two." );
@@ -245,17 +245,25 @@ let test_library_pages () =
   check (list string) "a page for each module of the library, by name"
     (List.sort compare (List.map fst Standard_library.modules))
     (List.map (fun (page : Reference.page) -> page.name) pages);
-  let float =
-    List.find (fun (page : Reference.page) -> page.name = "Float") pages
+  let float64 =
+    List.find (fun (page : Reference.page) -> page.name = "Float64") pages
   in
   check (option string) "a foreign function is a `fun` to whoever calls it"
-    (Some "fun round(x : Float) : Int")
+    (Some "fun from_int(n : Int) : Float64")
     (Option.map
        (fun (documented : Type_checker.documented) -> documented.declaration)
        (List.find_opt
           (fun (documented : Type_checker.documented) ->
-            documented.name = "round")
-          float.exposes));
+            documented.name = "from_int")
+          float64.exposes));
+  check (option string) "foreign types expose no constructors"
+    (Some "type Float64")
+    (Option.map
+       (fun (documented : Type_checker.documented) -> documented.declaration)
+       (List.find_opt
+          (fun (documented : Type_checker.documented) ->
+            documented.name = "Float64")
+          float64.exposes));
   check page_list "a library that a test passes"
     [
       ( "Bool",
@@ -381,8 +389,8 @@ let test_markdown_page () =
      ## `Shape`\n\n\
      ```midnite\n\
      type Shape =\n\
-    \  | Circle(radius : Float)\n\
-    \  | Square(Float)\n\
+    \  | Circle(radius : Int)\n\
+    \  | Square(Int)\n\
      # derives Eq\n\
      ```\n\n\
      A shape: a `Circle` or a `Square`.\n\n\
@@ -397,7 +405,7 @@ let test_markdown_page () =
      Something in a box.\n\n\
      ## `area`\n\n\
      ```midnite\n\
-     fun area(shape : Shape, ~scale : Float) : Float\n\
+     fun area(shape : Shape, ~scale : Int) : Int\n\
      ```\n\n\
      The area of a shape.\n\n\
      See `largest` and `Shape.unit`.\n\n\
@@ -534,8 +542,8 @@ let test_html_page () =
   has "a declaration" html
     "<section id=\"area\">\n\
      <h2><a href=\"#area\"><code>area</code></a></h2>\n\
-     <pre class=\"declaration\"><code>fun area(shape : Shape, ~scale : Float) \
-     : Float</code></pre>\n\
+     <pre class=\"declaration\"><code>fun area(shape : Shape, ~scale : Int) : \
+     Int</code></pre>\n\
      <p>The area of a shape.</p>";
   has "a name that ends in `?`" html
     "<section id=\"same?\">\n<h2><a href=\"#same?\"><code>same?</code></a></h2>";
@@ -543,8 +551,8 @@ let test_html_page () =
     "<pre class=\"declaration\"><code>type Id</code></pre>\n</section>";
   has "a type with more than one constructor, each on its line" html
     "<pre class=\"declaration\"><code>type Shape =\n\
-    \  | Circle(radius : Float)\n\
-    \  | Square(Float)\n\
+    \  | Circle(radius : Int)\n\
+    \  | Square(Int)\n\
      # derives Eq</code></pre>";
   has "a name of the module between backticks is a link" html
     "See <a href=\"#largest\"><code>largest</code></a> and <a \
@@ -627,8 +635,8 @@ let test_html_index () =
       (library_pages Standard_library.modules)
   in
   has "a name of a module in a summary leads to its page" library
-    "<p>A <a href=\"Float.html\"><code>Float</code></a> as a value of another \
-     type"
+    "<p>Operations on the 64 bits of an <a \
+     href=\"Int.html\"><code>Int</code></a>."
 
 (* What checking the examples of the program [files] gives: nothing, or the
    first mistake as "file:line:column: message". *)
@@ -1007,6 +1015,20 @@ let () =
       ( "examples",
         [
           test_case "in the order of the page" `Quick test_examples_in_order;
+          test_case "a Float64 literal needs no import in a client example"
+            `Quick
+            (examples_pass
+               [
+                 ( "Scale.nite",
+                   {|module Scale exposing (positive?)
+import Float64 as F
+
+## ```
+## Scale.positive?(4.0f64)
+## ```
+fun positive?(x) = F.less?(0.0f64, x)|}
+                 );
+               ]);
           test_case "an example on a public operation" `Quick
             (examples_pass [ clock ]);
           test_case "come back as a file that can be compiled" `Quick

@@ -339,9 +339,9 @@ let precedence = function
   | Eq | NotEq | Lt | LtEq | Gt | GtEq -> 3
   | Cons | Append -> 4
   | Concat -> 5
-  | Add | Sub | AddFloat | SubFloat -> 6
-  | Mul | Div | Mod | MulFloat | DivFloat -> 7
-  | Pow | PowFloat -> 8
+  | Add | Sub -> 6
+  | Mul | Div | Mod -> 7
+  | Pow -> 8
 
 let frame c opening condition closing =
   let opening = take c opening in
@@ -355,8 +355,8 @@ let arms c head print branches =
 let rec expr c (e : expr) =
   parentheses c e.location (fun () ->
       match e.node with
-      | Int _ -> number c
-      | Float _ | Char _ | String _ | Var _ | Constructor _ -> next c
+      | Int _ | Float64 _ -> number c
+      | Char _ | String _ | Var _ | Constructor _ -> next c
       | QualifiedVar q | QualifiedConstructor q -> qualified c q
       | List items -> brackets c (expr c) items
       | Unary (op, x) ->
@@ -530,22 +530,27 @@ let field c (f : field_decl) =
       annotation c name (Some f.field_type)
 
 let type_decl c (ty : type_decl) =
-  let keyword = take c "type" in
-  let name = keyword +^ next c in
-  let lhs = applied c name (fun _ -> next c) ty.params in
-  let head = lhs +^ take c "=" in
-  let alternative (alt : constructor_decl) =
-    let name = next c in
-    constructor c name (field c) alt.fields
-  in
-  match ty.constructors with
-  | [ only ] -> rhs head (alternative only)
-  | many ->
-      let row alt =
-        let bar = take c "|" in
-        bar +^ alternative alt
-      in
-      head +| indent (concat line (List.map row many))
+  if ty.constructors = [] then
+    let foreign = take c "foreign" in
+    let keyword = take c "type" in
+    foreign +^ keyword +^ next c
+  else
+    let keyword = take c "type" in
+    let name = keyword +^ next c in
+    let lhs = applied c name (fun _ -> next c) ty.params in
+    let head = lhs +^ take c "=" in
+    let alternative (alt : constructor_decl) =
+      let name = next c in
+      constructor c name (field c) alt.fields
+    in
+    match ty.constructors with
+    | [ only ] -> rhs head (alternative only)
+    | many ->
+        let row alt =
+          let bar = take c "|" in
+          bar +^ alternative alt
+        in
+        head +| indent (concat line (List.map row many))
 
 let operation c (op : operation) =
   signature c ~defined:false op.params [] (Some op.return_type) []

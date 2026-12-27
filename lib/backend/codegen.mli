@@ -124,17 +124,16 @@
     tests only the outer constructor: a failure is returned as it is, and a
     success gives the parts their names and goes on in the same block.
 
-    [==] and [/=] are [===] and [!==] on numbers, booleans and strings. All
-    other equality tests call the selected implementation. A list loops with the
-    equality of its elements. A structural provider compares the tag then the
-    fields in order, delegating the last field to a loop even across different
-    providers.
+    [==] and [/=] are [===] and [!==] on Ints, characters, booleans and strings.
+    All other equality tests call the selected implementation. A list loops with
+    the equality of its elements. A structural provider compares the tag then
+    the fields in order, delegating the last field to a loop even across
+    different providers.
 
-    [<], [<=], [>] and [>=] are JavaScript's own on two [Int]s, two [Float]s or
-    two [Char]s. Two [String]s go through a helper that orders by characters,
-    not JavaScript's UTF-16 units. Other comparisons use the supplied three-way
-    comparison once, keeping the left operand first even at [>]. As for known
-    [Float]s, the operators all give [False] when either operand is a [NaN].
+    [<], [<=], [>] and [>=] are JavaScript's own on two [Int]s or two [Char]s.
+    Two [String]s go through a helper that orders by characters, not
+    JavaScript's UTF-16 units. Other comparisons use the supplied three-way
+    comparison once, keeping the left operand first even at [>].
 
     A pipe is the call it stands for: [value |> f(a)] compiles to what
     [f(value, a)] does, and it is a call wherever the rest of this says one.
@@ -154,13 +153,14 @@
     needs no stack proportional to their number.
 
     An [Int] is a JavaScript [bigint], including in the arguments and results of
-    exported functions. A [Float] is a JavaScript [number]. Every arithmetic
+    exported functions. A [Float64] is a JavaScript [number]. Its arithmetic and
+    numerical predicates use JavaScript primitives directly. Every arithmetic
     operation on [Int]s whose answer might not fit in 64 signed bits checks it
     before returning. [div] rounds down, unlike JavaScript's division, and [mod]
     gives the corresponding remainder. The functions of [Bitwise] use the
     operators on [bigint]s. Shifts check the count before moving the bits, and
     only a shift can discard bits to leave a signed 64-bit result. These checks
-    and the conversions from [Float] to [Int] call the helpers in {!Runtime},
+    and the conversion from [Float64] to [Int] call the helpers in {!Runtime},
     and each module starts with the ones it uses. Nothing compares a value by
     identity, so two modules with a copy of a helper each agree on every value
     they exchange. *)
@@ -170,7 +170,7 @@ open Semantics
 
 val implemented : string list
 (** The foreign functions that this backend has code for, each by its module and
-    its name: ["Float.round"]. *)
+    its name: ["Float64.sqrt"]. *)
 
 val provided : (string * string list) list
 (** The effect groups [midnite run] can answer, each under its full name with
@@ -226,9 +226,9 @@ val generate_run :
     before reporting the exit.
 
     A [main] that is a [String] is printed as the text it is. Any other value is
-    printed the way the entry would write it, such as [Some(Shape.Circle(1.0))]
-    or [["a", "b"]]: a [String] inside it has its quotes and escapes, a [Char]
-    has them wherever it is, a [Float] is written the way [Float.to_string]
+    printed the way the entry would write it, such as [Some(Shape.Circle(1))] or
+    [["a", "b"]]: a [String] inside it has its quotes and escapes, a [Char] has
+    them wherever it is, a [Float64] is written the way [Float64.to_string]
     writes it, and a function is printed as [<function>]. A [Bytes] value shows
     its length and a short hexadecimal preview. A value of a type whose
     constructors the entry cannot name is printed all the same, with the module
