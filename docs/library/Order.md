@@ -25,6 +25,9 @@ A type with one order.
 and give `compare` the type `(T, T) -> Order.Order`.
 
 `Comparable` includes `Eq` and needs no import in a `where` clause.
+For an opaque type, also write `implement Eq for T` to compare all
+fields, or `implement Eq for T = equal?` to choose what counts. A tie
+doesn't supply equality: two `NaN`s tie but aren't equal.
 
 ```
 (let
@@ -58,6 +61,7 @@ type Order =
   | Less
   | Equal
   | Greater
+# derives Eq
 ```
 
 The left value comes first, the two tie, or the right value comes first.

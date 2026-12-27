@@ -38,6 +38,9 @@ import String
 type Date = Date(days : Int)
 
 
+implement Eq for Date
+
+
 implement Comparable for Date = compare
 
 

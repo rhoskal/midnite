@@ -1,4 +1,4 @@
-module TraceTest exposing (events, extra, text, shorter, binary, byte, longer, shared, message, ok)
+module TraceTest exposing (events, extra, text, shorter, binary, byte, longer, shared, Cached, cache, message, ok)
 
 import Test
 import Trace
@@ -31,6 +31,17 @@ fun longer() =
 
 # Equality stops at the outer constructor. Don't expand the whole tree to print it.
 fun shared() = Test.equal(Trace.tree(20), ~expected = Trace.Tip)
+
+# The entries compare equal even with different caches. Don't point to
+# the first differing field when the second argument is what's wrong.
+type Cached = Cached(size : Option<Int>, values : List<Int>)
+implement Eq for Cached = same?
+fun same?(x, y) = x.values == y.values
+
+fun cache() =
+  let xs = List.range(~from = 1, ~through = 200) in
+  Test.equal(Pair(Cached(size = Some(200), values = xs), 3),
+    ~expected = Pair(Cached(size = None, values = xs), 4))
 
 fun message() =
   Test.expect(False, ~message = String.repeat("a", ~times = 255) <> "🌙omitted")

@@ -17,6 +17,7 @@ type Error =
   | Denied(String)
   | Missing(String)
   | InvalidUtf8(String)
+# derives Eq
 ```
 
 Why a read failed, with the name requested. `Denied` says nothing about

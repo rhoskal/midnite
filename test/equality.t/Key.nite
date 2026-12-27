@@ -1,0 +1,38 @@
+module Key exposing
+    ( Key
+    , Numbered(..)
+    , key
+    , read
+    )
+
+import Order
+
+
+constraint Numbered<a> =
+    fun number(value : a) : Int
+end
+
+
+type Key<a> = Key(item : a)
+
+
+fun key(item) =
+    Key(item)
+
+
+fun read(k) =
+    number(k.item)
+
+
+implement Eq for Key<a> where a : Numbered = same?
+
+
+fun same?(left, right) =
+    read(left) == read(right)
+
+
+implement Comparable for Key<a> where a : Numbered = compare
+
+
+fun compare(left, right) =
+    Order.compare(read(left), read(right))

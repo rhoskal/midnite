@@ -27,15 +27,37 @@ val head : Types.t -> string * Types.t list
 (** The name and arguments of a resolved named or primitive type, used as the
     implementation key both at a declaration and at a use. *)
 
-val find : instance list -> Types.need -> string -> instance option
-(** The implementation for a constraint and type constructor, if declared. *)
+type instances
+(** The declared and derived implementations in scope, indexed by type. *)
 
-val requirements :
-  has_equality:(string -> bool) -> instance list -> Types.requirements
-(** The requirements used both in ordinary unification and at comparisons. *)
+val empty : instances
+(** No implementations besides the built-ins. *)
+
+val add : instances -> instance -> instances
+(** Add an implementation after checking uniqueness. *)
+
+val find : instances -> Types.need -> string -> instance option
+(** The implementation for a constraint and type constructor, if present. *)
+
+val inputs : instance -> 'a list -> ('a * Types.need) list
+(** Apply the prerequisites to the actual arguments of the type, in order. *)
+
+val requirements : instances -> Types.requirements
+(** The rules used in unification, comparisons and structural derivation. *)
+
+type primitive =
+  | Integer
+  | Real
+  | Character
+  | Text
+  | Boolean
+  | Byte_sequence
+      (** The primitive types with a built-in equality operation. *)
 
 type argument =
   | Primitive  (** The built-in ordering of numbers, characters and strings. *)
+  | Equal of primitive  (** Equality at a known primitive type. *)
+  | Elements of argument  (** List equality given the element equality. *)
   | Bound of int
       (** A parameter of an enclosing function or a local binding. *)
   | Let of (int * argument) list * argument
@@ -71,16 +93,20 @@ val scope : unit -> scope
 (** Start a function or implementation. A recursive use can refer to this scope
     before we know the function's constraints. *)
 
+val runtime : ('a * Types.need) list -> ('a * Types.need) list
+(** Expand each promised constraint to the operations a caller must supply, in
+    argument order. Used at both definitions and calls. *)
+
 val bind : pending -> scope -> (Types.t * Types.need) list -> int list
 (** Bind the generalized constraints and return the implicit parameters in
-    order. Structural equality needs no argument on the JavaScript backend. *)
+    {!runtime} order. *)
 
 type request =
   | Use of (Types.t * Types.need) list
   | Recursive of scope
-  | Ordering of Types.t
+  | Comparison of Types.t * Types.need
       (** Instantiation of a function, a call within an unfinished group, or a
-          relational operator. An unfinished function's needs are not yet known.
+          comparison operator. An unfinished function's needs are not yet known.
       *)
 
 val ask :
@@ -94,7 +120,6 @@ val ask :
     the enclosing declarations, innermost first. Keep the result at the use
     until {!resolve}. *)
 
-val resolve :
-  pending -> instance list -> mention:(string -> string -> unit) -> t
+val resolve : pending -> instances -> mention:(string -> string -> unit) -> t
 (** Supply all implicit arguments. [mention owner provider] records the same
     initialization dependency as an explicit use of [provider] by [owner]. *)

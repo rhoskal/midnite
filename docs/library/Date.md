@@ -21,6 +21,7 @@ Write `import Date` or `import Date exposing (Date)`. Dates are
 
 ```midnite
 type Date
+implement Eq for Date
 implement Comparable for Date
 ```
 
@@ -44,6 +45,7 @@ type Error =
   | InvalidMonth
   | InvalidDay
   | OutOfRange
+# derives Eq
 ```
 
 Why a date couldn't be made.

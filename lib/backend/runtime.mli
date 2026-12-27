@@ -35,11 +35,12 @@ type helper =
   | Float_to_string
       (** [$float_to_string(value)]: a [Float] as text, always with a decimal
           point or an exponent. *)
-  | Equal
-      (** [$equal(a, b)]: whether two values of one type are built the same way,
-          all the way down. The type checker only allows it where nothing inside
-          is a function. It loops along the last part of a value, so the length
-          of a list costs it no stack. *)
+  | Equal_scalar  (** Scalar equality passed as a value. *)
+  | Equal_bytes  (** Byte sequence equality by content. *)
+  | Equal_list  (** List comparison with the supplied element operation. *)
+  | Equal_tail
+      (** Delegate the last field of a structural comparison to a loop, or start
+          the loop if this is the first transfer. *)
   | Empty  (** [$empty]: the empty list. *)
   | Cons
       (** [$cons(first, rest)]: the list [rest] with [first] in front of it. *)

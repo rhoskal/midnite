@@ -6,6 +6,7 @@ number that way, and a text in hexadecimal is not read as a number.
   Report(sum = 541, negative = -16, face = Some('😀'), capital = True, described = ["a line break", "a space", "nothing", "beyond the first plane", "something else"], written = "255", read = None)
   $ midnite check hexadecimal.nite
   type Report = Report(sum : Int, negative : Int, face : Option<Char>, capital : Bool, described : List<String>, written : String, read : Option<Int>)
+  # derives Eq
   fun capital?(char : Char) : Bool
   fun describe(code : Int) : String
   main : Report
@@ -166,6 +167,7 @@ does not take and `String.to_float` reads.
   Report(thousand = 1000.0, thousandth = 0.0025, negative = -1000500.0, avogadro = 6.02214076e+23, written = ["1e+21", "1e-7"], read = [Some(1000.0), Some(1000.0)], same = True)
   $ midnite check exponents.nite
   type Report = Report(thousand : Float, thousandth : Float, negative : Float, avogadro : Float, written : List<String>, read : List<Option<Float>>, same : Bool)
+  # derives Eq
   main : Report
 
 An exponent that the language does not take is an error that writes the
@@ -283,9 +285,11 @@ file has a `|` in front of the first one, as this one has, or not.
   type Shape =
     | Circle(Float)
     | Rectangle(Float, Float)
+  # derives Eq
   type Tree<a> =
     | Leaf
     | Node(Tree<a>, a, Tree<a>)
+  # derives Eq where a : Eq
   fun area(shape : Shape) : Float
   fun insert(tree : Tree<Int>, value : Int) : Tree<Int>
   fun smallest(tree : Tree<a>) : Option<a>
@@ -324,15 +328,18 @@ name of a field stands for both. It is printed with the names.
   Report(shapes = [Circle(centre = Point(x = 0.0, y = 0.0), radius = 1.5), Box(from = Point(x = 0.0, y = 0.0), to = Point(x = 4.0, y = 0.0))], widths = [3.0, 4.0])
   $ midnite check records.nite
   type Point = Point(x : Float, y : Float)
+  # derives Eq
   type Shape =
     | Circle(centre : Point, radius : Float)
     | Box(from : Point, to : Point)
+  # derives Eq
   fun moved(point : Point, dx : Float) : Point
   fun width(shape : Shape) : Float
   origin : Point
   shapes : List<Shape>
   main : Report
   type Report = Report(shapes : List<Shape>, widths : List<Float>)
+  # derives Eq
 
 Without the names it is an error.
 
@@ -366,8 +373,11 @@ says what a `user` is.
   Report(place = Point(x = 3.5, y = 2.0), boss = "Ada", labels = ["(gone)", "Ada"], count = 3)
   $ midnite check fields.nite
   type Point = Point(x : Float, y : Float)
+  # derives Eq
   type User = User(name : String, active : Bool, visits : Int)
+  # derives Eq
   type Company = Company(name : String, owner : User)
+  # derives Eq
   fun moved(point : Point, dx : Float) : Point
   fun label(user : User) : String
   fun owner_of(company : Company) : String
@@ -376,6 +386,7 @@ says what a `user` is.
   acme : Company
   main : Report
   type Report = Report(place : Point, boss : String, labels : List<String>, count : Int)
+  # derives Eq
 
 When two records share a field name, the annotation goes in the definition,
 not at the call site.
@@ -509,9 +520,15 @@ that type is a constraint, written in a `where` clause or inferred, and
   type Tree<a> =
     | Leaf
     | Node(Tree<a>, a, Tree<a>)
+  # derives Eq where a : Eq
   fun max(a : t, b : t) : t where t : Comparable
   fun insert(tree : Tree<a>, value : a) : Tree<a> where a : Comparable
   fun contains(tree : Tree<a>, value : a) : Bool where a : Eq
+  fun max_int(a : Int, b : Int) : Int
+  fun max_float(a : Float, b : Float) : Float
+  fun max_string(a : String, b : String) : String
+  fun insert_int(tree : Tree<Int>, value : Int) : Tree<Int>
+  fun contains_int(tree : Tree<Int>, value : Int) : Bool
   main : Int
 
 What a type is applied to stands between angle brackets, where it is declared
@@ -529,6 +546,7 @@ them, are an error that says what to write.
   [1, 2]
   $ midnite check angles.nite
   type Box<a> = Box(a)
+  # derives Eq where a : Eq
   fun unbox(box : Box<List<a>>) : List<a>
   main : List<Int>
   $ cat > round.nite << EOF
@@ -560,16 +578,19 @@ them, are an error that says what to write.
   midnite: could not compile names.nite
   [123]
 
-At an open type the caller supplies the order. Equality still compares
-part by part. The JavaScript exports keep their ordinary arity for numbers
-and strings.
+The caller supplies evidence even for numbers and strings. From JavaScript,
+call a Midnite wrapper that fixes the constrained types.
 
   $ midnite build constraints.nite
   Compiled constraints.nite to constraints.mjs
   $ node --input-type=module -e '
-  > import { max, insert, contains, Leaf } from "./constraints.mjs";
-  > console.log(max(1n, 2n), max(2.5, 1.5), max("b", "a"), contains(insert(insert(Leaf, 3n), 1n), 1n), contains(insert(Leaf, 3n), 4n));
+  > import * as api from "./constraints.mjs";
+  > console.log("max" in api, "insert" in api, "contains" in api);
+  > const { max_int, max_float, max_string, insert_int, contains_int, Leaf } = api;
+  > const tree = insert_int(Leaf, 3n);
+  > console.log(max_int(1n, 2n), max_float(2.5, 1.5), max_string("b", "a"), contains_int(insert_int(tree, 1n), 1n), contains_int(tree, 4n));
   > '
+  false false false
   2n 2.5 b true false
 
 A use that does not meet a constraint is a type error.
@@ -637,9 +658,11 @@ list.
   Summary([1, 2, 3, 4], [[1.0, 2.5], []], ["7 and 2.0", "-1 and 0.30000000000000004"], True)
   $ midnite check lists.nite
   type Summary = Summary(List<Int>, List<List<Float>>, List<String>, Bool)
+  # derives Eq
   fun push(list : List<a>, element : a) : List<a>
   fun append(a : List<a>, b : List<a>) : List<a>
   fun same(a : a, b : a) : Bool where a : Eq
+  fun same_int_lists(a : List<Int>, b : List<Int>) : Bool
   fun first(list : List<a>, otherwise : a) : a
   fun describe(n : Int, x : Float) : String
   main : Summary
@@ -652,7 +675,7 @@ a loop, so a long list is no deeper than a short one.
   $ midnite build lists.nite
   Compiled lists.nite to lists.mjs
   $ node --input-type=module -e '
-  > import { push, append, same, first, describe } from "./lists.mjs";
+  > import { push, append, same_int_lists as same, first, describe } from "./lists.mjs";
   > const empty = { $: "[]" };
   > const digits = (_, value) => typeof value === "bigint" ? String(value) : value;
   > console.log(JSON.stringify(push(push(empty, 2n), 1n), digits), describe(3n, 4));

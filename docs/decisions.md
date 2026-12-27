@@ -35,8 +35,8 @@ fun deep_same?(x : a, y : a, n : Int) : Bool where a : Eq =
 ```
 
 Starting with `Int` gives `List<Int>`, then `List<List<Int>>` and so on.
-No finite set of specialisations covers arbitrary `n`. JavaScript can inspect
-values; for native code, passing a comparison keeps that recursion possible.
+No finite set of specialisations covers arbitrary `n`. Passing an element
+comparison keeps that recursion possible without inspecting unknown values.
 
 **Why distinguish `-` and `-.` even for negation?** Allowing both types
 would *break* `fun before?(x, y) = -x < -y`: today the minus settles the
@@ -45,10 +45,13 @@ part of the literal instead would change `-2.0 ^. 2.0` from `-4.0` to `4.0`.
 
 ## Extending constraints
 
+See [how much a comparison needs](constraints.md) for the inference rule,
+its limits and the tests against independent models.
+
 **What earns a language change?** An explicit key is often enough for a
 sort. A report sorted by due date kept both invoices due on Tuesday. A map
 keyed by that date lost one of them. A stored comparison function also
-made the collection itself ineligible for `==`. Passing a comparison to
+prevented structural equality on the collection. Passing a comparison to
 each operation separately let lookup and insertion disagree. A single
 order supplied by the type's module works with existing `Comparable`
 functions and keeps functions out of the data. [Calendar dates](dates.md#equality-is-easier-than-ordering)
@@ -58,7 +61,7 @@ are a case where the representation is private but the order isn't.
 ordinary values to a small JSON data type. `List.map(items, encode)` needs
 the element's encoder; encoding a list of lists needs the list encoder
 again. Decoding can need the *result* type to choose the function. The
-[experiment](language.md#declaring-a-constraint) gives each constraint one
+[declaration](language.md#declaring-a-constraint) gives each constraint one
 pure function, independent of the operators. That lets the two directions
 stand alone. It doesn't need general operator overloading, a registry of
 values, inheritance or a syntax for groups of methods. It doesn't decide
@@ -83,11 +86,36 @@ over the selected implementations, and a recursive call can pass different
 ones. This also makes an implementation a dependency during initialisation:
 a comparison can read a value the caller never names.
 
+**Why not supply defaults for JavaScript callers?** The same two empty
+[intervals](../test/equality.t/Interval.nite) compared equal in Midnite
+and unequal through a JavaScript export that guessed field equality. Even
+looking for a tag wouldn't identify the module or the order of the endpoints.
+Keep constrained entries internal. A [wrapper](language.md#javascript-output)
+that fixes the type lets Midnite choose the implementation as usual.
+
+**Why does equality depend on the module header?** When clients can both
+build and match every constructor, building with equal fields must give equal
+values and taking equal values apart must give equal fields. Neither tells
+us whether the private shape of a balanced tree matters. [An opaque type's
+owner](language.md#giving-an-opaque-type-equality) can promise equality by
+contents without freezing its storage, or offer no comparison at all. A
+separate `same_contents?` alone wouldn't tell `List.contains?` how to compare
+two trees.
+
+**Why not require `Eq` on every parameter?** That would both reject some
+[paths](../test/equality.t/Projection.nite) and fail to supply enough to
+compare [intervals](../test/equality.t/Interval.nite). A written implementation
+states its prerequisites even when it asks Midnite to compare the fields:
+changing a private field mustn't silently demand more from clients. For
+public constructors we infer the requirements of comparing the fields,
+including through recursive uses. Neither rule depends on which constructors
+today's callers happen to use.
+
 **Why distinguish a tie from `==`?** Ordering a `Float` puts all `NaN`s
 last, despite every relational test on a `NaN` being false. Testing
 `key /= key` used to find those keys. It also identifies *every* reading
 that contains a `NaN`, even readings from different sensors. Sorting and
-collections now share `Order.compare`; equality still compares the parts.
+collections share `Order.compare`; equality has its own implementation.
 The compiler can check purity and types, not the order laws.
 
 **Why return `Order` rather than `Bool`?** The first trial reused the
@@ -284,13 +312,9 @@ of a hand-written parser. Layout didn't disambiguate anything in the trials.
 
 ## Open questions
 
-- **Opaque equality and collections.** `Set` and `Map` keep sorted lists so
-  insertion order can't affect structural equality. The cost is linear lookup.
-  Two balanced trees for the same set could have different shapes. Should a
-  type opt out of `Eq`, supply its own equality, or hide it along with its
-  constructors? An `opaque` marker could also catch accidental exposure by a
-  header edit. [Declaring an order](#extending-constraints) doesn't solve
-  equality for different representations of the same value.
+- **Collection traversal.** `Set` and `Map` compare ascending contents.
+  Could a hash collection offer equality by contents without exposing
+  insertion history through iteration, including effectful callbacks?
 - **Aliases.** `type Names = List<String>` is distinguishable from a wrapper.
   `type Meters = Float` looks like a nullary constructor. How would aliases
   work without making parsing depend on scope or diagnostics pick a spelling?

@@ -91,20 +91,18 @@
       type, including the requirements of any functions it holds. A local value
       can leave part of its type to the rest of the declaration it is in.
     - A comparison works on two values of one type: a [Comparable] type for [<]
-      and its relatives, and for [==] and [/=] any type that holds no function.
-      Where the type is known by the end of the declaration the comparison is
-      written in, that is all there is to it.
-    - Where a [fun] leaves that type open, the comparison becomes a constraint
-      on a type variable of the function, [Eq] or [Comparable], and every use of
-      the function has to give it a type that meets the constraint. Declared
-      constraints travel the same way. A written variable has only the
-      constraints that the [where] clause of its signature states.
-    - A comparison constrains a type variable that the type of the function
-      mentions, so each use decides what it stands for. A comparison, or a use
-      of a function with a constraint, whose type nothing settles and no
-      function is generic in is an error. {!Evidence} resolves each use to the
-      supplying function after inference. These implicit uses also count in
-      ordering top-level initializers.
+      and its relatives, and an [Eq] type for [==] and [/=]. {!Equality} derives
+      the prerequisites of structural equality from the fields of the
+      constructors, including mutually recursive types.
+    - Reduce a comparison or a constraint on a known type to the prerequisites
+      of its implementation. These can ask for different operations on its
+      arguments, or none at all. A [fun] can pass the remaining needs on to its
+      callers. A written variable has only the constraints that its signature
+      states.
+    - Every needed operation must be determined at the use or supplied by an
+      enclosing function. Unused type arguments needn't be determined just to
+      choose an implementation. {!Evidence} resolves each use after inference.
+      These implicit uses also count in ordering top-level initializers.
 
     Types and matching:
 
@@ -222,9 +220,19 @@ type constructor_declaration = {
 }
 (** A constructor of a [type] declaration. *)
 
+type equality =
+  | Derived of (string * need) list
+      (** Inferred prerequisites, possibly none. *)
+  | Implemented of Ast.implementation
+      (** A written promise, with or without a function. *)
+
 type type_declaration = {
   name : string;
   parameters : string list;  (** The type variables it takes. *)
+  invariant_parameters : string list;
+      (** For these arguments, callback requirements must fit both ways, even
+          when the constructors are hidden. *)
+  equality : equality option;  (** The type's equality rule, if any. *)
   constructors : constructor_declaration list;
       (** In the order they are declared. *)
   declared_at : Location.t;
@@ -322,6 +330,8 @@ type checked = {
           a constraint on its one type variable. *)
   implementations : implementation list;
       (** The implementations declared by this file, in source order. *)
+  equalities : Equality.t list;
+      (** Field comparisons for each type with structural equality. *)
   core : Core.t;
       (** Resolved bindings, types, evidence, field positions and invocation
           contracts, independent of the editor's optional [occurrences]. *)
@@ -352,6 +362,10 @@ type checked = {
 (** A file that passed type checking. The signatures use the names as written in
     this file. [core] uses the program-wide names. *)
 
+val providers : checked -> (implementation * string Ast.located) list
+(** The implementations supplied by named functions. All field-based
+    implementations, requested or automatic, are in [checked.equalities]. *)
+
 type printed_constructor = {
   carried : string;
       (** The name it has in its own module, which is what a value built by it
@@ -369,11 +383,15 @@ type printed_constructor = {
 (** A constructor of a declared type, as [midnite run] needs it to print a
     value. *)
 
+type test_display =
+  | By_name  (** The representation is private to another module. *)
+  | As_a_whole
+      (** Visible here, but a field difference needn't imply inequality. *)
+  | By_parts  (** Test diagnostics may identify a differing part. *)
+
 type printed_type = {
   written : string;  (** The type, as the entry writes it. *)
-  opaque : bool;
-      (** Whether another module keeps its constructors private. Test
-          diagnostics show the name of such a type, not its representation. *)
+  test_display : test_display;  (** How to report a failing equality test. *)
   type_parameters : string list;  (** The type variables it takes. *)
   built_by : printed_constructor list;  (** Each of its constructors. *)
 }
@@ -488,10 +506,14 @@ val scope :
 
 type example_check =
   | Is_true of string  (** Call the named function and check its [Bool]. *)
-  | Are_equal of { left : string; right : string; compared : ty }
-      (** For a top-level [==], call these functions once, left to right.
-          Compare their results with Midnite equality. [compared] is their
-          common type, as the example writes it. *)
+  | Are_equal of {
+      left : string;
+      right : string;
+      equal : string;
+      compared : ty;
+    }
+      (** For a top-level [==], call [left] and [right] once, in order. Use
+          [equal] to compare the results at their common type [compared]. *)
 
 type example = {
   written_at : Location.t;  (** Where it is written, in its doc comment. *)
@@ -504,9 +526,9 @@ type examples = {
   file : checked;
       (** The examples as a file of the program, for the backend to compile like
           any other: a script that nobody wrote, with the imports of an example
-          and with functions that take nothing, the ones that each {!example}
-          names. Such a name has a [$] in it, which no name of a program has. A
-          module with no examples gives a file with nothing in it. *)
+          and with the functions that each {!example} names. Such a name has a
+          [$] in it, which no name of a program has. A module with no examples
+          gives a file with nothing in it. *)
   each : example list;  (** The examples, in the order they were given. *)
   printed : printed_type list;
       (** Every declared type of the program, under the name that an example of
@@ -554,12 +576,12 @@ val signatures : checked -> string list
     ["fun twice(f : (a) uses e -> a, x : a) uses e : a"] for a function,
     ["main : Int"] for a value, and a type declaration whole, with the names of
     the data of a constructor that has them:
-    ["type Point = Point(x : Float, y : Float)"]. A type with more than one
-    constructor takes several lines, one for each constructor below its own, as
-    a file is laid out: ["type Option<a> =\n  | Some(a)\n  | None"]. An effect
-    group gives the signature of each operation on its own line. A constraint
-    shows its one member, and an implementation names its provider. A function
-    that has constraints ends with them:
+    ["type Point = Point(x : Float, y : Float)\n# derives Eq"]. A type with more
+    than one constructor takes one line per constructor. Comments show invariant
+    parameters and the prerequisites of automatically derived equality. An
+    effect group gives the signature of each operation on its own line. A
+    constraint shows its one member, and an implementation names its provider if
+    given. A function that has constraints ends with them:
     ["fun max(a : t, b : t) : t where t : Comparable"]. Bounds on effect
     variables come after any constraints on types, as in
     ["where a : Eq, e fits (Time)"]. A foreign function is not among them. *)

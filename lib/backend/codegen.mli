@@ -36,13 +36,13 @@
     function around the same code. {!implemented} lists the ones this backend
     has code for, which has to be all of them.
 
-    Each [Comparable] or declared constraint on a function's type variables adds
-    a leading argument: the function implementing it. A function passed as a
-    value binds those arguments first. [Eq] is structural and needs no argument.
-    An implementation can use other implementations, even in a module reached
-    only through an imported signature. Exports that need only primitive orders
-    keep their old arity for JavaScript callers; other Midnite modules use a
-    separate generic entry in that case.
+    Constraints add leading arguments, one per promised operation. A function
+    passed as a value binds those arguments first. [Comparable] promises both
+    comparison and equality. An implementation can use other implementations,
+    even in a module reached only through an imported signature. A constrained
+    function has only an internal export, prefixed with [$generic$]. A
+    JavaScript caller can use a Midnite wrapper that fixes the constrained types
+    instead. Values alone do not identify an implementation.
 
     A call can pass the caller's handlers after its ordinary arguments. A known
     pure call needs no such argument, and a function that does not read it needs
@@ -125,9 +125,10 @@
     success gives the parts their names and goes on in the same block.
 
     [==] and [/=] are [===] and [!==] on numbers, booleans and strings. All
-    other equality tests, including those at a generic type, use one helper. It
-    compares byte sequences by length and contents and declared values part by
-    part, going along a list in a loop.
+    other equality tests call the selected implementation. A list loops with the
+    equality of its elements. A structural provider compares the tag then the
+    fields in order, delegating the last field to a loop even across different
+    providers.
 
     [<], [<=], [>] and [>=] are JavaScript's own on two [Int]s, two [Float]s or
     two [Char]s. Two [String]s go through a helper that orders by characters,

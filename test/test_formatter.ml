@@ -349,6 +349,7 @@ type Ring<a>= Ring(value:a,next:Option<Ring<a>>)
 foreign effect System
 constraint Code<a>=fun encode(value:a):String end
 foreign fun load(path:String) uses Io.Read : Result<String,Int>
+implement Eq for Ring<a> where a: Eq # compare the fields
 implement Code for Ring<a> where a:Io.Code=encode_ring
 fun apply(f:(Int)uses e->a)uses e:a where e fits(Io.Read,rest)=f(1)
 effect Store=fun get():Int fun put(~value:Int):Unit end
@@ -370,6 +371,9 @@ end
 
 
 foreign fun load(path : String) uses Io.Read : Result<String, Int>
+
+
+implement Eq for Ring<a> where a : Eq # compare the fields
 
 
 implement Code for Ring<a> where a : Io.Code = encode_ring

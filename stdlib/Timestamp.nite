@@ -40,6 +40,9 @@ import Time exposing (Time)
 type Timestamp = Timestamp(date : Date, time : Time)
 
 
+implement Eq for Timestamp
+
+
 implement Comparable for Timestamp = compare
 
 

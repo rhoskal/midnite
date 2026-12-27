@@ -37,12 +37,18 @@
  (modules test_ordered ordered_eval)
  (libraries common frontend semantics docs standard_library alcotest)
  (deps
+  Language/EqualityTest.nite
   Language/Evaluation.nite
   Language/EvaluationTest.nite
   cli.t/evidence/Codec.nite
   cli.t/evidence/functions.nite
   cli.t/loop.nite
   cli.t/tasks/state.nite
+  equality.t/Filter.nite
+  equality.t/Interval.nite
+  equality.t/Key.nite
+  equality.t/Projection.nite
+  equality.t/test/RulesTest.nite
   http.t/src/Reservations.nite
   http.t/test/Requests.nite
   http.t/test/ConcurrencyTest.nite))

@@ -181,8 +181,9 @@ main = 0|}
   match (Ast.decl_body (fn file "compare")).node with
   | Let (_, call) ->
       let use, invoke = named file.core (List.hd (snd (inputs call))) in
-      check int "one implicit parameter" 1 (List.length use.binding.parameters);
-      check bool "selected at this use" true (use.evidence = [ Primitive ]);
+      check int "order and equality" 2 (List.length use.binding.parameters);
+      check bool "selected at this use" true
+        (use.evidence = [ Primitive; Equal Integer ]);
       check bool "no handlers" false invoke.handlers
   | _ -> fail "expected a generic helper"
 
@@ -210,16 +211,16 @@ main = both(1, "two")|})
   let decl = fn file "both" in
   let binding = Core.binding file.core (Ast.decl_name decl) in
   match (binding.parameters, (Ast.decl_body decl).node) with
-  | [ first; second ], Binary (And, a, b) ->
+  | [ first; _; second; _ ], Binary (And, a, b) ->
       check bool "same span" true (a.location = b.location);
       check bool "different orders" true (first <> second);
       check bool "first operand's order" true
-        (Core.ordering file.core a = Some (Bound first));
+        (Core.comparison file.core a = Some (Bound first));
       check bool "second operand's order" true
-        (Core.ordering file.core b = Some (Bound second));
+        (Core.comparison file.core b = Some (Bound second));
       let copy = Ast.mk a.location a.node in
       check_raises "a copy doesn't silently get a primitive order" Not_found
-        (fun () -> ignore (Core.ordering file.core copy))
+        (fun () -> ignore (Core.comparison file.core copy))
   | _ -> fail "expected two independent orders"
 
 let provider () =
@@ -230,14 +231,14 @@ implement Label for Int = show
 fun show(x) = if x < x then "before" else "same"
 main = label(1)|}
   in
-  let impl = List.hd file.implementations in
-  let parameters, use = Core.provider file.core impl.declaration.provider in
+  let impl, provider = List.hd (Type_checker.providers file) in
+  let parameters, use = Core.provider file.core provider in
   let show = Core.binding file.core (Ast.decl_name (fn file "show")) in
   check bool "function providing this implementation" true
     (show.id = use.binding.id);
   check bool "concrete provider" true (use.typ = Arrow ([ Int ], [], String));
-  check bool "implementation supplies its own order" true
-    (parameters = [] && use.evidence = [ Primitive ]);
+  check bool "implementation supplies both operations" true
+    (parameters = [] && use.evidence = [ Primitive; Equal Integer ]);
   let label, _ = named file.core (Ast.decl_body (List.hd file.values)) in
   check int "implementation parameter" 1 (List.length label.binding.parameters);
   check bool "use selects the implementation" true
@@ -308,6 +309,25 @@ main = 0|}
       doubled leaf (Ast.decl_body branch);
       doubled branch tree
   | _ -> fail "expected two bindings"
+
+(* Each call instantiates a separate type. Its comparison is still the
+   same operation, applied to the same inputs. *)
+let shared_equality () =
+  let file =
+    entry
+      {|fun leaf() = Pair(1, 2)
+fun branch() = Pair(leaf(), leaf())
+fun tree() = Pair(branch(), branch())
+main = tree() == tree()|}
+  in
+  let comparison = Ast.decl_body (List.hd file.values) in
+  match Core.comparison file.core comparison with
+  | Some (Let ([ (leaf, _); (branch, Provided child) ], Provided root)) ->
+      check bool "share the leaves" true
+        (child.arguments = [ Bound leaf; Bound leaf ]);
+      check bool "share the branches" true
+        (root.arguments = [ Bound branch; Bound branch ])
+  | _ -> fail "expected two local comparisons"
 
 let constructors () =
   let file =
@@ -488,6 +508,8 @@ let () =
         [
           test_case "separate variables and instantiations" `Quick variables;
           test_case "sharing in repeated pairs" `Quick shared_types;
+          test_case "sharing equality of separate instances" `Quick
+            shared_equality;
           test_case "the arrows of a returned callback" `Quick returned_callback;
           test_case "a delayed read and a shorthand update" `Quick fields;
           test_case "constructors in patterns and expressions" `Quick

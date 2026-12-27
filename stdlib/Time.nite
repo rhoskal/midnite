@@ -31,6 +31,9 @@ import String
 type Time = Time(nanoseconds : Int)
 
 
+implement Eq for Time
+
+
 implement Comparable for Time = compare
 
 

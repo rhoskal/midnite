@@ -6,6 +6,7 @@ lists is printed by its own name, and any other with its module in front.
   Report(UserId.UserId(7), [Circle(1.0), Rectangle(2.0, 3.0)], ["a circle", "a rectangle"], 9.0, True)
   $ midnite check geometry/report.nite
   type Report = Report(UserId.UserId, List<Shape>, List<String>, Float, Bool)
+  # derives Eq
   owner : UserId.UserId
   shapes : List<Shape>
   drawing : Drawing.Drawing
@@ -19,7 +20,8 @@ command runs.
   Report(UserId.UserId(7), [Circle(1.0), Rectangle(2.0, 3.0)], ["a circle", "a rectangle"], 9.0, True)
 
 Building writes a JavaScript module for each file. One module imports another
-by the name of its file, and exports what its header exposes.
+by the name of its file, and exports what its header exposes, including
+implicit implementations for other Midnite modules.
 
   $ mkdir out
   $ midnite build geometry/report.nite -o out/app.mjs
@@ -39,8 +41,8 @@ by the name of its file, and exports what its header exposes.
   > '
   Report drawing main names owner shapes
   by main of_shapes total_area
-  Circle Rectangle area describe
-  from_int to_int
+  $eq$Shape Circle Rectangle area describe
+  $impl$1 from_int to_int
   12 Report
 
 The module of the entry cannot take the place of another module's.
@@ -177,6 +179,7 @@ with its module in front.
   Summary(Ok(4), Err("7 is odd"), Some(3.0), None)
   $ midnite check library/halves.nite
   type Summary = Summary(Result<Int, String>, Result<Int, String>, Option<Float>, Option<Float>)
+  # derives Eq
   fun half(n : Int) : Result<Int, String>
   fun first(list : List<a>) : Option<a>
   fun or_zero(result : Result<Int, a>) : Int
@@ -266,6 +269,7 @@ file then writes that one in front of the module's names.
   Report(Some(Circle(1.0)), [3.0, 4.0, 3.0], Geometry.Solid.Cube.Cube(2.0))
   $ midnite check nested/solids.nite
   type Report = Report(Option<Shape>, List<Float>, Geometry.Solid.Cube.Cube)
+  # derives Eq
   box : Geometry.Solid.Cube.Cube
   shapes : List<Shape>
   main : Report
@@ -439,6 +443,7 @@ its constructors to itself is shown without them.
   
   ```midnite
   type UserId
+  implement Eq for UserId
   ```
   
   ## `from_int`

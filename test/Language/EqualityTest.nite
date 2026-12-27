@@ -1,0 +1,160 @@
+module Language.EqualityTest exposing
+    ( Deferred
+    , changing_arguments
+    , first_difference
+    , last_field
+    , operands
+    , recursive_provider
+    , swapped
+    )
+
+import Task
+import Test
+
+
+type Deferred<a> = Deferred(() -> a)
+
+
+fun force(value) =
+    let
+        Deferred(run) = value
+    in
+    run()
+
+
+implement Eq for Deferred<a> where a : Eq = same?
+
+
+fun same?(x, y) =
+    force(x) == force(y)
+
+
+# Deliberately fail if equality visits a field after a mismatch.
+fun first_difference() =
+    let
+        bad = Deferred(fn () -> 1 div 0)
+        one = Deferred(fn () -> 1)
+        two = Deferred(fn () -> 2)
+    in
+    Test.equal(
+        [ None /= Some(bad)
+        , Pair(one, bad) /= Pair(two, bad)
+        , [one, bad] /= [two, bad]
+        , List.contains?([one, bad], ~element = Deferred(fn () -> 1))
+        ],
+        ~expected = [True, True, True, True]
+    )
+
+
+effect Trace =
+    fun record(n : Int) : Deferred<Int>
+end
+
+
+fun operands() =
+    let
+        seen =
+            handle record(1) /= record(2) with calls = []
+            | record(n) -> Pair(Deferred(fn () -> n), n :: calls)
+            end
+    in
+    Test.equal(seen, ~expected = Pair(True, [2, 1]))
+
+
+# The generic function needs the very equality it implements, but only
+# calls it on children. Selecting the function must not unfold it.
+constraint Children<a> =
+    fun children(x : a) : List<a>
+end
+
+
+fun same_children?(x, y) =
+    children(x) == children(y)
+
+
+type Tree = Node(List<Tree>)
+
+
+implement Children for Tree = branches
+
+
+fun branches(tree) =
+    let
+        Node(xs) = tree
+    in
+    xs
+
+
+implement Eq for Tree = same_children?
+
+
+fun recursive_provider() =
+    let
+        leaf = Node([])
+        tree = Node([leaf, Node([leaf])])
+    in
+    Test.equal([tree == tree, tree == Node([leaf, leaf])], ~expected = [True, False])
+
+
+# At successive depths the payload has type a, b, List<a>, List<b>, ...
+# Even a function is fine for p: no depth can reach one as a payload.
+type Trail<p, a, b> =
+    | Leaf(a)
+    | Step(Turn<b, a, p>)
+
+
+type Turn<x, y, p> = Next(Trail<List<p>, x, List<y>>)
+
+
+fun trail(xs : List<Int>) : Trail<() -> Int, Int, Option<Bool>> =
+    Step(Next(Step(Next(Leaf(xs)))))
+
+
+fun swapped() =
+    let
+        other = Step(Next(Leaf(Some(False))))
+    in
+    Test.equal(
+        [ trail([1]) == trail([1])
+        , trail([1]) == trail([2])
+        , trail([1]) == other
+        , List.contains?([other], ~element = Step(Next(Leaf(Some(False)))))
+        ],
+        ~expected = [True, False, False, True]
+    )
+
+
+# The suspended caller has to keep the current evidence. The next turn
+# passes different evidence, and the last closure captures it.
+fun later?(x : a, y : a, n : Int) uses Task.Concurrent : Bool where a : Eq =
+    let
+        Unit = Task.yield()
+    in
+    if n == 0 then
+        List.any?([y], fn (item) -> [Some(item)] == [Some(x)])
+    else
+        later?(Some(x), Some(y), n - 1)
+
+
+fun changing_arguments() =
+    Task.simulate(fn () -> Pair(later?(1, 2, 8), later?(3, 3, 8)))
+    |> Test.equal(~expected = Pair(False, True))
+
+
+# The last comparison can come back through another module's parameter.
+type Frame = Frame(Int, Option<Frame>)
+
+
+fun stack(n, rest) =
+    if n == 0 then
+        rest
+    else
+        stack(n - 1, Frame(n, Some(rest)))
+
+
+fun last_field() =
+    let
+        left = stack(20000, Frame(1, None))
+        right = stack(20000, Frame(2, None))
+    in
+    Test.equal(Pair(left == left, left == right), ~expected = Pair(True, False))

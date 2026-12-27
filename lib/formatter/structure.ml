@@ -234,7 +234,7 @@ let implementation (i : implementation) =
     capability = capability_name i.capability;
     target = typ i.target;
     constraints = List.map bound i.constraints;
-    provider = name i.provider;
+    provider = Option.map name i.provider;
     location;
   }
 

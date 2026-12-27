@@ -1,0 +1,57 @@
+## All reversed intervals are empty. The endpoints are private.
+##
+## ```
+## Interval.between(3, 2) == Interval.between(8, 1)
+## Interval.between(1, 2) /= Interval.between(1, 3)
+## ```
+module Interval exposing
+    ( Interval
+    , between
+    , contains?
+    )
+
+import Order exposing (Order(..))
+
+
+type Interval<a> = Interval(low : a, high : a)
+
+
+fun between(low, high) =
+    Interval(low, high)
+
+
+fun empty?(range) =
+    Order.compare(range.low, range.high) == Greater
+
+
+fun contains?(range, x) =
+    Order.compare(range.low, x) /= Greater and Order.compare(x, range.high) /= Greater
+
+
+# The order must entail equality even when the latter is declared later.
+implement Comparable for Interval<a> where a : Comparable = compare
+
+
+fun compare(left, right) =
+    if empty?(left) then
+        if empty?(right) then
+            Equal
+        else
+            Less
+    else if empty?(right) then
+        Greater
+    else
+        match Order.compare(left.low, right.low) with
+        | Equal -> Order.compare(left.high, right.high)
+        | different -> different
+        end
+
+
+implement Eq for Interval<a> where a : Comparable = equal?
+
+
+fun equal?(left, right) =
+    if empty?(left) then
+        empty?(right)
+    else
+        left.low == right.low and left.high == right.high

@@ -393,10 +393,10 @@ let show_capability (decl : Ast.capability) =
     (show_type member.return_type)
 
 let show_implementation (decl : Ast.implementation) =
-  Printf.sprintf "(implement %s for %s%s = %s)"
+  Printf.sprintf "(implement %s for %s%s%s)"
     (Ast.constraint_source decl.capability).node (show_type decl.target)
     (show_where decl.constraints)
-    decl.provider.node
+    (match decl.provider with None -> "" | Some name -> " = " ^ name.node)
 
 (* Declarations grouped by kind, as the parser returns them. *)
 let program source =
@@ -4837,6 +4837,18 @@ let () =
                 Data.Json.Encode, a : Comparable = encode_box)"
                "implement Data.Json.Encode for Box<a> where a : \
                 Data.Json.Encode, a : Comparable = encode_box");
+          test_case "only Eq can omit the provider" `Quick
+            (program_parses_as
+               "(implement Eq for Day) (implement Eq for Key<a> where a : \
+                Id.Numbered) (main = 1)"
+               "implement Eq for Day\n\
+                implement Eq for Key<a> where a : Id.Numbered\n\
+                main = 1");
+          test_case "ordering still needs a provider" `Quick
+            (fails_with
+               "1:29: expected `=` before the name of the implementing \
+                function, but found the end of the file"
+               "implement Comparable for Day");
           test_case "the new words are still names" `Quick
             (program_parses_as
                "(fun constraint (for) = for) (implement = (call constraint 3))"

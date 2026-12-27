@@ -18,6 +18,7 @@ Lookups don't read files or consult the host. Using `Date`, `Time` or
 
 ```midnite
 type Period = Period(start : Int, stop : Int, offset_seconds : Int)
+# derives Eq
 ```
 
 A stretch of UTC with one offset.
@@ -35,6 +36,7 @@ Tzdb.periods("UTC", ~rules = Tzdb.v2026f)
 
 ```midnite
 type Snapshot
+implement Eq for Snapshot
 ```
 
 One release of the rules for local years 1970 through 2099.

@@ -1,0 +1,47 @@
+## A path through pairs. The function is determined by the path.
+##
+## ```
+## Projection.first() == Projection.first()
+## Projection.first() /= Projection.second()
+## ```
+module Projection exposing
+    ( Projection
+    , first
+    , read
+    , second
+    , through
+    )
+
+
+type Direction =
+    | First
+    | Second
+
+
+type Projection<row, value> = Projection(path : List<Direction>, get : (row) -> value)
+
+
+fun first() : Projection<Pair<a, b>, a> =
+    Projection(path = [First], get = Pair.first)
+
+
+fun second() : Projection<Pair<a, b>, b> =
+    Projection(path = [Second], get = Pair.second)
+
+
+fun through(outer, inner) =
+    Projection(
+        path = outer.path ++ inner.path,
+        get = fn (row) -> inner.get(outer.get(row))
+    )
+
+
+fun read(projection, row) =
+    projection.get(row)
+
+
+implement Eq for Projection<row, value> = equal?
+
+
+fun equal?(left, right) =
+    left.path == right.path

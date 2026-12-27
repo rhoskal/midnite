@@ -117,8 +117,8 @@ for either value. Storage precision says nothing about clock accuracy.
 
 ## Equality is easier than ordering
 
-Hiding the constructors preserved `==` and `List.contains?`. In the first
-trial the only way to order dates was to call `Date.before?`
+In the first trial hiding the constructors preserved `==` and
+`List.contains?`, but the only way to order dates was to call `Date.before?`
 or compare a key, as in `List.sort_by(dates, Date.to_epoch_day)`.
 `List.sort_by(events, Timestamp.to_string)` worked because the output has
 one offset and one width. Even in UTC, sorting the input text put
@@ -134,8 +134,9 @@ JavaScript `List.sort` directly on wrapped days `[-1, 0, 1]` produced
 `[1, 0, -1]`. That call deliberately violated `Comparable`; the primitive
 comparison knew no order for those objects.
 
-The [constraint experiment](decisions.md#extending-constraints) keeps the
-representation private. Each calendar module supplies a comparison, as in
+The [constraint rules](decisions.md#extending-constraints) keep the
+representation private. Each calendar module requests field equality and
+supplies an order, as in `implement Eq for Date` and
 `implement Comparable for Date = compare`. Now `List.sort` and `Map` use
 the chronological order. `Timestamp` asks `Order.compare` about the dates,
 then about the times if the dates tie. Each `before?` just uses `<`.

@@ -1,11 +1,12 @@
 open Common
 open Frontend
 
-type rule = Predicate_suffix | Unused_parameter
+type rule = Predicate_suffix | Unused_parameter | Recursive_equality
 
 let id = function
   | Predicate_suffix -> "predicate-suffix"
   | Unused_parameter -> "unused-parameter"
+  | Recursive_equality -> "recursive-equality"
 
 type finding = { rule : rule; diagnostic : Diagnostics.t }
 
@@ -69,6 +70,53 @@ let unused_parameters owner params body =
                 name.node)))
     params
 
+(* A generic provider can get its own comparison as an implicit input.
+   That's fine on children. Warn only about comparing the original operands,
+   not every recursive use, and don't try to prove a branch is reachable. *)
+let recursive_equality (file : Type_checker.checked) =
+  let providers =
+    Type_checker.providers file
+    |> List.filter_map (fun ((impl : Type_checker.implementation), name) ->
+        match impl.declaration.capability with
+        | Constraint { node = "Eq"; _ } -> Some name.Ast.node
+        | _ -> None)
+  in
+  let check (decl : Ast.decl) =
+    match decl.node with
+    | Function { name; params; body; _ } when List.mem name.node providers ->
+        let inputs =
+          List.filter_map
+            (fun (p : Ast.param) ->
+              if p.name.node = Ast.unused then None
+              else Some (Core.binding file.core p.name).id)
+            params
+        in
+        let input (e : Ast.expr) =
+          match e.node with
+          | Var _ -> List.mem (Core.reference file.core e).binding.id inputs
+          | _ -> false
+        in
+        let rec visit found (expr : Ast.expr) =
+          match expr.node with
+          | Binary (((Eq | NotEq) as op), a, b) when input a && input b ->
+              finding Recursive_equality
+                (Location.merge a.location b.location)
+                (Printf.sprintf
+                   "when `%s` implements `Eq`, this `%s` calls it again on its \
+                    own inputs"
+                   name.node (Ast.binary_op_symbol op))
+                (Printf.sprintf
+                   "compare the parts that matter, or omit `= %s` to compare \
+                    every field"
+                   name.node)
+              :: found
+          | _ -> List.fold_left visit found (Ast.children expr)
+        in
+        visit [] body
+    | _ -> []
+  in
+  List.concat_map check file.functions
+
 let check (file : Type_checker.checked) =
   let predicates = ref [] and unused = ref [] in
   let signature scope name =
@@ -114,4 +162,5 @@ let check (file : Type_checker.checked) =
   let start f = f.diagnostic.location.span.start in
   List.sort
     (fun a b -> Int.compare (start a) (start b))
-    (predicate_suffix file.imports !predicates @ !unused)
+    (predicate_suffix file.imports !predicates
+    @ !unused @ recursive_equality file)

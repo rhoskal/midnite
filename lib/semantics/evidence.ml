@@ -18,8 +18,22 @@ let rename name instance =
     parameters = List.map (List.map (rename_need name)) instance.parameters;
   }
 
+(* A file can contribute a rule per type, even without an [implement]. *)
+module Heads = Map.Make (String)
+
+type instances = instance list Heads.t
+
+let empty = Heads.empty
+
+let add instances instance =
+  Heads.update instance.head
+    (fun old -> Some (instance :: Option.value old ~default:[]))
+    instances
+
 let find instances need head =
-  List.find_opt (fun i -> i.need = need && i.head = head) instances
+  Option.bind
+    (Heads.find_opt head instances)
+    (List.find_opt (fun i -> i.need = need))
 
 let head = function
   | Int -> ("Int", [])
@@ -30,26 +44,18 @@ let head = function
   | Named (name, args) -> (name, args)
   | Function _ | Variable _ -> invalid_arg "Evidence: not a type constructor"
 
-let children instance args =
+let inputs instance args =
   List.map2
     (fun arg needs -> List.map (fun need -> (arg, need)) needs)
     args instance.parameters
   |> List.concat
 
-let requirements ~has_equality instances need ty =
-  match (need, ty) with
-  | (Comparable | Eq), (Int | Float | Char | String) | Eq, Bytes -> Some []
-  | Eq, Named (name, args) when has_equality name ->
-      Some (List.map (fun arg -> (arg, Eq)) args)
-  | Eq, _ | _, Function _ -> None
-  | _ ->
-      let name, args = head ty in
-      Option.map
-        (fun instance -> children instance args)
-        (find instances need name)
+type primitive = Integer | Real | Character | Text | Boolean | Byte_sequence
 
 type argument =
   | Primitive
+  | Equal of primitive
+  | Elements of argument
   | Bound of int
   | Let of (int * argument) list * argument
   | Provided of {
@@ -57,6 +63,42 @@ type argument =
       provider : string;
       arguments : argument list;
     }
+
+(* Type checking and evidence selection must follow the same rule. The
+   prerequisites here are promises; expand them only at a call boundary. *)
+type selection =
+  | Builtin of argument
+  | List_equality of Types.t
+  | Instance of instance * Types.t list
+
+let select instances need ty =
+  let equal p = Some (Builtin (Equal p)) in
+  match (need, ty) with
+  | Comparable, (Int | Float | Char | String) -> Some (Builtin Primitive)
+  | Eq, Int -> equal Integer
+  | Eq, Float -> equal Real
+  | Eq, Char -> equal Character
+  | Eq, String -> equal Text
+  | Eq, Bytes -> equal Byte_sequence
+  | Eq, Named ("Bool", []) -> equal Boolean
+  | Eq, Named ("List", [ item ]) -> Some (List_equality item)
+  | _, Function _ -> None
+  | _ ->
+      let name, args = head ty in
+      Option.map (fun i -> Instance (i, args)) (find instances need name)
+
+let requirements instances need ty =
+  match select instances need ty with
+  | None -> None
+  | Some (Builtin _) -> Some []
+  | Some (List_equality _) -> Some [ [ Eq ] ]
+  | Some (Instance (i, _)) -> Some i.parameters
+
+let runtime needs =
+  List.concat_map
+    (fun (ty, promise) ->
+      List.map (fun op -> (ty, op)) (Types.operations promise))
+    needs
 
 (* A function can be called before we know which constraints it will
    generalize. Recursive uses and captures keep this same scope. *)
@@ -73,7 +115,7 @@ let arguments (resolved : t) use = resolved.(use)
 type request =
   | Use of (Types.t * need) list
   | Recursive of scope
-  | Ordering of Types.t
+  | Comparison of Types.t * need
 
 type site = {
   use : use;
@@ -90,7 +132,6 @@ type pending = {
 }
 
 let create () = { count = 0; next = 0; sites = [] }
-let runtime (_, need) = need <> Eq
 
 let fresh pending =
   pending.next <- pending.next + 1;
@@ -98,12 +139,12 @@ let fresh pending =
 
 let bind pending scope needs =
   let allocate pair = (pair, fresh pending) in
-  scope.bindings <- List.map allocate (List.filter runtime needs);
+  scope.bindings <- List.map allocate (runtime needs);
   List.map snd scope.bindings
 
 let ask pending ~enclosing ~inside at request =
   match request with
-  | Use needs when not (List.exists runtime needs) -> none
+  | Use [] -> none
   | _ ->
       let owner = List.hd (List.rev inside) in
       let use = pending.count + 1 in
@@ -140,44 +181,51 @@ let resolve pending instances ~mention =
                    "Midnite can't tell which implementation of `%s` to use in \
                     `%s`"
                    (constraint_name need) owner))
-      | (Int | Float | Char | String) when need = Comparable -> Primitive
-      | known ->
-          let name, args = head known in
-          let instance = Option.get (find instances need name) in
-          let arguments =
-            children instance args |> List.filter runtime |> List.map child
-          in
-          let { from_module; provider; _ } = instance in
-          if from_module = None then mention owner provider;
-          Provided { from_module; provider; arguments }
+      | known -> (
+          match select instances need known with
+          | None -> invalid_arg "Evidence: missing rule after checking"
+          | Some (Builtin arg) -> arg
+          | Some (List_equality item) -> Elements (child (item, Eq))
+          | Some (Instance (({ from_module; provider; _ } as rule), args)) ->
+              let arguments = List.map child (runtime (inputs rule args)) in
+              if from_module = None then mention owner provider;
+              Provided { from_module; provider; arguments })
     in
     (* Share compound prerequisites in the generated program too, not just
        during type checking. A reference to a parameter or an implementation
        with no arguments is already a name. *)
     let argument (ty, need) =
-      let locals = ref [] in
+      let locals = ref [] and shared = Hashtbl.create 4 in
       let child =
         Types.memoize_needs (fun visit key ->
             match provide visit key with
-            | Provided { arguments = _ :: _; _ } as value ->
-                let id = fresh pending in
-                locals := (id, value) :: !locals;
-                Bound id
+            | (Elements _ | Provided { arguments = _ :: _; _ }) as value -> (
+                (* Children already have names, so a key never contains a
+                   whole tree. Equal plans share even for distinct types. *)
+                match Hashtbl.find_opt shared value with
+                | Some id -> Bound id
+                | None ->
+                    let id = fresh pending in
+                    Hashtbl.add shared value id;
+                    locals := (id, value) :: !locals;
+                    Bound id)
             | value -> value)
       in
       let result = provide child (Types.resolve ty, need) in
       match !locals with [] -> result | locals -> Let (List.rev locals, result)
     in
-    let needs =
-      match request with
-      | Use needs -> List.filter runtime needs
-      | Recursive definition -> List.map fst definition.bindings
-      | Ordering ty -> (
-          match Types.resolve ty with
-          | Int | Float | Char | String -> []
-          | _ -> [ (ty, Comparable) ])
-    in
-    resolved.(use) <- List.map argument needs
+    resolved.(use) <-
+      (match request with
+      | Use needs -> List.map argument (runtime needs)
+      | Recursive definition ->
+          List.map (fun (key, _) -> argument key) definition.bindings
+      | Comparison (ty, need) -> (
+          (* The operator itself uses one operation, not a generic callee's
+             entire promise. Core has direct instructions for known scalars. *)
+          match argument (ty, need) with
+          | Primitive | Equal (Integer | Real | Character | Text | Boolean) ->
+              []
+          | arg -> [ arg ]))
   in
   List.iter supply (List.rev pending.sites);
   resolved

@@ -25,6 +25,7 @@ type Error =
   | ListenerLimit
   | ListenFailed(String)
   | DrainTimedOut
+# derives Eq
 ```
 
 Why the server couldn't start or stopped. `InvalidSettings` names the
@@ -55,6 +56,7 @@ Http.Server.describe(Http.Server.Denied("127.0.0.1:8080")) ==
 
 ```midnite
 type Settings = Settings(address : String, port : Int, max_connections : Int, max_active : Int, max_request_bytes : Int, max_response_bytes : Int, head_ms : Int, body_ms : Int, application_ms : Int, write_ms : Int, drain_ms : Int)
+# derives Eq
 ```
 
 Per-listener limits. Start with `local` and update the fields you need.

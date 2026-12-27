@@ -1,5 +1,5 @@
 module Library.TimeZoneTest exposing
-    ( Hit
+    ( Hit(..)
     , after_spring_jump
     , before_spring_jump
     , distinct_link

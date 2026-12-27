@@ -1,0 +1,20 @@
+import Projection exposing (first, read, second, through)
+
+
+fun paths(row) =
+    let
+        left = through(through(first(), second()), first())
+        right = through(first(), through(second(), first()))
+        other = through(first(), through(second(), second()))
+    in
+    [ read(left, row)() == 7
+    , read(right, row)() == 7
+    , read(other, row)() == 8
+    , left == right
+    , Some(left) == Some(right)
+    , List.contains?([left], ~element = right)
+    , List.contains?([left], ~element = other)
+    ]
+
+
+main = paths(Pair(Pair("a", Pair(fn () -> 7, fn () -> 8)), 0))

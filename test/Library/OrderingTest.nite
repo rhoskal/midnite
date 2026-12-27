@@ -1,5 +1,5 @@
 module Library.OrderingTest exposing
-    ( Relations
+    ( Relations(..)
     , character_order
     , code_point_order
     , date_keys

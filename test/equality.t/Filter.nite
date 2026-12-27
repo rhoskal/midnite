@@ -1,0 +1,32 @@
+module Filter exposing
+    ( Filter(..)
+    , accepts?
+    , first
+    , matches?
+    )
+
+import Interval as I
+import Projection as P
+
+
+type Filter<row, value> =
+    | In(P.Projection<row, value>, I.Interval<value>)
+    | Not(Filter<row, value>)
+
+
+fun first(low, high) =
+    In(P.first(), I.between(low, high))
+
+
+fun accepts?(filter, row) =
+    match filter with
+    | In(path, range) -> I.contains?(range, P.read(path, row))
+    | Not(other) -> not accepts?(other, row)
+    end
+
+
+fun matches?(
+    x : Filter<row, value>,
+    y : Filter<row, value>
+) : Bool where value : Comparable =
+    x == y

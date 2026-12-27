@@ -1,0 +1,39 @@
+import Key as K
+import Set
+
+
+type Job = Job(id : Int, run : () -> String)
+
+
+implement K.Numbered for Job = id
+
+
+fun id(job) =
+    job.id
+
+
+type Row<a> = Row(K.Key<a>)
+
+
+type Entry<a> = Entry(K.Key<a>, a)
+
+
+fun same?(x, y) =
+    Row(K.key(x)) == Row(K.key(y))
+
+
+fun unchanged?(x, y) =
+    Entry(K.key(x), x) == Entry(K.key(y), y)
+
+
+fun known?(x, y) =
+    Set.contains?(Set.from_list([K.key(x)]), ~element = K.key(y))
+
+
+main =
+    let
+        one = Job(id = 1, run = fn () -> "a")
+        other = Job(id = 1, run = fn () -> "b")
+        two = Job(id = 2, run = fn () -> "c")
+    in
+    [same?(one, other), same?(one, two), known?(one, other), known?(one, two)]

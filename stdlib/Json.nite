@@ -53,6 +53,9 @@ type Value =
 type Decimal = Decimal(String)
 
 
+implement Eq for Decimal
+
+
 ## The original number, including the sign, trailing zeros and exponent.
 ##
 ## ```

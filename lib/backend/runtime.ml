@@ -8,7 +8,10 @@ type helper =
   | To_int
   | Round
   | Float_to_string
-  | Equal
+  | Equal_scalar
+  | Equal_bytes
+  | Equal_list
+  | Equal_tail
   | Empty
   | Cons
   | List
@@ -63,7 +66,8 @@ type helper =
 let all =
   [
     In_range; Checked; Div; Mod; Pow; Shift_count; To_int; Round; Float_to_string;
-    Equal; Empty; Cons; List; Append; Bytes;
+    Equal_scalar; Equal_bytes; Equal_list; Equal_tail;
+    Empty; Cons; List; Append; Bytes;
     Length; Offset; Show; Difference; Take; Drop; Split; Unescape; Space; Trim_start; Trim_end;
     Case_map; To_upper; To_lower; Is_int; Is_float; Compare; Order; Relation;
     Perform; Step; Serial; Together; Map_jobs;
@@ -85,7 +89,10 @@ let name helper =
   | To_int -> "$int"
   | Round -> "$round"
   | Float_to_string -> "$float_to_string"
-  | Equal -> "$equal"
+  | Equal_scalar -> "$equal_scalar"
+  | Equal_bytes -> "$equal_bytes"
+  | Equal_list -> "$equal_list"
+  | Equal_tail -> "$equal_tail"
   | Empty -> "$empty"
   | Cons -> "$cons"
   | List -> "$list"
@@ -160,10 +167,10 @@ let requires helper =
   | Listen -> [ Host_request; List; Step ]
   | Env_get | File_kind | File_read | File_write | File_create | File_publish ->
       [ Host_request ]
-  | Host_request | Now | In_range | Mod | Shift_count | Float_to_string | Equal
-  | Empty | Cons | Bytes | Length | Offset | Unescape | Space | Case_map
-  | Is_float | Compare | Perform | Step | Relation | Together | Race | Pause
-  | Delay | Line_reader ->
+  | Host_request | Now | In_range | Mod | Shift_count | Float_to_string
+  | Equal_scalar | Equal_bytes | Equal_list | Equal_tail | Empty | Cons | Bytes
+  | Length | Offset | Unescape | Space | Case_map | Is_float | Compare | Perform
+  | Step | Relation | Together | Race | Pause | Delay | Line_reader ->
       []
 
 let source helper =
@@ -263,39 +270,39 @@ let source helper =
   return Number.isInteger(value) && !text.includes("e") ? text + ".0" : text;
 }
 |}
-  | Equal ->
-      (* The two values have the same type, so they are both numbers, both
-         booleans, both strings, both byte sequences, or both built by
-         constructors of one type. A constructed value is still taken apart
-         when compared with itself: a [NaN] inside is not equal to itself,
-         and whether two values share an object must not show.
-
-         Every part but the last is compared by a call, and the last by going
-         round the loop again. A list holds the rest of itself in its last
-         part, so comparing two lists takes no more stack for a long one than
-         for a short one. *)
-      {|function $equal(a, b) {
-  while (typeof a === "object") {
-    if (a.$ !== b.$) {
-      return false;
-    }
-    if (a.$ === "$bytes") {
-      return a.equals(b);
-    }
-    let last = "$";
-    for (const key in a) {
-      if (last !== "$" && !$equal(a[last], b[last])) {
-        return false;
-      }
-      last = key;
-    }
-    if (last === "$") {
-      return true;
-    }
-    a = a[last];
-    b = b[last];
-  }
+  | Equal_scalar -> {|function $equal_scalar(a, b) {
   return a === b;
+}
+|}
+  | Equal_bytes -> {|function $equal_bytes(a, b) {
+  return a.equals(b);
+}
+|}
+  | Equal_list ->
+      (* A shared element still has to pass its own equality test. *)
+      {|function $equal_list(equal, a, b) {
+  while (a.$ === "::" && b.$ === "::") {
+    if (!equal(a.$0, b.$0)) return false;
+    a = a.$1;
+    b = b.$1;
+  }
+  return a.$ === b.$;
+}
+|}
+  | Equal_tail ->
+      (* Only last fields pass on [turn]. A chain of final comparisons,
+         possibly across modules, reuses the first caller's two slots. *)
+      {|function $equal_tail(turn, equal, a, b) {
+  if (turn !== undefined) {
+    turn.a = a;
+    turn.b = b;
+    return equal;
+  }
+  turn = { a, b };
+  while (typeof equal === "function") {
+    equal = equal(turn.a, turn.b, turn);
+  }
+  return equal;
 }
 |}
   | Empty ->
@@ -504,7 +511,7 @@ function $literal(value, type) {
       "'"
     );
   }
-  return "<function>";
+  return type === "Function" ? "<function>" : "<value>";
 }
 
 function $show(value, type, types, limit = Infinity) {
@@ -552,7 +559,9 @@ function $show(value, type, types, limit = Infinity) {
       (* Equality has already been decided. For two large values, look for
          a useful public difference, not a second verdict. Limit the work
          even for a deliberately constructed Different with two identical,
-         heavily shared values. Neither traversal opens an opaque value. *)
+         heavily shared values. Neither traversal opens an imported opaque
+         value. A local type with its own equality can be displayed here,
+         but a difference in its representation proves nothing. *)
       {|function $excerpt(text, start = 0, count = 256n) {
   const rest = text.slice(start);
   const stop = $offset(rest, count);
@@ -583,7 +592,7 @@ function $difference(left, right, type, types) {
   function find(a, b, type, depth) {
     if (--remaining < 0 || depth > maxDepth) return null;
     if (typeof type === "string") {
-      if (a === b || type === "Function") return null;
+      if (a === b || type === "Function" || type === "Unknown") return null;
       if (type === "Bytes") {
         let index = 0;
         const end = Math.min(a.length, b.length);
@@ -627,7 +636,7 @@ function $difference(left, right, type, types) {
       return null;
     }
     const constructors = types[type[0]];
-    if (typeof constructors === "string") return null;
+    if (typeof constructors === "string" || constructors.$whole) return null;
     if (a.$ !== b.$) return [brief(a, type), brief(b, type)];
     const [written, parts, names] = constructors[a.$];
     for (let i = 0; i < parts.length && remaining > 0; i++) {

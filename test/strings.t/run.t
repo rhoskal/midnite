@@ -6,6 +6,7 @@ prints one the way it is written, also when it is all there is to print, and
   Report(codes = [44, 39, 128512], chars = ['a', 'é', '\n', '\t', '\'', '\\', '"', '\u{7}', '😀'], made = [Some('a'), Some('é'), None, None, None], text = "a!😀", same = True)
   $ midnite check library/chars.nite
   type Report = Report(codes : List<Int>, chars : List<Char>, made : List<Option<Char>>, text : String, same : Bool)
+  # derives Eq
   comma : Char
   quote : Char
   smile : Char
@@ -232,6 +233,7 @@ Read scores line by line and print a table, keeping the invalid entries.
   not an entry: Lin: x
   $ midnite check library/entries.nite
   type Entry = Entry(name : String, score : Int)
+  # derives Eq
   fun parse(line : String) : Option<Entry>
   fun row(entry : Entry) : String
   fun show(line : String) : String
@@ -393,18 +395,20 @@ function for numbers.
   Pair(["peach", "Zebra", "a"], [True, False, False])
   $ midnite check library/order.nite
   fun first_of(a : a, b : a) : a where a : Comparable
+  fun first_string(a : String, b : String) : String
+  fun first_int(a : Int, b : Int) : Int
   fun small?(c : Char) : Bool
   fun snake_case?(name : String) : Bool
   main : Pair<List<String>, List<Bool>>
 
-Even when called from JavaScript, `first_of` uses the order of Unicode
-code points, not the order of UTF-16 units.
+The wrapper for `String` supplies Unicode scalar order, not the order of
+UTF-16 units. The same `first_of` also works with an integer order.
 
   $ midnite build library/order.nite -o order/order.mjs
   Compiled library/order.nite to order/order.mjs
   $ node --input-type=module -e '
-  > import { first_of } from "./order/order.mjs";
-  > console.log(first_of("😀", "\uFF5E") === "\uFF5E", first_of(2n, 1n));
+  > import { first_string, first_int } from "./order/order.mjs";
+  > console.log(first_string("😀", "\uFF5E") === "\uFF5E", first_int(2n, 1n));
   > '
   true 1n
 

@@ -59,8 +59,10 @@ let quantified supply spelling =
   let name = { spelling; declared_by = None } in
   Variable (ref (Quantified (Some name, parameter supply [])))
 
+let operations = function Comparable -> [ Comparable; Eq ] | need -> [ need ]
+
 let covers held need =
-  List.mem need held || (need = Eq && List.mem Comparable held)
+  List.exists (fun promise -> List.mem need (operations promise)) held
 
 let including held need =
   if covers held need then held
@@ -145,44 +147,97 @@ let rename name ty =
 
 let specialize ty ~at = map ~name:Fun.id ~variable:(fun _ -> at) ty
 
-type unmet = { need : need; needed_by : t; missing : need; lacking : t }
+let constructor_fields ~arguments = function
+  | Function (fields, _, Named (_, parameters)) ->
+      let bind param arg =
+        match param with
+        | Variable v -> (v, arg)
+        | _ -> invalid_arg "Types: not a constructor parameter"
+      in
+      let bindings = List.map2 bind parameters arguments in
+      let variable v = List.assq v bindings in
+      List.map (map ~name:Fun.id ~variable) fields
+  | _ -> invalid_arg "Types: not a constructor"
+
+type step = { operation : need; head : string; index : int; requires : need }
+type missing = { missing : need; lacking : t; via : step list }
+type unmet = { need : need; needed_by : t; cause : missing }
 type failure = Mismatch | Infinite of t * t | Unmet of unmet
 
 exception Failed of failure
 
-type requirements = need -> t -> (t * need) list option
+type requirements = need -> t -> need list list option
 
-(* Two constraints can each ask for both again on the same argument, as
-   in [A] and [B] for [List<a>] where [a : A, a : B]. Nested lists must
-   not double the work at every level. Share by the identity of the type
-   node: two different variables with the same contents are not the same. *)
-module Needs = Hashtbl.Make (struct
-  type nonrec t = t * need
+(* Only the actual arguments can be visited. Keep their positions, even when
+   two arguments coincide or one of them needs no operations. *)
+let iter_inputs part parameters f =
+  match (part, parameters) with
+  | Named (head, args), _ ->
+      List.iteri
+        (fun index (arg, needs) ->
+          List.iter (fun need -> f head index (arg, need)) needs)
+        (List.combine args parameters)
+  | _, [] -> ()
+  | _ -> invalid_arg "Types: prerequisites on a type without arguments"
 
-  let equal (x, n) (y, m) = x == y && n = m
-  let hash = Hashtbl.hash
+module Variables = Hashtbl.Make (struct
+  type t = variable ref
+
+  let equal = ( == )
+
+  let hash v =
+    match !v with
+    | Unsolved (_, p) | Rigid (_, _, p) | Quantified (_, p) -> p.number
+    | Solved _ | Separate _ -> assert false
 end)
 
+(* All the operations on one application ask about the same immediate
+   arguments. Share the answers *there*, not in one table hashing entire
+   types. Otherwise e.g. thousands of separately instantiated Pair<Int, Int>
+   collide in one bucket. Only variables must be shared across paths. *)
 let memoize_needs reduce =
-  let seen = Needs.create 8 in
-  let rec visit (ty, need) =
-    let key = (resolve ty, need) in
-    match Needs.find_opt seen key with
-    | Some result -> result
-    | None ->
-        let result = reduce visit key in
-        Needs.add seen key result;
-        result
+  let variables = Variables.create 4 in
+  let rec visit siblings (ty, need) =
+    let part = resolve ty in
+    let lookup =
+      match part with
+      | Variable v -> (
+          match Variables.find_opt variables v with
+          | Some node -> node
+          | None ->
+              let node = cache part in
+              Variables.add variables v node;
+              node)
+      | _ -> (
+          match List.assq_opt part !siblings with
+          | Some node -> node
+          | None ->
+              let node = cache part in
+              siblings := (part, node) :: !siblings;
+              node)
+    in
+    lookup need
+  and cache part =
+    let answers = ref [] and children = ref [] in
+    fun need ->
+      match List.assoc_opt need !answers with
+      | Some result -> result
+      | None ->
+          let result = reduce (visit children) (part, need) in
+          answers := (need, result) :: !answers;
+          result
   in
-  visit
+  visit (ref [])
 
 (* Reduce a constraint on a known type to the constraints on its arguments.
    An implementation can ask for different constraints, or none at all. *)
 let outstanding ~requirements need ty =
-  let exception Missing of need * t in
+  let exception Missing of missing in
   let pending = ref [] in
   let reduce visit (part, need) =
-    let unmet () = raise (Missing (need, part)) in
+    let unmet () =
+      raise (Missing { missing = need; lacking = part; via = [] })
+    in
     match part with
     | Variable { contents = Unsolved _ } -> pending := (part, need) :: !pending
     | Variable { contents = Rigid (_, _, p) | Quantified (_, p) } ->
@@ -191,12 +246,18 @@ let outstanding ~requirements need ty =
     | _ -> (
         match requirements need part with
         | None -> unmet ()
-        | Some children -> List.iter visit children)
+        | Some parameters ->
+            iter_inputs part parameters
+              (fun head index ((_, requires) as pair) ->
+                try visit pair
+                with Missing cause ->
+                  let step = { operation = need; head; index; requires } in
+                  raise (Missing { cause with via = step :: cause.via })))
   in
   try
     memoize_needs reduce (ty, need);
     Ok (List.rev !pending)
-  with Missing (need, lacking) -> Error (need, lacking)
+  with Missing cause -> Error cause
 
 let unification ~commit ~requirements expected actual =
   (* Every change made so far, most recent first, with what it replaced. *)
@@ -233,10 +294,8 @@ let unification ~commit ~requirements expected actual =
     in
     let require need =
       match outstanding ~requirements need ty with
-      | Error (missing, lacking) ->
-          raise
-            (Failed
-               (Unmet { need; needed_by = Variable variable; missing; lacking }))
+      | Error cause ->
+          raise (Failed (Unmet { need; needed_by = Variable variable; cause }))
       | Ok pending ->
           List.iter
             (function
@@ -388,7 +447,10 @@ let instance_needs ~requirements = function
       let found = ref [] in
       let reduce visit = function
         | Variable v, need -> found := add v need !found
-        | part, need -> Option.iter (List.iter visit) (requirements need part)
+        | part, need ->
+            Option.iter
+              (fun ps -> iter_inputs part ps (fun _ _ -> visit))
+              (requirements need part)
       in
       List.iter (memoize_needs reduce) asked;
       List.concat_map

@@ -21,6 +21,7 @@ type Error =
   | InvalidFormat
   | InvalidTime
   | UnsupportedPrecision
+# derives Eq
 ```
 
 Why a time couldn't be made.
@@ -38,6 +39,7 @@ Time.parse("09:30:00.1234567890") == Err(Time.UnsupportedPrecision)
 
 ```midnite
 type Time
+implement Eq for Time
 implement Comparable for Time
 ```
 

@@ -1,0 +1,44 @@
+module RulesTest exposing
+    ( after_wait
+    )
+
+import Filter
+import Key
+import Task
+import Test
+
+
+type Job = Job(id : Int, run : () -> Int)
+
+
+implement Key.Numbered for Job = id
+
+
+fun id(job) =
+    job.id
+
+
+fun key(n) =
+    Key.key(Job(id = n, run = fn () -> 1 div 0))
+
+
+# Keep both operations across a possible wait. Empty intervals use the
+# order, nonempty ones also compare the endpoints for equality.
+fun same?(a, b, c, d) =
+    let
+        left = Filter.first(a, b)
+        right = Filter.first(c, d)
+        Unit = Task.yield()
+    in
+    left == right
+
+
+fun after_wait() =
+    Task.simulate(
+        fn () ->
+            [ same?(key(4), key(2), key(3), key(1))
+            , same?(key(1), key(2), key(1), key(2))
+            , same?(key(1), key(2), key(1), key(3))
+            ]
+    )
+    |> Test.equal(~expected = [True, True, False])

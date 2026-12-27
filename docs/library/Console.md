@@ -20,6 +20,7 @@ type Error =
   | ReadFailed
   | OutputClosed
   | WriteFailed
+# derives Eq
 ```
 
 Why an operation on the console failed.

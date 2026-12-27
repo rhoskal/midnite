@@ -141,6 +141,38 @@ main = (fn (_, _) -> 1)(2, 3)|});
                [ unused "x" ]
                "main = Pair((fn (x) -> 0)(2), (fn (x) -> x)(1))");
         ] );
+      ( "recursive-equality",
+        [
+          test_case "a generic provider comparing its whole inputs" `Quick
+            (findings
+               [ ("recursive-equality", "x == y") ]
+               {|type Tag<a> = Tag(a)
+implement Eq for Tag<a> where a : Eq = same?
+fun same?(x,y) = x == y
+main = 0|});
+          test_case "comparing one input to itself" `Quick
+            (findings
+               [ ("recursive-equality", "x == x") ]
+               {|type Tag = Tag(Int)
+implement Eq for Tag = same?
+fun same?(x,_) = x == x
+main = 0|});
+          test_case "a concrete provider, even reversed or negated" `Quick
+            (findings
+               [ ("recursive-equality", "y /= x") ]
+               {|type Tag = Tag(Int)
+implement Eq for Tag = same?
+fun same?(x : Tag, y : Tag) = if True then not (y /= x) else False
+main = 0|});
+          test_case "comparing smaller values and ordinary generic equality"
+            `Quick
+            (findings []
+               {|type Tree = Node(List<Tree>)
+implement Eq for Tree = same?
+fun same?(x,y) = let Node(xs) = x Node(ys) = y in xs == ys
+fun other?(x,y) = x == y
+main = 0|});
+        ] );
       ( "library",
         [
           test_case "the embedded standard library is clean" `Quick (fun () ->

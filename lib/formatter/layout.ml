@@ -588,8 +588,11 @@ let implementation c (impl : implementation) =
     | None -> target
     | Some where -> group (target +/ nest 8 where)
   in
-  let head = lhs +^ take c "=" in
-  rhs head (next c)
+  match impl.provider with
+  | None -> lhs
+  | Some _ ->
+      let head = lhs +^ take c "=" in
+      rhs head (next c)
 
 let exposing c ~header start = function
   | [] -> start
