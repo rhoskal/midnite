@@ -21,6 +21,8 @@ module Int.Wide exposing
     , Wide
     , abs
     , add
+    , cancel_common
+    , compare_products
     , digit_count
     , divide
     , from_int
@@ -40,6 +42,7 @@ import Int
 import List
 import Option exposing (Option(..))
 import Order
+import Pair exposing (Pair(..))
 import Result exposing (Result(..))
 import Rounding
 import String
@@ -59,14 +62,10 @@ foreign type Wide
 ## make it smaller.
 ##
 ## Leave room for intermediate results when building a type of your own.
-## To order fractions with positive denominators, for example, compare
-## the two cross-products. Both fit if each numerator and denominator has
-## at most 2,048 digits. Never treat a failed comparison as a tie: a set
-## or map would count two different keys as one.
-##
-## To add the fractions, 2,047 digits per part leaves room for the sum
-## of the cross-products too. Reduce the result before checking it against
-## your own limit.
+## For example, adding two fractions with up to 2,047 digits per part
+## leaves room for the sum of their cross-products. Reduce the answer
+## before checking it against your own limit. To compare products without
+## keeping them, use `compare_products` instead.
 ##
 ## ```
 ## Int.Wide.max_digits == 4096
@@ -120,6 +119,26 @@ fun compare(left : Wide, right : Wide) : Order.Order =
 
 
 foreign fun order(left : Wide, right : Wide) : Order.Order
+
+
+## Compare `a * b` with `c * d` given `Pair(a, b)` and `Pair(c, d)`.
+## The products needn't fit in a `Wide`. For example, to order two
+## fractions with positive denominators, compare their cross-products.
+## Never turn a failed multiplication into a tie: a set or map would
+## count two different keys as one.
+##
+## ```
+## (let
+##    a = Int.Wide.from_int(2)
+##    b = Int.Wide.from_int(3)
+##    c = Int.Wide.from_int(4)
+##    d = Int.Wide.from_int(5)
+##  in Int.Wide.compare_products(Pair(a, d), Pair(c, b))) == Order.Less
+## ```
+foreign fun compare_products(
+    left : Pair<Wide, Wide>,
+    right : Pair<Wide, Wide>
+) : Order.Order
 
 
 ## Narrow the number, or give `None` if it doesn't fit in an `Int`.
@@ -297,14 +316,34 @@ foreign fun quotient(left : Wide, right : Wide) : Wide
 foreign fun remainder(left : Wide, right : Wide) : Wide
 
 
+## Divide both integers by their greatest common divisor, keeping their
+## signs. Two zeros stay as they are. Use this to cancel common factors
+## before a multiplication without a rounding step.
+##
+## ```
+## Int.Wide.cancel_common(Int.Wide.from_int(-18), Int.Wide.from_int(24))
+##   == Pair(Int.Wide.from_int(-3), Int.Wide.from_int(4))
+## ```
+fun cancel_common(left : Wide, right : Wide) : Pair<Wide, Wide> =
+    if left == one or right == one then
+        Pair(left, right)
+    else
+        let
+            factor = gcd(left, right)
+        in
+        if factor <= one then
+            Pair(left, right)
+        else
+            Pair(quotient(left, factor), quotient(right, factor))
+
+
 ## The nonnegative greatest common divisor. Two zeros give zero.
 ##
 ## ```
 ## Int.Wide.gcd(Int.Wide.from_int(-24), Int.Wide.from_int(18)) == Int.Wide.from_int(6)
 ## ```
 fun gcd(left : Wide, right : Wide) : Wide =
-    abs(left)
-    |> common(abs(right))
+    common(abs(left), abs(right))
 
 
 # Both arguments are nonnegative. Backends can batch Euclidean steps.

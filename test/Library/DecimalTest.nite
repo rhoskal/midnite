@@ -1,5 +1,6 @@
 module Library.DecimalTest exposing
     ( addition_and_subtraction
+    , as_ratio
     , cancelled_digits
     , canonical_text
     , compounding
@@ -16,9 +17,12 @@ module Library.DecimalTest exposing
     , product_limits
     , unit_round_trip
     , value_limits
+    , wide_limits
+    , wide_units
     )
 
 import Decimal as D
+import Int.Wide as W
 import Rounding exposing (Mode(..))
 import Set
 import Support.Table as Table
@@ -398,6 +402,62 @@ fun unit_round_trip() =
             |> Test.equal(~expected = [Ok(n), Ok(n), Ok(n)])
     in
     Table.each([Int.min_value, -50, -1, 0, 1, 50, Int.max_value], check)
+
+
+fun as_ratio() =
+    let
+        fun unpack(text) =
+            let
+                Ok(x) <- D.from_string(text)
+                Pair(n, d) = D.as_ratio(x)
+            in
+            Ok(Pair(W.to_string(n), W.to_string(d)))
+    in
+    Table.examples(
+        [ Pair("-0.000", Ok(Pair("0", "1")))
+        , Pair("-1250e-3", Ok(Pair("-5", "4")))
+        , Pair("0.125", Ok(Pair("1", "8")))
+        , Pair(tiny, Ok(Pair("1", "1" <> String.repeat("0", ~times = D.max_places))))
+        ],
+        unpack
+    )
+
+
+fun wide_limits() =
+    let
+        fun check() =
+            let
+                Ok(n) <- W.power_of_ten(D.max_whole_digits + D.max_places)
+            in
+            Ok(
+                [ D.from_wide_units(n, ~places = D.max_places)
+                , D.from_wide_units(W.negate(n), ~places = 0)
+                , D.from_wide_units(n, ~places = D.max_places + 1)
+                ]
+            )
+    in
+    check()
+    |> Test.equal(
+        ~expected = Ok([Err(D.TooLarge), Err(D.TooLarge), Err(D.InvalidPlaces)])
+    )
+
+
+fun wide_units() =
+    let
+        places = D.max_places
+
+        fun round_trip(text) =
+            let
+                Ok(x) <- D.from_string(text)
+                Ok(n) <- D.to_wide_units(x, ~places, ~rounding = Exact)
+            in
+            D.from_wide_units(n, ~places)
+            |> Result.map(D.to_string)
+
+        fun check(text) =
+            Test.equal(round_trip(text), ~expected = Ok(text))
+    in
+    Table.each(["0", "-42", whole, tiny, largest, "-" <> largest], check)
 
 
 fun integer_range() =

@@ -151,6 +151,7 @@ The reference of the standard library comes out of the compiler.
   Option.md
   Order.md
   Pair.md
+  Rational.md
   Result.md
   Rounding.md
   Set.md
@@ -481,7 +482,7 @@ An empty project isn't a passing test run. The library is selected alone.
 The examples of the standard library hold.
 
   $ midnite test --library
-  The 530 examples of the standard library are `True`
+  The 565 examples of the standard library are `True`
 
 Every page is written beside the index, so no module can have its name.
 

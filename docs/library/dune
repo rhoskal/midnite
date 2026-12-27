@@ -135,6 +135,11 @@
 (rule
  (alias runtest)
  (action
+  (diff Rational.md generated/Rational.md)))
+
+(rule
+ (alias runtest)
+ (action
   (diff Result.md generated/Result.md)))
 
 (rule

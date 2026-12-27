@@ -123,6 +123,9 @@ type helper =
       *)
   | Order
       (** [$order(a, b)]: the primitive implementation of [Order.compare]. *)
+  | Compare_products
+      (** [$compare_products(left, right)]: order the exact products of two
+          pairs of [Wide] factors without narrowing either product. *)
   | Relation
       (** [$relation(compare, a, b)]: the sign to test against zero at a
           relational operator. *)

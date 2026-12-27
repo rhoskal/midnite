@@ -17,10 +17,12 @@ module Decimal exposing
     , Error(..)
     , abs
     , add
+    , as_ratio
     , divide
     , from_int
     , from_string
     , from_units
+    , from_wide_units
     , max_input_length
     , max_places
     , max_whole_digits
@@ -32,6 +34,7 @@ module Decimal exposing
     , to_int
     , to_string
     , to_units
+    , to_wide_units
     )
 
 import Char
@@ -55,10 +58,10 @@ import Unit exposing (Unit(..))
 ## Decimal.from_string("-0.0") == Ok(Decimal.from_int(0))
 ## Decimal.from_int(-10) < Decimal.from_int(-2)
 ## ```
-type Decimal = Decimal(units : Wide, places : Int)
+type Decimal = Decimal(units : Wide, places : Int, divisor : Wide)
 
 
-# units / 10^places, with the fewest nonnegative places.
+# units / divisor, where divisor is ten to the fewest nonnegative places.
 implement Eq for Decimal
 
 
@@ -121,39 +124,14 @@ type Error =
 zero = W.from_int(0)
 
 
-# When signs or zeros decide, the order of the coefficients is enough.
 fun compare(left : Decimal, right : Decimal) : Order.Order =
-    if
-        left.places == right.places
-            or left.units == zero
-            or right.units == zero
-            or (left.units < zero) /= (right.units < zero)
-    then
+    if left.places == right.places then
         Order.compare(left.units, right.units)
-    else if left.units < zero then
-        magnitudes(right, left)
     else
-        magnitudes(left, right)
-
-
-# Compare the positions of the leading digits, then the digits themselves.
-# At the same position a proper prefix is smaller: the longer coefficient
-# has more fractional places, so its last digit can't be zero.
-fun magnitudes(left : Decimal, right : Decimal) : Order.Order =
-    let
-        a =
-            W.abs(left.units)
-            |> W.to_string()
-        b =
-            W.abs(right.units)
-            |> W.to_string()
-        first = String.length(a) - left.places
-        second = String.length(b) - right.places
-    in
-    if first == second then
-        Order.compare(a, b)
-    else
-        Order.compare(first, second)
+        W.compare_products(
+            Pair(left.units, right.divisor),
+            Pair(right.units, left.divisor)
+        )
 
 
 ## Make a decimal from a whole number without losing any digits.
@@ -162,7 +140,7 @@ fun magnitudes(left : Decimal, right : Decimal) : Order.Order =
 ## Decimal.from_int(Int.min_value) |> Decimal.to_string() == "-9223372036854775808"
 ## ```
 fun from_int(n : Int) : Decimal =
-    Decimal(units = W.from_int(n), places = 0)
+    Decimal(units = W.from_int(n), places = 0, divisor = W.from_int(1))
 
 
 one = from_int(1)
@@ -175,13 +153,14 @@ fun valid_places?(places : Int) : Bool =
 # Each coefficient has at most 2,000 digits. Sums after alignment need at
 # most 2,001, products 4,000. These are bounds on the work, not extra
 # restrictions on which results fit.
-fun translate(error : W.Error) : Error =
-    match error with
-    | W.DivisionByZero -> DivisionByZero
-    | W.Inexact -> Inexact
-    | W.InvalidFormat -> InvalidFormat
-    | W.TooManyDigits -> TooLarge
-    | W.NegativeExponent -> InvalidPlaces
+fun wide(result : Result<Wide, W.Error>) : Result<Wide, Error> =
+    match result with
+    | Ok(n) -> Ok(n)
+    | Err(W.DivisionByZero) -> Err(DivisionByZero)
+    | Err(W.Inexact) -> Err(Inexact)
+    | Err(W.InvalidFormat) -> Err(InvalidFormat)
+    | Err(W.TooManyDigits) -> Err(TooLarge)
+    | Err(W.NegativeExponent) -> Err(InvalidPlaces)
     end
 
 
@@ -196,6 +175,16 @@ fun check_size(digits : Int, ~places : Int) : Result<Unit, Error> =
         Ok(Unit)
 
 
+# Keep the checked power so comparison and conversion to a fraction are total.
+fun canonical(units : Wide, ~places : Int) : Result<Decimal, Error> =
+    let
+        Ok(divisor) <-
+            W.power_of_ten(places)
+            |> wide()
+    in
+    Ok(Decimal(units, places, divisor))
+
+
 # Try a single zero first. Double the step on success and halve it on a
 # remainder, so a long run of zeros doesn't take one division per digit.
 fun normalise(units : Wide, ~places : Int) : Result<Decimal, Error> =
@@ -207,7 +196,7 @@ fun normalise(units : Wide, ~places : Int) : Result<Decimal, Error> =
                         W.digit_count(n)
                         |> check_size(~places = left)
                 in
-                Ok(Decimal(units = n, places = left))
+                canonical(n, ~places = left)
             else
                 let
                     width =
@@ -217,12 +206,15 @@ fun normalise(units : Wide, ~places : Int) : Result<Decimal, Error> =
                             step
                     Ok(factor) <-
                         W.power_of_ten(width)
-                        |> Result.map_error(translate)
+                        |> wide()
                 in
-                match W.divide(n, factor, ~rounding = Rounding.Exact) with
+                match
+                    W.divide(n, factor, ~rounding = Rounding.Exact)
+                    |> wide()
+                with
                 | Ok(shorter) -> strip(shorter, ~left = left - width, ~step = width * 2)
-                | Err(W.Inexact) -> strip(n, ~left, ~step = width div 2)
-                | Err(problem) -> Err(translate(problem))
+                | Err(Inexact) -> strip(n, ~left, ~step = width div 2)
+                | Err(problem) -> Err(problem)
                 end
     in
     if units == zero then
@@ -239,11 +231,34 @@ fun normalise(units : Wide, ~places : Int) : Result<Decimal, Error> =
 ## Decimal.from_units(0, ~places = -1) == Err(Decimal.InvalidPlaces)
 ## ```
 fun from_units(units : Int, ~places : Int) : Result<Decimal, Error> =
+    W.from_int(units)
+    |> from_wide_units(~places)
+
+
+## Like `from_units`, for counts that can outgrow an `Int`. The decimal
+## limits still apply, even when the count fits in a `Wide`.
+##
+## ```
+## Int.Wide.negate(Int.Wide.from_int(Int.min_value))
+##   |> Decimal.from_wide_units(~places = 2)
+##   |> Result.map(Decimal.to_string) == Ok("92233720368547758.08")
+## ```
+fun from_wide_units(units : Wide, ~places : Int) : Result<Decimal, Error> =
     if valid_places?(places) then
-        W.from_int(units)
-        |> normalise(~places)
+        normalise(units, ~places)
     else
         Err(InvalidPlaces)
+
+
+## The signed numerator and positive denominator in lowest terms.
+## To calculate with the fraction, use `Rational.from_decimal`.
+##
+## ```
+## Decimal.from_string("-1.2500") |> Result.map(Decimal.as_ratio)
+##   == Ok(Pair(Int.Wide.from_int(-5), Int.Wide.from_int(4)))
+## ```
+fun as_ratio(number : Decimal) : Pair<Wide, Wide> =
+    W.cancel_common(number.units, number.divisor)
 
 
 # Once an exponent is this large, even moving the point across the entire
@@ -321,9 +336,9 @@ fun coefficient(
                 Ok(units) <-
                     signed <> String.repeat("0", ~times = larger(-scale, 0))
                     |> W.from_string()
-                    |> Result.map_error(translate)
+                    |> wide()
             in
-            Ok(Decimal(units, places = larger(scale, 0)))
+            canonical(units, ~places = larger(scale, 0))
 
 
 fun parse(text : String, ~negative : Bool) : Result<Decimal, Error> =
@@ -387,7 +402,7 @@ fun from_string(text : String) : Result<Decimal, Error> =
 ## Decimal.from_int(42) |> Decimal.negate() == Decimal.from_int(-42)
 ## ```
 fun negate(number : Decimal) : Decimal =
-    Decimal(units = W.negate(number.units), places = number.places)
+    Decimal(..number, units = W.negate(number.units))
 
 
 ## The magnitude of a number.
@@ -396,7 +411,7 @@ fun negate(number : Decimal) : Decimal =
 ## Decimal.from_string("-0.75") |> Result.map(Decimal.abs) == Decimal.from_string("0.75")
 ## ```
 fun abs(number : Decimal) : Decimal =
-    Decimal(units = W.abs(number.units), places = number.places)
+    Decimal(..number, units = W.abs(number.units))
 
 
 fun larger(left : Int, right : Int) : Int =
@@ -413,10 +428,10 @@ fun shift(n : Wide, ~by : Int) : Result<Wide, Error> =
         let
             Ok(factor) <-
                 W.power_of_ten(by)
-                |> Result.map_error(translate)
+                |> wide()
         in
         W.multiply(n, factor)
-        |> Result.map_error(translate)
+        |> wide()
 
 
 ## Add exactly. Each sum must fit, even if a later subtraction would
@@ -435,7 +450,7 @@ fun add(left : Decimal, right : Decimal) : Result<Decimal, Error> =
         Ok(b) <- shift(right.units, ~by = places - right.places)
         Ok(units) <-
             W.add(a, b)
-            |> Result.map_error(translate)
+            |> wide()
     in
     normalise(units, ~places)
 
@@ -462,7 +477,7 @@ fun multiply(left : Decimal, right : Decimal) : Result<Decimal, Error> =
     let
         Ok(units) <-
             W.multiply(left.units, right.units)
-            |> Result.map_error(translate)
+            |> wide()
     in
     normalise(units, ~places = left.places + right.places)
 
@@ -487,7 +502,7 @@ fun quotient(
             Ok(bottom) <- shift(right.units, ~by = larger(-by, 0))
         in
         W.divide(top, bottom, ~rounding)
-        |> Result.map_error(translate)
+        |> wide()
 
 
 ## Divide by a signed number and round once to `places` digits after the
@@ -536,6 +551,22 @@ fun round(
         divide(number, one, ~places, ~rounding)
 
 
+## Count units as a wide integer, rounding once. The count needn't fit
+## in an `Int`. Use zero places for a whole number.
+##
+## ```
+## (let Ok(x) <- Decimal.from_string("92233720368547758.08")
+##  in Decimal.to_wide_units(x, ~places = 2, ~rounding = Rounding.Exact))
+##   == Ok(Int.Wide.negate(Int.Wide.from_int(Int.min_value)))
+## ```
+fun to_wide_units(
+    number : Decimal,
+    ~places : Int,
+    ~rounding : Rounding.Mode
+) : Result<Wide, Error> =
+    quotient(number, one, ~places, ~rounding)
+
+
 ## Count units at the requested places, rounding once. For example, use
 ## two places to convert dollars to cents. `Inexact` comes before `IntOverflow`.
 ##
@@ -549,7 +580,7 @@ fun to_units(
     ~rounding : Rounding.Mode
 ) : Result<Int, Error> =
     let
-        Ok(units) <- quotient(number, one, ~places, ~rounding)
+        Ok(units) <- to_wide_units(number, ~places, ~rounding)
     in
     match W.to_int(units) with
     | Some(n) -> Ok(n)

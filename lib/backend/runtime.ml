@@ -41,6 +41,7 @@ type helper =
   | Read_float64
   | Compare
   | Order
+  | Compare_products
   | Relation
   | Perform
   | Step
@@ -78,7 +79,7 @@ let all =
     Equal_scalar; Equal_bytes; Equal_list; Equal_tail;
     Empty; Cons; List; Append; Bytes;
     Length; Offset; Show; Difference; Take; Drop; Split; Unescape; Space; Trim_start; Trim_end;
-    Case_map; To_upper; To_lower; Is_int; Read_float64; Compare; Order; Relation;
+    Case_map; To_upper; To_lower; Is_int; Read_float64; Compare; Order; Compare_products; Relation;
     Perform; Step; Serial; Together; Map_jobs;
     Race; Supervise; Pause; Delay; Ensure; Scheduler; Schedule; Sleep; Run;
     Arguments; Now; Line_reader; Write_line;
@@ -131,6 +132,7 @@ let name helper =
   | Read_float64 -> "$read_float64"
   | Compare -> "$compare"
   | Order -> "$order"
+  | Compare_products -> "$compare_products"
   | Relation -> "$relation"
   | Perform -> "$perform"
   | Step -> "$step"
@@ -176,6 +178,7 @@ let requires helper =
   | Trim_start | Trim_end -> [ Space ]
   | To_upper | To_lower -> [ Case_map ]
   | Order -> [ Compare ]
+  | Compare_products -> [ Order ]
   | Serial -> [ Step ]
   | Ensure | Scheduler -> [ Arithmetic_error; Step ]
   | Map_jobs | Arguments -> [ List ]
@@ -955,6 +958,13 @@ const $greater = { $: "Greater" };
 function $order(a, b) {
   const difference = $compare(a, b);
   return difference < 0 ? $less : difference > 0 ? $greater : $tie;
+}
+|}
+  | Compare_products ->
+      (* Each temporary has at most twice Wide's digit limit. Neither
+         becomes a Wide value or enters another arithmetic operation. *)
+      {|function $compare_products(left, right) {
+  return $order(left.$0 * left.$1, right.$0 * right.$1);
 }
 |}
   | Relation ->

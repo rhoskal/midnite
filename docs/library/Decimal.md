@@ -19,10 +19,12 @@ to keep and what to do with the rest.
 - `Error`: `InputTooLong` and `InvalidFormat` concern the input text. `TooPrecise` and `TooLarge` concern the number after removing redundant zeros. If both limits are exceeded, `TooPrecise` comes first.
 - `abs`: The magnitude of a number.
 - `add`: Add exactly. Each sum must fit, even if a later subtraction would bring it back in range.
+- `as_ratio`: The signed numerator and positive denominator in lowest terms. To calculate with the fraction, use `Rational.from_decimal`.
 - `divide`: Divide by a signed number and round once to `places` digits after the point. Choose the final places directly: rounding twice can change the answer. A zero divisor gives `DivisionByZero` even for invalid places.
 - `from_int`: Make a decimal from a whole number without losing any digits.
 - `from_string`: Read the whole string exactly. Write an optional `-`, one or more digits `0` to `9`, optionally a point and more digits, then an optional exponent (`e` or `E`, optional `+` or `-`, and digits). Leading zeros are fine. No spaces, underscores or suffixes.
 - `from_units`: Read a signed count of units. At two places, for example, each unit is one hundredth. The number doesn't retain the width for printing.
+- `from_wide_units`: Like `from_units`, for counts that can outgrow an `Int`. The decimal limits still apply, even when the count fits in a `Wide`.
 - `max_input_length`: The maximum length of the input to `from_string`, in characters. This counts everything, including the sign, point, exponent and all zeros.
 - `max_places`: The maximum number of places after the point. Every `~places` argument must be between zero and this limit, inclusive.
 - `max_whole_digits`: The maximum number of digits before the point. The magnitude must be strictly less than ten to this power.
@@ -34,6 +36,7 @@ to keep and what to do with the rest.
 - `to_int`: Round to a signed 64-bit integer. Use `Rounding.Exact` to require a whole number.
 - `to_string`: Write the number exactly without an exponent. Whole numbers have no point, and fractional parts have no trailing zeros. The result has at most 2,002 characters, including a possible sign and point.
 - `to_units`: Count units at the requested places, rounding once. For example, use two places to convert dollars to cents. `Inexact` comes before `IntOverflow`.
+- `to_wide_units`: Count units as a wide integer, rounding once. The count needn't fit in an `Int`. Use zero places for a whole number.
 
 ## `Decimal`
 
@@ -110,6 +113,20 @@ bring it back in range.
  in Decimal.add(a, b)) == Decimal.from_string("0.3")
 ```
 
+## `as_ratio`
+
+```midnite
+fun as_ratio(number : Decimal) : Pair<Wide, Wide>
+```
+
+The signed numerator and positive denominator in lowest terms.
+To calculate with the fraction, use `Rational.from_decimal`.
+
+```
+Decimal.from_string("-1.2500") |> Result.map(Decimal.as_ratio)
+  == Ok(Pair(Int.Wide.from_int(-5), Int.Wide.from_int(4)))
+```
+
 ## `divide`
 
 ```midnite
@@ -176,6 +193,21 @@ one hundredth. The number doesn't retain the width for printing.
 ```
 Decimal.from_units(1990, ~places = 2) == Decimal.from_string("19.9")
 Decimal.from_units(0, ~places = -1) == Err(Decimal.InvalidPlaces)
+```
+
+## `from_wide_units`
+
+```midnite
+fun from_wide_units(units : Wide, ~places : Int) : Result<Decimal, Error>
+```
+
+Like `from_units`, for counts that can outgrow an `Int`. The decimal
+limits still apply, even when the count fits in a `Wide`.
+
+```
+Int.Wide.negate(Int.Wide.from_int(Int.min_value))
+  |> Decimal.from_wide_units(~places = 2)
+  |> Result.map(Decimal.to_string) == Ok("92233720368547758.08")
 ```
 
 ## `max_input_length`
@@ -330,4 +362,19 @@ two places to convert dollars to cents. `Inexact` comes before `IntOverflow`.
 ```
 (let Ok(x) <- Decimal.from_string("19.995") in
    Decimal.to_units(x, ~places = 2, ~rounding = Rounding.NearestEven)) == Ok(2000)
+```
+
+## `to_wide_units`
+
+```midnite
+fun to_wide_units(number : Decimal, ~places : Int, ~rounding : Rounding.Mode) : Result<Wide, Error>
+```
+
+Count units as a wide integer, rounding once. The count needn't fit
+in an `Int`. Use zero places for a whole number.
+
+```
+(let Ok(x) <- Decimal.from_string("92233720368547758.08")
+ in Decimal.to_wide_units(x, ~places = 2, ~rounding = Rounding.Exact))
+  == Ok(Int.Wide.negate(Int.Wide.from_int(Int.min_value)))
 ```
