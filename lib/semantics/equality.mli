@@ -8,11 +8,10 @@ type blocked = {
   head : string;
   constructor : string;
   field : int;  (** Zero-based field index in the constructor. *)
-  missing : Types.need;
-  lacking : Types.t;
+  cause : Types.missing;
 }
-(** A field of [constructor] prevents equality on [head]. With the given
-    parameters, [lacking] cannot supply [missing]. *)
+(** A field of [constructor] prevents equality on [head]. [cause] records the
+    unmet prerequisite of that field. *)
 
 type 'a provider = private {
   instance : Evidence.instance;

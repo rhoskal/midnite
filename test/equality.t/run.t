@@ -71,7 +71,7 @@ version never has to see either field or its prerequisites' providers.
   $ grep -E 'error:|hint:|this field' log
   opaque/Filter.nite:33:18: error: this `Eq` implementation can't compare all the fields of `Filter`
       |                                    ^^^^^^^^^^^^^^^^^ this field of `In` needs `Eq`
-  hint: replace `v : Eq` with `v : Comparable` in the implementation's `where` clause
+  hint: `Eq` for `I.Interval<a>` needs `a : Comparable`; replace `v : Eq` with `v : Comparable` in the implementation's `where` clause
 
 Use keys from a third module as endpoints. The Ordered evaluator runs this
 same suite with trimmed frames. The filter needs the order for empty ranges
@@ -98,11 +98,11 @@ written constraint and an inferred one, with the same library in scope.
   >   midnite check bad.nite > log 2>&1 && exit 1
   >   grep 'hint:' log || exit 1
   > done
-  hint: there is no implementation of `Comparable` for `Bool`
-  hint: there is no implementation of `Comparable` for `Bool`
-  hint: there is no implementation of `Comparable` for `Bool`
-  hint: there is no implementation of `Comparable` for `Bool`
-  hint: `a` needs `Eq`; there is no implementation of `Comparable` for `Bool`
+  hint: `Eq` for `I.Interval<a>` needs `a : Comparable`; there is no implementation of `Comparable` for `Bool`
+  hint: `Eq` for `I.Interval<a>` needs `a : Comparable`; there is no implementation of `Comparable` for `Bool`
+  hint: `Eq` for `I.Interval<a>` needs `a : Comparable`; there is no implementation of `Comparable` for `Bool`
+  hint: `Eq` for `List<a>` needs `a : Eq`; `Eq` for `I.Interval<a>` needs `a : Comparable`; there is no implementation of `Comparable` for `Bool`
+  hint: `a` needs `Eq`; `Eq` for `I.Interval<a>` needs `a : Comparable`; there is no implementation of `Comparable` for `Bool`
 
 The recursive field needs the same operations at different arguments.
 Without the interval order even the first constructor loses equality.
@@ -118,7 +118,7 @@ Without the interval order even the first constructor loses equality.
   [123]
   $ grep -E 'error:|hint:' log
   weaker/turn.nite:16:5: error: `==` can't compare values of type `Turn<a, b>`
-  hint: comparing `Turn` needs `Comparable` for `I.Interval`, which is not available
+  hint: `Eq` for `Turn<a, b>` needs `b : Comparable`; there is no implementation of `Comparable` for `I.Interval`
 
 A custom prerequisite needn't imply Eq. Comparing a whole entry needs
 both, while comparing keys alone works even on jobs containing functions.

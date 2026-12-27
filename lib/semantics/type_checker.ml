@@ -20,14 +20,23 @@ let primitive_types : (string * Types.t) list =
 type obstacle =
   | Opaque of string
   | Function_field of string * string option
-  | Unavailable of Types.need * string option
+  | Unavailable of Types.need * string option * Types.step list
 
 let rename_obstacle name constructor = function
   | Opaque ty -> Opaque (name ty)
   | Function_field (tag, inside) ->
       Function_field (constructor tag, Option.map name inside)
-  | Unavailable (need, head) ->
-      Unavailable (Types.rename_need name need, Option.map name head)
+  | Unavailable (need, head, via) ->
+      let rename (step : Types.step) =
+        {
+          step with
+          head = name step.head;
+          operation = Types.rename_need name step.operation;
+          requires = Types.rename_need name step.requires;
+        }
+      in
+      Unavailable
+        (Types.rename_need name need, Option.map name head, List.map rename via)
 
 type constructor = {
   of_type : string;
@@ -2417,6 +2426,28 @@ let holder_reason env name constructor inside =
         "the `%s` constructor can hold functions; compare their results instead"
         constructor
 
+(* Keep the rule's parameter separate from the actual type that failed.
+   Only quote the relevant clause, and avoid restating an ordinary unary
+   equality requirement just before the fix. *)
+let through env via reason =
+  let parameters head = (Names.find head env.types).parameters in
+  let explain ({ operation; head; index; requires } : Types.step) =
+    let names = parameters head in
+    Printf.sprintf "`%s` for `%s<%s>` needs `%s : %s`"
+      (constraint_name operation)
+      head (String.concat ", " names) (List.nth names index)
+      (constraint_name requires)
+  in
+  match via with
+  | [] -> reason
+  | [ { operation = Eq; head; requires = Eq; _ } ]
+    when List.length (parameters head) = 1 ->
+      reason
+  | first :: _ :: _ :: (_ :: _ as rest) ->
+      String.concat "; "
+        [ explain first; "…"; explain (List.hd (List.rev rest)); reason ]
+  | _ -> String.concat "; " (List.map explain via @ [ reason ])
+
 let equality_reason env name = function
   | Function_field (constructor, inside) ->
       holder_reason env name constructor inside
@@ -2438,12 +2469,13 @@ let equality_reason env name = function
             "`%s` is opaque; define equality with `implement Eq for %s = \
              equal?`, or compare the parts you need"
             ty target)
-  | Unavailable (need, head) ->
+  | Unavailable (need, head, via) ->
       let part =
         match head with None -> "functions" | Some ty -> "`" ^ ty ^ "`"
       in
-      Printf.sprintf "comparing `%s` needs `%s` for %s, which is not available"
-        name (constraint_name need) part
+      through env via
+        (Printf.sprintf "there is no implementation of `%s` for %s"
+           (constraint_name need) part)
 
 (* Comparable includes Eq, so replace that constraint rather than adding one. *)
 let missing_constraint env name held need =
@@ -2456,29 +2488,32 @@ let missing_constraint env name held need =
 
 (* A missing prerequisite can be on a part of the type being checked, not
    necessarily on the type itself. *)
-let unmet_reason env (need : Types.need) lacking =
-  match (need, resolve lacking) with
-  | ( _,
-      Variable
-        { contents = Rigid ({ spelling = name; _ }, _, { needs = held; _ }) } )
-    ->
-      Some (missing_constraint env name held need)
-  | Eq, Named (name, _) ->
-      Option.map (equality_reason env name)
-        (Names.find name env.types).no_equality
-  | Eq, _ -> Some "functions don't support equality"
-  | (Comparable | Custom _), _ ->
-      Some
-        (Printf.sprintf "there is no implementation of `%s` for `%s`"
-           (constraint_name need)
-           (Types.printer [ lacking ] lacking))
+let unmet_reason env ?(on_variable = missing_constraint env)
+    ?(on_function = "functions don't support equality")
+    ({ missing = need; lacking; via } : Types.missing) =
+  Option.map (through env via)
+    (match (need, resolve lacking) with
+    | ( _,
+        Variable
+          { contents = Rigid ({ spelling = name; _ }, _, { needs = held; _ }) }
+      ) ->
+        Some (on_variable name held need)
+    | Eq, Named (name, _) ->
+        Option.map (equality_reason env name)
+          (Names.find name env.types).no_equality
+    | Eq, _ -> Some on_function
+    | (Comparable | Custom _), _ ->
+        Some
+          (Printf.sprintf "there is no implementation of `%s` for `%s`"
+             (constraint_name need)
+             (Types.printer [ lacking ] lacking)))
 
 (* When a constraint is unmet, the message at hand already shows both types.
    It describes a variable which is all there is on its side by what it has
    to be, and otherwise shows it by name. *)
-let unmet_hint env ~expected ~actual
-    ({ need; needed_by; missing; lacking } : Types.unmet) =
-  let reason = unmet_reason env missing lacking in
+let unmet_hint env ~expected ~actual ({ need; needed_by; cause } : Types.unmet)
+    =
+  let reason = unmet_reason env cause in
   let whole =
     is_variable needed_by (resolve expected)
     || is_variable needed_by (resolve actual)
@@ -2486,10 +2521,10 @@ let unmet_hint env ~expected ~actual
   if whole then
     (* When it was the argument that had a constraint imposed earlier,
        leave room for the hint that points out that use. *)
-    match (need, resolve lacking) with
+    match (need, resolve cause.lacking) with
     | ( (Comparable | Custom _),
         (Int | Float | String | Char | Bytes | Named _ | Function _) )
-      when need = missing && is_variable needed_by (resolve actual) ->
+      when cause.via = [] && is_variable needed_by (resolve actual) ->
         None
     | _ -> reason
   else
@@ -2579,7 +2614,7 @@ let check_comparable env (op : Ast.binary_op) (operand : Ast.expr) ty =
       (Printf.sprintf "`%s` can't compare values of type `%s`" symbol
          (Types.printer [ ty ] ty))
   in
-  let needs_constraint name held need =
+  let needs_constraint name held need via =
     let message =
       match resolve ty with
       | Variable _ ->
@@ -2595,7 +2630,7 @@ let check_comparable env (op : Ast.binary_op) (operand : Ast.expr) ty =
             name (constraint_name need) (Types.printer [ ty ] ty)
     in
     Diagnostics.fail operand.location
-      ~hint:(missing_constraint env name held need)
+      ~hint:(through env via (missing_constraint env name held need))
       message
   in
   match (rule_of op, resolve ty) with
@@ -2604,13 +2639,13 @@ let check_comparable env (op : Ast.binary_op) (operand : Ast.expr) ty =
         Types.outstanding ~requirements:(requirements env) Comparable known
       with
       | Ok _ -> ()
-      | Error (need, lacking) ->
+      | Error cause ->
           Diagnostics.fail operand.location
             ?hint:
               (match known with
               | Named (name, _)
                 when Evidence.find env.instances Comparable name <> None ->
-                  unmet_reason env need lacking
+                  unmet_reason env cause
               | Bytes ->
                   Some
                     "`Bytes` has no order; use `==` to compare contents or \
@@ -2658,13 +2693,17 @@ let check_comparable env (op : Ast.binary_op) (operand : Ast.expr) ty =
       let need : Types.need = if rule = Ordering then Comparable else Eq in
       match Types.outstanding ~requirements:(requirements env) need ty with
       | Ok _ -> ()
-      | Error (missing, Variable { contents = Rigid (name, _, p) }) ->
-          needs_constraint name.spelling p.needs missing
-      | Error (Eq, Function _) ->
+      | Error
+          { missing; lacking = Variable { contents = Rigid (name, _, p) }; via }
+        ->
+          needs_constraint name.spelling p.needs missing via
+      | Error cause ->
           cannot_compare
-            (Some "this type can hold functions; compare their results instead")
-      | Error (missing, lacking) ->
-          cannot_compare (unmet_reason env missing lacking))
+            (unmet_reason env
+               ~on_function:
+                 "functions don't support equality; compare their results \
+                  instead"
+               cause))
   | _ -> ()
 
 (* Unlike the two built-in constraints, a declared one need not hold for
@@ -7305,18 +7344,21 @@ let derive_equality ~upper (env : env) declarations =
   (* A failed dependency precedes its users. Keep the cause, not the
      representation or a chain of increasingly large type applications. *)
   let explain types
-      ({ head; constructor; missing; lacking; _ } : Equality.blocked) =
+      ({ head; constructor; cause = { missing; lacking; via }; _ } :
+        Equality.blocked) =
     let why =
       match (missing, lacking) with
-      | Eq, Function _ -> Function_field (constructor, None)
+      | Eq, Function _ when via = [] -> Function_field (constructor, None)
       | Eq, Named (name, _) -> (
           match (Names.find name types).no_equality with
-          | Some (Function_field _) -> Function_field (constructor, Some name)
+          | Some (Function_field _) ->
+              if via = [] then Function_field (constructor, Some name)
+              else Unavailable (Eq, Some name, via)
           | Some why -> why
           | None -> invalid_arg "Type_checker: missing equality without a cause"
           )
-      | _, Function _ -> Unavailable (missing, None)
-      | _ -> Unavailable (missing, Some (fst (Evidence.head lacking)))
+      | _, Function _ -> Unavailable (missing, None, via)
+      | _ -> Unavailable (missing, Some (fst (Evidence.head lacking)), via)
     in
     block types head why
   in
@@ -7350,7 +7392,7 @@ let check_structural (env : env) declarations (instance : Evidence.instance)
       instance ~arguments
   with
   | Ok comparison -> comparison
-  | Error { constructor; field; missing; lacking; _ } ->
+  | Error { constructor; field; cause; _ } ->
       let branch =
         List.find
           (fun (c : Ast.constructor_decl) -> c.name.node = constructor)
@@ -7364,18 +7406,13 @@ let check_structural (env : env) declarations (instance : Evidence.instance)
         ]
       in
       let hint =
-        match lacking with
-        | Variable { contents = Rigid (var, _, p) } ->
-            prerequisite var.spelling p.needs missing
-        | Function _ when missing = Eq ->
+        unmet_reason env ~on_variable:prerequisite
+          ~on_function:
             "functions don't support equality; write `= equal?` and define a \
              function that compares the data instead"
-        | _ ->
-            Option.value
-              (unmet_reason env missing lacking)
-              ~default:"define equality with a function instead"
+          cause
       in
-      Diagnostics.fail instance.declared_at ~related ~hint
+      Diagnostics.fail instance.declared_at ~related ?hint
         (Printf.sprintf
            "this `Eq` implementation can't compare all the fields of `%s`"
            instance.head)
@@ -7386,13 +7423,9 @@ let check_order env (_, (instance : Evidence.instance), target) =
   if instance.need = Comparable then
     match Types.outstanding ~requirements:(requirements env) Eq target with
     | Ok _ -> ()
-    | Error (missing, lacking) ->
+    | Error cause ->
         Diagnostics.fail instance.declared_at
-          ?hint:
-            (match lacking with
-            | Variable { contents = Rigid (var, _, p) } ->
-                Some (prerequisite var.spelling p.needs missing)
-            | _ -> unmet_reason env missing lacking)
+          ?hint:(unmet_reason env ~on_variable:prerequisite cause)
           (Printf.sprintf
              "`Comparable` includes `Eq`, but `%s` does not have it"
              instance.head)
@@ -7438,17 +7471,18 @@ let check_instance (env : env) (program : Ast.program)
   let actual, asked = Effects.instantiate env.effects at scheme in
   (match Types.unify ~requirements:(requirements env) expected actual with
   | Ok () -> Effects.fits env.effects at ~actual ~expected
-  | Error
-      (Unmet { missing; lacking = Variable { contents = Rigid (var, _, p) }; _ })
-    ->
-      Diagnostics.fail at
-        ~hint:(prerequisite var.spelling p.needs missing)
-        (Printf.sprintf "`%s` requires `%s` to have `%s`" provider.node
-           var.spelling (constraint_name missing))
   | Error failure ->
       let hint =
         match failure with
-        | Unmet unmet -> unmet_hint env ~expected ~actual unmet
+        | Unmet ({ cause; _ } as unmet) -> (
+            match cause.lacking with
+            | Variable { contents = Rigid (var, _, _) } ->
+                Diagnostics.fail at
+                  ?hint:(unmet_reason env ~on_variable:prerequisite cause)
+                  (Printf.sprintf "`%s` requires `%s` to have `%s`"
+                     provider.node var.spelling
+                     (constraint_name cause.missing))
+            | _ -> unmet_hint env ~expected ~actual unmet)
         | Mismatch | Infinite _ -> None
       in
       let show = Types.printer [ expected; actual ] in

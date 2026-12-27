@@ -159,12 +159,26 @@ let constructor_fields ~arguments = function
       List.map (map ~name:Fun.id ~variable) fields
   | _ -> invalid_arg "Types: not a constructor"
 
-type unmet = { need : need; needed_by : t; missing : need; lacking : t }
+type step = { operation : need; head : string; index : int; requires : need }
+type missing = { missing : need; lacking : t; via : step list }
+type unmet = { need : need; needed_by : t; cause : missing }
 type failure = Mismatch | Infinite of t * t | Unmet of unmet
 
 exception Failed of failure
 
-type requirements = need -> t -> (t * need) list option
+type requirements = need -> t -> need list list option
+
+(* Only the actual arguments can be visited. Keep their positions, even when
+   two arguments coincide or one of them needs no operations. *)
+let iter_inputs part parameters f =
+  match (part, parameters) with
+  | Named (head, args), _ ->
+      List.iteri
+        (fun index (arg, needs) ->
+          List.iter (fun need -> f head index (arg, need)) needs)
+        (List.combine args parameters)
+  | _, [] -> ()
+  | _ -> invalid_arg "Types: prerequisites on a type without arguments"
 
 module Variables = Hashtbl.Make (struct
   type t = variable ref
@@ -218,10 +232,12 @@ let memoize_needs reduce =
 (* Reduce a constraint on a known type to the constraints on its arguments.
    An implementation can ask for different constraints, or none at all. *)
 let outstanding ~requirements need ty =
-  let exception Missing of need * t in
+  let exception Missing of missing in
   let pending = ref [] in
   let reduce visit (part, need) =
-    let unmet () = raise (Missing (need, part)) in
+    let unmet () =
+      raise (Missing { missing = need; lacking = part; via = [] })
+    in
     match part with
     | Variable { contents = Unsolved _ } -> pending := (part, need) :: !pending
     | Variable { contents = Rigid (_, _, p) | Quantified (_, p) } ->
@@ -230,12 +246,18 @@ let outstanding ~requirements need ty =
     | _ -> (
         match requirements need part with
         | None -> unmet ()
-        | Some children -> List.iter visit children)
+        | Some parameters ->
+            iter_inputs part parameters
+              (fun head index ((_, requires) as pair) ->
+                try visit pair
+                with Missing cause ->
+                  let step = { operation = need; head; index; requires } in
+                  raise (Missing { cause with via = step :: cause.via })))
   in
   try
     memoize_needs reduce (ty, need);
     Ok (List.rev !pending)
-  with Missing (need, lacking) -> Error (need, lacking)
+  with Missing cause -> Error cause
 
 let unification ~commit ~requirements expected actual =
   (* Every change made so far, most recent first, with what it replaced. *)
@@ -272,10 +294,8 @@ let unification ~commit ~requirements expected actual =
     in
     let require need =
       match outstanding ~requirements need ty with
-      | Error (missing, lacking) ->
-          raise
-            (Failed
-               (Unmet { need; needed_by = Variable variable; missing; lacking }))
+      | Error cause ->
+          raise (Failed (Unmet { need; needed_by = Variable variable; cause }))
       | Ok pending ->
           List.iter
             (function
@@ -427,7 +447,10 @@ let instance_needs ~requirements = function
       let found = ref [] in
       let reduce visit = function
         | Variable v, need -> found := add v need !found
-        | part, need -> Option.iter (List.iter visit) (requirements need part)
+        | part, need ->
+            Option.iter
+              (fun ps -> iter_inputs part ps (fun _ _ -> visit))
+              (requirements need part)
       in
       List.iter (memoize_needs reduce) asked;
       List.concat_map

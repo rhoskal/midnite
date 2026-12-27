@@ -1706,7 +1706,7 @@ let many_needs () =
     | n -> Types.Named ("Pair", [ tree leaf (n - 1); tree leaf (n - 1) ])
   in
   let requirements need = function
-    | Types.Named ("Pair", [ x; y ]) -> Some [ (x, need); (y, need) ]
+    | Types.Named ("Pair", [ _; _ ]) -> Some [ [ need ]; [ need ] ]
     | Int -> Some []
     | _ -> fail "unexpected type"
   in
@@ -9577,7 +9577,9 @@ main = 0|});
                  main = List.contains?([Entry(Here(\"a\"))], \
                  ~element=Entry(Here(\"b\")))"));
           test_case "a function as payload still needs equality" `Quick
-            (hints "this type can hold functions; compare their results instead"
+            (hints
+               "`Eq` for `Marked<p, a>` needs `a : Eq`; functions don't \
+                support equality; compare their results instead"
                (marked ^ "main = Here(fn () -> 0) == Here(fn () -> 0)"));
           test_case "mutual recursion propagates requirements by position"
             `Quick
@@ -9636,7 +9638,8 @@ main = 0|});
                "1:42: `==` can't compare values of type `Option<(Int) -> Int>`"
                "fun f(a : Option<(Int) -> Int>) : Bool = a == None\nmain = 1");
           test_case "a type applied to a function type gets a hint" `Quick
-            (hints "this type can hold functions; compare their results instead"
+            (hints
+               "functions don't support equality; compare their results instead"
                "fun f(a : Option<(Int) -> Int>) : Bool = a == None\nmain = 1");
           test_case "a type applied to a type that carries a function" `Quick
             (rejects "2:37: `==` can't compare values of type `Option<Handler>`"
@@ -10151,7 +10154,9 @@ main = 0|});
               ^ "fun earlier(x, y) = Tag(value=x) < Tag(value=y)\n\
                  main = earlier(1, 2)"));
           test_case "a missing prerequisite is reported on the element" `Quick
-            (hints "there is no implementation of `Comparable` for `Bool`"
+            (hints
+               "`Comparable` for `Tag<a>` needs `a : Comparable`; there is no \
+                implementation of `Comparable` for `Bool`"
                (ordered_tag ^ "main = Tag(value=True) < Tag(value=False)"));
           test_case "a prerequisite can differ from what it provides" `Quick
             (has_signature "show"
@@ -10166,8 +10171,9 @@ main = 0|});
              prerequisite"
             `Quick
             (hints
-               "`a` needs `Label`; there is no implementation of `Comparable` \
-                for `Bool`"
+               "`a` needs `Label`; `Label` for `Tag<a>` needs `a : \
+                Comparable`; there is no implementation of `Comparable` for \
+                `Bool`"
                (label_constraint ^ tagged
               ^ "implement Label for Tag<a> where a : Comparable = text\n\
                  fun text(t) = \"tag\"\n\
@@ -10381,7 +10387,9 @@ main = 0|});
                ]);
           test_case "a written rule is checked at changed recursive arguments"
             `Quick
-            (hints "add `y : Eq` to the implementation's `where` clause"
+            (hints
+               "`Eq` for `Turn<a, b>` needs `a : Eq`; add `y : Eq` to the \
+                implementation's `where` clause"
                "type Turn<a,b> = Done(a) | Next(Turn<b,a>)\n\
                 implement Eq for Turn<x,y> where x : Eq\n\
                 main = 1");
@@ -10421,8 +10429,8 @@ main = 0|});
             "ordering has to imply even an unused structural prerequisite"
             `Quick
             (hints
-               "replace `a : Eq` with `a : Comparable` in the implementation's \
-                `where` clause"
+               "`Eq` for `Tag<a>` needs `a : Comparable`; replace `a : Eq` \
+                with `a : Comparable` in the implementation's `where` clause"
                (tagged
               ^ "implement Comparable for Tag<a> where a : Eq = compare\n\
                  implement Eq for Tag<a> where a : Comparable\n\
@@ -10484,8 +10492,8 @@ main = 0|});
           test_case "the ordering must guarantee the equality prerequisites"
             `Quick
             (hints
-               "replace `a : Eq` with `a : Comparable` in the implementation's \
-                `where` clause"
+               "`Eq` for `Tag<a>` needs `a : Comparable`; replace `a : Eq` \
+                with `a : Comparable` in the implementation's `where` clause"
                (tagged
               ^ "implement Comparable for Tag<a> where a : Eq = compare\n\
                  implement Eq for Tag<a> where a : Comparable = same?\n\
@@ -10495,13 +10503,31 @@ main = 0|});
           test_case "an order prerequisite is still needed under a fixed field"
             `Quick
             (hints
-               "comparing `Row` needs `Comparable` for `Bool`, which is not \
-                available"
+               "`Eq` for `Tag<a>` needs `a : Comparable`; there is no \
+                implementation of `Comparable` for `Bool`"
                (tagged
               ^ "implement Eq for Tag<a> where a : Comparable = same?\n\
                  fun same?(x,y) = x.value == y.value\n\
                  type Row = Row(Tag<Bool>)\n\
                  main = Row(Tag(value = True)) == Row(Tag(value = True))"));
+          test_case "a repeated argument is diagnosed in the right position"
+            `Quick
+            (hints
+               "`Eq` for `Both<a, b>` needs `b : Comparable`; there is no \
+                implementation of `Comparable` for `Bool`"
+               (pair_type
+              ^ "implement Eq for Both<x,y> where y : Comparable = same?\n\
+                 fun same?(_, _) = True\n\
+                 both = Both(True, True)\n\
+                 main = both == both"));
+          test_case "a long path keeps the outer rule and the cause" `Quick
+            (hints
+               "`Eq` for `List<a>` needs `a : Eq`; …; `Eq` for `Tag<a>` needs \
+                `a : Comparable`; there is no implementation of `Comparable` \
+                for `Bool`"
+               (tagged
+              ^ "implement Eq for Tag<a> where a : Comparable\n\
+                 main = [[[Tag(value = True)]]] == []"));
           test_case "an explicit rule can discard a function parameter" `Quick
             (accepts "Bool"
                "type Field<a> = Field(path : String, get : () -> a)\n\
@@ -10869,7 +10895,9 @@ main = 0|});
                  main = 1"));
           test_case "one type variable of two is missing from the where clause"
             `Quick
-            (hints "add `t : Eq` to the `where` clause of `f`"
+            (hints
+               "`Eq` for `Both<a, b>` needs `a : Eq`; add `t : Eq` to the \
+                `where` clause of `f`"
                (pair_type ^ generic_same
               ^ "fun f(x : t, y : u) : Bool where u : Eq = same(Both(x, y), \
                  Both(x, y))\n\
@@ -13100,7 +13128,8 @@ main = f('a')|});
             (rejects "1:8: `==` can't compare values of type `List<(a) -> a>`"
                "main = [fn (x) -> x] == []");
           test_case "a list of functions is told why" `Quick
-            (hints "this type can hold functions; compare their results instead"
+            (hints
+               "functions don't support equality; compare their results instead"
                "main = [fn (x) -> x] == []");
           test_case "a list of functions does not meet Eq" `Quick
             (rejects
@@ -14162,6 +14191,21 @@ main = f('a')|});
                  ( "Tags.nite",
                    "module Tags exposing (Tag)\n" ^ tagged
                    ^ "main = [Tag(value = 1)] == [Tag(value = 1)]" );
+               ]);
+          test_case "a blocked prerequisite follows aliases across imports"
+            `Quick
+            (files_hint
+               "`Eq` for `List<a>` needs `a : Eq`; `Eq` for `T.Tag<a>` needs \
+                `a : T.Label`; there is no implementation of `T.Label` for \
+                `Bool`"
+               [
+                 ( "Tags.nite",
+                   "module Tags exposing (Label(..), Tag, Line(..))\n"
+                   ^ label_constraint ^ tagged
+                   ^ "implement Eq for Tag<a> where a : Label = same?\n\
+                      fun same?(_, _) = True\n\
+                      type Line = Empty | Next(List<Tag<Bool>>)" );
+                 ("main.nite", "import Tags as T\nmain = T.Empty == T.Empty");
                ]);
           test_case "a blocked field keeps its cause across imports" `Quick
             (files_hint

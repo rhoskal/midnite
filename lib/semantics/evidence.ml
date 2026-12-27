@@ -69,7 +69,7 @@ type argument =
 type selection =
   | Builtin of argument
   | List_equality of Types.t
-  | Instance of instance * (Types.t * need) list
+  | Instance of instance * Types.t list
 
 let select instances need ty =
   let equal p = Some (Builtin (Equal p)) in
@@ -85,16 +85,14 @@ let select instances need ty =
   | _, Function _ -> None
   | _ ->
       let name, args = head ty in
-      Option.map
-        (fun i -> Instance (i, inputs i args))
-        (find instances need name)
+      Option.map (fun i -> Instance (i, args)) (find instances need name)
 
 let requirements instances need ty =
   match select instances need ty with
   | None -> None
   | Some (Builtin _) -> Some []
-  | Some (List_equality item) -> Some [ (item, Eq) ]
-  | Some (Instance (_, needs)) -> Some needs
+  | Some (List_equality _) -> Some [ [ Eq ] ]
+  | Some (Instance (i, _)) -> Some i.parameters
 
 let runtime needs =
   List.concat_map
@@ -188,8 +186,8 @@ let resolve pending instances ~mention =
           | None -> invalid_arg "Evidence: missing rule after checking"
           | Some (Builtin arg) -> arg
           | Some (List_equality item) -> Elements (child (item, Eq))
-          | Some (Instance ({ from_module; provider; _ }, needs)) ->
-              let arguments = List.map child (runtime needs) in
+          | Some (Instance (({ from_module; provider; _ } as rule), args)) ->
+              let arguments = List.map child (runtime (inputs rule args)) in
               if from_module = None then mention owner provider;
               Provided { from_module; provider; arguments })
     in

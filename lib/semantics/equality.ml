@@ -5,8 +5,7 @@ type blocked = {
   head : string;
   constructor : string;
   field : int;
-  missing : Types.need;
-  lacking : Types.t;
+  cause : Types.missing;
 }
 
 type 'a provider = {
@@ -62,8 +61,7 @@ let compare_fields ~requirements head branches =
   let compare constructor field ty =
     match Types.outstanding ~requirements Eq ty with
     | Ok needs -> List.iter (fun (v, need) -> Types.add_need v need) needs
-    | Error (missing, lacking) ->
-        raise (Blocked { head; constructor; field; missing; lacking })
+    | Error cause -> raise (Blocked { head; constructor; field; cause })
   in
   try
     List.iter (fun (c, parts) -> List.iteri (compare c) parts) branches;
@@ -115,12 +113,14 @@ let derive ~scheme ~evidence instances declarations =
      yet, including a recursive use of the rule being calculated. *)
   let requirements owner need ty =
     match (need, ty) with
-    | Types.Eq, Types.Named (name, args) -> (
+    | Types.Eq, Types.Named (name, _) -> (
         match Hashtbl.find_opt rules name with
         | None -> Evidence.requirements instances need ty
         | Some other ->
             other.users <- Names.add owner other.users;
-            Option.map (fun rule -> Evidence.inputs rule args) other.rule)
+            Option.map
+              (fun (rule : Evidence.instance) -> rule.parameters)
+              other.rule)
     | _ -> Evidence.requirements instances need ty
   in
   let failures = ref [] in

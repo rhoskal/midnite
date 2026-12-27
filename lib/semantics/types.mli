@@ -167,10 +167,18 @@ val constructor_fields : arguments:t list -> t -> t list
 (** Specialize a constructor's fields at the arguments of its result type.
     Neither the constructor scheme nor the supplied arguments are changed. *)
 
-type unmet = { need : need; needed_by : t; missing : need; lacking : t }
-(** [needed_by] is the variable with the original [need]. [lacking] is the part
-    of the proposed type that cannot supply [missing]. For instance, [Encodable]
-    on [Box<Bool>] may need [Printable] on [Bool]. *)
+type step = { operation : need; head : string; index : int; requires : need }
+(** [operation] for [head] requires [requires] on the argument at [index]
+    (zero-based). The path names rules, not private fields or function bodies.
+*)
+
+type missing = { missing : need; lacking : t; via : step list }
+(** [lacking] cannot supply [missing]. [via] records the prerequisites leading
+    there, outermost first, e.g. [Encodable] on [Box<Bool>] may need [Printable]
+    on [Bool] through argument 0 of [Box]. *)
+
+type unmet = { need : need; needed_by : t; cause : missing }
+(** [needed_by] is the variable with the original [need]. *)
 
 (** Why two types cannot be the same. *)
 type failure =
@@ -180,9 +188,9 @@ type failure =
           the type given second, which contains that variable. *)
   | Unmet of unmet  (** A type does not meet a variable's constraints. *)
 
-type requirements = need -> t -> (t * need) list option
-(** For a non-variable, [None] if it cannot meet the need, otherwise the needs
-    on its immediate arguments that would suffice. *)
+type requirements = need -> t -> need list list option
+(** For a non-variable, [None] if it cannot meet the need, otherwise one list of
+    prerequisites for each immediate argument, in parameter order. *)
 
 val memoize_needs : ((t * need -> 'a) -> t * need -> 'a) -> t * need -> 'a
 (** [reduce visit (ty, need)] can use [visit] on the immediate arguments of
@@ -191,9 +199,9 @@ val memoize_needs : ((t * need -> 'a) -> t * need -> 'a) -> t * need -> 'a
     traversal. Do not unify during the traversal. *)
 
 val outstanding :
-  requirements:requirements -> need -> t -> ((t * need) list, need * t) result
-(** The needs remaining on unsolved variables, or the first need and part of the
-    type that cannot meet it. Does not solve any variables. *)
+  requirements:requirements -> need -> t -> ((t * need) list, missing) result
+(** The needs remaining on unsolved variables, or the first unmet prerequisite
+    and the path to it. Does not solve any variables. *)
 
 val unify : requirements:requirements -> t -> t -> (unit, failure) result
 (** [unify ~requirements expected actual] makes the two types the same by
