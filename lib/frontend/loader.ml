@@ -412,11 +412,20 @@ let load_parsed ~library ~entry (entry_program : Ast.program) =
   in
   (* Resolve before consulting the cache. In particular, having already
      loaded a test helper must not make it available inside the application. *)
-  let resolve origin (name : string Ast.located) =
+  let resolve ~imports origin (import : Ast.import) =
+    let name = import.module_name in
     let relative = module_path name.node in
     let missing hint =
       Diagnostics.fail name.location ~hint
         (Printf.sprintf "there is no module named `%s`" name.node)
+    in
+    (* A program can have its own Float. Even a near miss is better evidence
+       for a file than for the former standard module. *)
+    let no_file fallback =
+      missing
+        (if name.node = "Float" && List.mem_assoc "Float64" library then
+           Float_migration.import_hint ~imports import
+         else fallback)
     in
     let source = lookup application name.node in
     match (origin, test_root) with
@@ -427,7 +436,7 @@ let load_parsed ~library ~entry (entry_program : Ast.program) =
         | _, Ok path -> (Test, path)
         | Error (Some hint), _ | _, Error (Some hint) -> missing hint
         | Error None, Error None ->
-            missing
+            no_file
               (Printf.sprintf "a test can import `%s` or `%s`"
                  (under application relative)
                  (under tests relative)))
@@ -456,7 +465,7 @@ let load_parsed ~library ~entry (entry_program : Ast.program) =
                   "a module is looked for in the directory of the file that \
                    the command names"
             in
-            missing
+            no_file
               (Printf.sprintf "it would be the file `%s`: %s"
                  (under application relative)
                  reason))
@@ -535,7 +544,7 @@ let load_parsed ~library ~entry (entry_program : Ast.program) =
     ignore
       (List.fold_left
          (fun seen (import : Ast.import) ->
-           follow ~entered seen import;
+           follow ~entered ~imports:program.imports seen import;
            import :: seen)
          [] program.imports);
     in_order :=
@@ -591,7 +600,7 @@ let load_parsed ~library ~entry (entry_program : Ast.program) =
       (Printf.sprintf "this import closes a cycle: %s" (listed (steps path)))
   (* Load the module that [import] names, unless it is loaded. [seen] holds
      the imports of the same file that come before this one. *)
-  and follow ~entered seen (import : Ast.import) =
+  and follow ~entered ~imports seen (import : Ast.import) =
     let name = import.module_name in
     let importer = List.hd entered in
     Option.iter
@@ -705,7 +714,7 @@ let load_parsed ~library ~entry (entry_program : Ast.program) =
                 import, and without `%s.` in front"
                (module_path name.node) name.node)
           "a file cannot import itself";
-      let origin, path = resolve importer.origin name in
+      let origin, path = resolve ~imports importer.origin import in
       match
         List.find_opt
           (fun file -> file.origin = origin && file.stem = name.node)

@@ -628,6 +628,74 @@ let () =
                 the directory of the file that the command names"
                "main.nite"
                [ ("main.nite", "import Shape\nmain = 1") ]);
+          test_case "a missing Float points to its replacement" `Quick
+            (hints
+               "the standard module `Float` was replaced by `Float64`: write \
+                `import Float64`"
+               "main.nite"
+               [ ("main.nite", "import Float\nmain = Float.to_string(1.0f64)") ]);
+          test_case "the former round cannot just be imported from Float64"
+            `Quick
+            (hints
+               "the standard module `Float` was replaced by `Float64`: write \
+                `import Float64`; add `import Rounding`, replace `round(x)` \
+                with `Float64.to_int(x, ~rounding = Rounding.NearestAway)` and \
+                handle `None`"
+               "main.nite"
+               [
+                 ( "main.nite",
+                   "import Float exposing (round)\nmain = round(1.5f64)" );
+               ]);
+          test_case "the replacement keeps the alias in a test" `Quick
+            (hints
+               "the standard module `Float` was replaced by `Float64`: write \
+                `import Float64 as F`; replace `floor(x)` with `F.to_int(x, \
+                ~rounding = R.Floor)` and handle `None`"
+               "test/run.nite"
+               [
+                 ( "test/run.nite",
+                   "import Float as F exposing (floor)\n\
+                    import Rounding as R\n\
+                    main = floor(1.5f64)" );
+               ]);
+          test_case "reuse an existing Float64 import" `Quick
+            (hints
+               "the standard module `Float` was replaced by `Float64`: leave \
+                this import out and use `F`; replace `ceiling(x)` with \
+                `F.to_int(x, ~rounding = Rounding.Ceiling)` and handle `None`"
+               "main.nite"
+               [
+                 ( "main.nite",
+                   "import Float64 as F\n\
+                    import Rounding\n\
+                    import Float exposing (ceiling)\n\
+                    main = ceiling(1.5f64)" );
+               ]);
+          test_case "a test helper called Float takes precedence" `Quick
+            (loads
+               [ "test/Float.nite=Float"; "test/run.nite" ]
+               "test/run.nite"
+               [
+                 ( "test/run.nite",
+                   "import Float as F exposing (round)\nmain = round(1)" );
+                 ( "test/Float.nite",
+                   "module Float exposing (round)\nfun round(x) = x" );
+               ]);
+          test_case "a case mismatch still points to the file" `Quick
+            (hints
+               "there is a file `float.nite`, but a module has the name of its \
+                file letter for letter: rename the file to `Float.nite`"
+               "main.nite"
+               [
+                 ("main.nite", "import Float\nmain = 1");
+                 ("float.nite", "module Float exposing (one)\none = 1");
+               ]);
+          test_case "a library without Float64 cannot suggest it" `Quick
+            (hints
+               "it would be the file `Float.nite`: a module is looked for in \
+                the directory of the file that the command names"
+               ~library:[] "main.nite"
+               [ ("main.nite", "import Float\nmain = 1") ]);
           test_case "the hint names the directory" `Quick
             (hints
                "it would be the file `src/Shape.nite`: a module is looked for \

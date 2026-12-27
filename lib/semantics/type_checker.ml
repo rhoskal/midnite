@@ -564,15 +564,11 @@ let former_float modules name =
       | Some imported -> (imported.called, [])
       | None -> ("Rounding", [ "`import Rounding`" ])
     in
-    Some
-      (float64_hint ~imports modules (fun f ->
-           Printf.sprintf
-             "use `%s.to_int(x, ~rounding = %s.%s)` and handle `None`" f r mode))
+    float64_hint ~imports modules (fun f ->
+        Printf.sprintf "use `%s.to_int(x, ~rounding = %s.%s)` and handle `None`"
+          f r mode)
   in
   match name with
-  | "round" -> round "NearestAway"
-  | "floor" -> round "Floor"
-  | "ceiling" -> round "Ceiling"
   | "truncate" ->
       Some
         (float64_hint modules (fun f ->
@@ -580,7 +576,7 @@ let former_float modules name =
   | "to_string" -> Some (function_hint ~modules "Float64" "to_string")
   | "parse" | "of_string" | "from_string" ->
       Some (function_hint ~modules "Float64" "from_string")
-  | _ -> None
+  | _ -> Option.map round (Float_migration.rounding_mode name)
 
 (* The module that the first part of [name] means to a file that knows
    [modules]. [types] is the types the file can name and [owner_of] finds the
@@ -1102,8 +1098,29 @@ let offers_value ?modules (interface : interface) (name : string Ast.located) =
         (Printf.sprintf "the module `%s` has no value named `%s`" module_name
            name.node)
 
+(* In an import's exposing list the name has no [qualifier]. *)
+let missing_type_hint (interface : interface) qualifier name =
+  if
+    interface.standard
+    && interface.module_name = "Json"
+    && name = "Decimal"
+    && Names.mem "Numeral" interface.exposed_types
+  then
+    match qualifier with
+    | Some called ->
+        Printf.sprintf
+          "`%s.Decimal` was renamed to `%s.Numeral`: it holds the spelling of \
+           a JSON number"
+          called called
+    | None ->
+        "`Json.Decimal` was renamed to `Json.Numeral`: list `Numeral` here and \
+         use `Numeral` in type annotations"
+  else
+    exposes interface "type"
+      (List.map fst (Names.bindings interface.exposed_types))
+
 (* Fail unless [interface] exposes a type called [name]. *)
-let offers_type (interface : interface) (name : string Ast.located) =
+let offers_type ?qualifier (interface : interface) (name : string Ast.located) =
   let module_name = interface.module_name in
   if not (Names.mem name.node interface.exposed_types) then
     if Names.mem name.node interface.exposed_groups then
@@ -1132,9 +1149,7 @@ let offers_type (interface : interface) (name : string Ast.located) =
                name.node)
       | Some _ | None ->
           Diagnostics.fail name.location
-            ~hint:
-              (exposes interface "type"
-                 (List.map fst (Names.bindings interface.exposed_types)))
+            ~hint:(missing_type_hint interface qualifier name.node)
             (Printf.sprintf "the module `%s` has no type named `%s`" module_name
                name.node)
 
@@ -1331,7 +1346,7 @@ let upper_key (imported : imported) (name : Ast.qualified) =
 
 let type_key modules ~types ~owner_of (name : Ast.qualified) =
   let imported = module_of modules ~types ~owner_of name in
-  offers_type imported.interface name.name;
+  offers_type ~qualifier:imported.called imported.interface name.name;
   upper_key imported name
 
 let constructor_key modules ~types ~owner_of (name : Ast.qualified) =
