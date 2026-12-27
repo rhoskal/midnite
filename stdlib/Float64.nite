@@ -10,6 +10,9 @@
 ##
 ## Use `equal?`, `less?` and `at_most?` for numerical comparisons. For
 ## data such as the keys of a map, use `key` instead.
+##
+## Use `Float64.Convert` to convert to and from `Decimal`, `Rational`
+## and `Int.Wide`.
 module Float64 exposing
     ( Float64
     , Key
@@ -336,14 +339,20 @@ foreign fun from_string(text : String) : Option<Float64>
 
 
 ## Write the fewest significant digits that read back as the same finite
-## number. Use exponent notation for decimal exponents below -6 or above
-## 20. Otherwise keep a point even on whole numbers.
+## number. If several decimals are that short, choose the one nearest
+## the stored value. On a tie, choose an even last significant digit.
+##
+## Keep the sign of zero. For decimal exponents below -6 or above 20,
+## write one digit before the point, omit the point if there's no
+## fraction and follow with `e` and a signed exponent without leading
+## zeros. Otherwise keep a point even on whole numbers.
 ## The other results are `"Infinity"`, `"-Infinity"` and `"NaN"`, which
 ## `from_string` doesn't accept.
 ##
 ## ```
 ## Float64.to_string(2.0f64) == "2.0"
 ## Float64.to_string(-0.0f64) == "-0.0"
+## Float64.to_string(1_000_000_000_000_000.25f64) == "1000000000000000.2"
 ## Float64.to_string(1.0e21f64) == "1e+21"
 ## Float64.to_string(Float64.sqrt(-1.0f64)) == "NaN"
 ## ```

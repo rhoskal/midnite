@@ -36,6 +36,7 @@ let reserved =
     "Int";
     "Int.Wide";
     "Float64";
+    "Float64.Convert";
     "String";
     "Bool";
     "List";

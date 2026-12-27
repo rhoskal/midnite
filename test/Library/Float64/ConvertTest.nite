@@ -1,0 +1,309 @@
+module Library.Float64.ConvertTest exposing
+    ( decimal_overflow_and_underflow
+    , decimal_posting
+    , every_exponent
+    , exact_values
+    , halfway
+    , integer_range
+    , non_finite
+    , one_rounding
+    , overflow_boundary
+    , subnormal_boundary
+    , wide_ratio
+    , wide_rounding
+    )
+
+import Decimal as D
+import Float64 as F
+import Float64.Convert as C
+import Int.Wide as W
+import Rational as Q
+import Rounding exposing (Mode(..))
+import Support.Table as Table
+import Test
+
+
+least = 5.0e-324f64
+
+
+most = 1.7976931348623157e308f64
+
+
+fun key(x) =
+    Option.map(x, F.key)
+
+
+fun non_finite() =
+    let
+        fun check(x) =
+            Test.expect(
+                C.to_decimal(x) == None
+                    and C.to_rational(x) == None
+                    and C.to_wide(x, ~rounding = Floor) == None,
+                ~message = "only finite numbers can be converted"
+            )
+    in
+    Table.each([1.0f64 /. 0.0f64, -1.0f64 /. 0.0f64, F.sqrt(-1.0f64)], check)
+
+
+fun exact_values() =
+    let
+        fun parts(x) =
+            let
+                Some(d) <- C.to_decimal(x)
+                Some(q) <- C.to_rational(x)
+            in
+            Some(Pair(D.to_string(d), Q.to_string(q)))
+    in
+    Table.examples(
+        [ Pair(0.0f64, Some(Pair("0", "0")))
+        , Pair(-0.0f64, Some(Pair("0", "0")))
+        , Pair(-0.375f64, Some(Pair("-0.375", "-3/8")))
+        , Pair(
+              0.1f64,
+              Some(
+                  Pair(
+                      "0.1000000000000000055511151231257827021181583404541015625",
+                      "3602879701896397/36028797018963968"
+                  )
+              )
+          )
+        ],
+        parts
+    )
+
+
+# The shortest round-trip spelling is not an exact conversion.
+fun decimal_posting() =
+    let
+        x = 2.675f64
+
+        fun post(amount) =
+            D.to_units(amount, ~places = 2, ~rounding = NearestEven)
+    in
+    match Pair(C.to_decimal(x), D.from_string(F.to_string(x))) with
+    | Pair(Some(actual), Ok(spelling)) ->
+        Test.equal(
+            Pair(post(actual), post(spelling)),
+            ~expected = Pair(Ok(267), Ok(268))
+        )
+    | _ -> Test.Fail("both decimals must fit")
+    end
+
+
+fun every_exponent() =
+    let
+        fun powers(x, acc) =
+            if F.finite?(x) then
+                powers(x *. 2.0f64, x :: acc)
+            else
+                acc
+
+        fun round_trip(x) =
+            let
+                Some(q) <- C.to_rational(x)
+                Some(d) <- C.to_decimal(x)
+                Some(a) <- C.from_rational(q)
+                Some(b) <- C.from_decimal(d)
+            in
+            Some(
+                q == Q.from_decimal(d) and F.key(a) == F.key(x) and F.key(b) == F.key(x)
+            )
+    in
+    powers(
+        least,
+        [most, -.most, -.least, -1.0e-307f64, 2.2250738585072014e-308f64 -. least]
+    )
+    |> Table.each(fn (x) -> Test.equal(round_trip(x), ~expected = Some(True)))
+
+
+fun wide_rounding() =
+    let
+        fun rounded(mode) =
+            C.to_wide(-2.5f64, ~rounding = mode)
+
+        down = Some(W.from_int(-3))
+        up = Some(W.from_int(-2))
+    in
+    Table.examples(
+        [ Pair(NearestEven, up)
+        , Pair(NearestAway, down)
+        , Pair(NearestTiesPositive, up)
+        , Pair(Ceiling, up)
+        , Pair(Floor, down)
+        , Pair(Truncate, up)
+        , Pair(Exact, None)
+        ],
+        rounded
+    )
+
+
+fun integer_range() =
+    let
+        x = F.from_int(Int.max_value)
+        high = W.negate(W.from_int(Int.min_value))
+
+        fun large() =
+            let
+                Ok(huge) <- W.power_of_ten(W.max_digits - 1)
+            in
+            Ok(key(C.from_wide(huge)))
+    in
+    [ F.to_int(x, ~rounding = Exact) == None
+    , C.to_wide(x, ~rounding = Exact) == Some(high)
+    , key(C.from_wide(high)) == Some(F.key(x))
+    , large() == Ok(None)
+    ]
+    |> Test.equal(~expected = [True, True, True, True])
+
+
+fun decimal_overflow_and_underflow() =
+    let
+        fun from_text(text) =
+            let
+                Ok(x) <- D.from_string(text)
+            in
+            Ok(key(C.from_decimal(x)))
+    in
+    Table.examples(
+        [ Pair("-0.0", Ok(Some(F.key(0.0f64))))
+        , Pair("-1e-1100", Ok(Some(F.key(-0.0f64))))
+        , Pair("2.4703282292062327e-324", Ok(Some(F.key(0.0f64))))
+        , Pair("2.4703282292062328e-324", Ok(Some(F.key(least))))
+        , Pair("1.7976931348623158e308", Ok(Some(F.key(most))))
+        , Pair("1.7976931348623159e308", Ok(None))
+        , Pair("-1e899", Ok(None))
+        ],
+        from_text
+    )
+
+
+fun one_rounding() =
+    let
+        n = 9_007_199_254_740_995
+        separate = F.from_int(n) /. 3.0f64
+
+        fun direct() =
+            let
+                Ok(q) <- Q.fraction(n, ~over = 3)
+            in
+            Ok(key(C.from_rational(q)))
+    in
+    Pair(direct(), F.key(separate))
+    |> Test.equal(
+        ~expected =
+            Pair(Ok(Some(F.key(3002399751580331.5f64))), F.key(3002399751580332.0f64))
+    )
+
+
+# Smaller than a decimal unit at any supported scale, but enough to
+# change which binary64 value is nearest at a midpoint.
+epsilon = Q.from_string("1/1" <> String.repeat("0", ~times = 1500))
+
+
+fun convert(q) =
+    key(C.from_rational(q))
+
+
+# Neither part fits separately in a Float64, but their ratio is near one.
+fun wide_ratio() =
+    let
+        largest = String.repeat("9", ~times = Q.max_digits)
+        previous = String.repeat("9", ~times = Q.max_digits - 1) <> "8"
+
+        fun answers() =
+            let
+                Ok(a) <- Q.from_string(largest <> "/" <> previous)
+                Ok(b) <- Q.from_string("-1/" <> largest)
+                Ok(c) <- Q.from_string(largest)
+            in
+            Ok([convert(a), convert(b), convert(c)])
+    in
+    answers()
+    |> Test.equal(~expected = Ok([Some(F.key(1.0f64)), Some(F.key(-0.0f64)), None]))
+
+
+fun halfway() =
+    let
+        fun answers() =
+            let
+                Ok(tie) <- Q.fraction(2 ^ 53 + 1, ~over = 2 ^ 53)
+                Ok(step) <- epsilon
+                Ok(above) <- Q.add(tie, step)
+                Ok(early) <-
+                    Q.to_decimal(above, ~places = D.max_places, ~rounding = NearestEven)
+            in
+            Ok([convert(tie), convert(above), key(C.from_decimal(early))])
+    in
+    answers()
+    |> Test.equal(
+        ~expected =
+            Ok(
+                [ Some(F.key(1.0f64))
+                , Some(F.key(1.0000000000000002f64))
+                , Some(F.key(1.0f64))
+                ]
+            )
+    )
+
+
+fun subnormal_boundary() =
+    let
+        fun answers(smallest) =
+            let
+                Ok(tie) <- Q.divide(smallest, Q.from_int(2))
+                Ok(step) <- epsilon
+                Ok(above) <- Q.add(tie, step)
+                Ok(next_tie) <- Q.add(smallest, tie)
+            in
+            Ok(
+                [ convert(tie)
+                , convert(Q.negate(tie))
+                , convert(above)
+                , convert(next_tie)
+                ]
+            )
+    in
+    match C.to_rational(least) with
+    | None -> Test.Fail("the least subnormal must fit")
+    | Some(x) ->
+        answers(x)
+        |> Test.equal(
+            ~expected =
+                Ok(
+                    [ Some(F.key(0.0f64))
+                    , Some(F.key(-0.0f64))
+                    , Some(F.key(least))
+                    , Some(F.key(least *. 2.0f64))
+                    ]
+                )
+        )
+    end
+
+
+fun overflow_boundary() =
+    let
+        fun answers(last, previous) =
+            let
+                Ok(gap) <- Q.subtract(last, previous)
+                Ok(half) <- Q.divide(gap, Q.from_int(2))
+                Ok(tie) <- Q.add(last, half)
+                Ok(step) <- epsilon
+                Ok(below) <- Q.subtract(tie, step)
+            in
+            Ok(
+                [ convert(below)
+                , convert(tie)
+                , convert(Q.negate(below))
+                , convert(Q.negate(tie))
+                ]
+            )
+    in
+    match Pair(C.to_rational(most), C.to_rational(1.7976931348623155e308f64)) with
+    | Pair(Some(last), Some(previous)) ->
+        answers(last, previous)
+        |> Test.equal(
+            ~expected = Ok([Some(F.key(most)), None, Some(F.key(-.most)), None])
+        )
+    | _ -> Test.Fail("the last two finite numbers must fit")
+    end

@@ -75,6 +75,11 @@
 (rule
  (alias runtest)
  (action
+  (diff Float64.Convert.md generated/Float64.Convert.md)))
+
+(rule
+ (alias runtest)
+ (action
   (diff Function.md generated/Function.md)))
 
 (rule
