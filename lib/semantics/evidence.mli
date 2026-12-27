@@ -47,7 +47,6 @@ val requirements : instances -> Types.requirements
 
 type primitive =
   | Integer
-  | Real
   | Character
   | Text
   | Boolean

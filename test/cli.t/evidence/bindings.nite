@@ -24,9 +24,9 @@ main =
   [ encode(Board(scores = ["b", "a"])) == Array([Text("a"), Text("b")])
   , report(3) == Array([Number(3)])
   , report(Tagged(4)) == Text("scores")
-  # Char and Float can be the very same number in JavaScript.
+  # Char and Float64 can be the very same number in JavaScript.
   , encode('A') == Text("A")
-  , encode(65.0) == Text("65.0")
+  , encode(65.0f64) == Text("65.0")
   ]
 
 title = "scores"

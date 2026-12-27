@@ -1,0 +1,232 @@
+module Library.Float64Test exposing
+    ( data_order
+    , finite
+    , integer_range
+    , invalid_text
+    , round_trip
+    , rounding
+    , spellings
+    , write
+    )
+
+import Float64 as F
+import Order
+import Rounding
+import Support.Table as Table
+import Test
+
+
+infinity = F.divide(1.0f64, 0.0f64)
+
+
+nan = F.sqrt(-1.0f64)
+
+
+fun finite() =
+    [ 0.0f64
+    , -0.0f64
+    , 5.0e-324f64
+    , 1.7976931348623157e308f64
+    , infinity
+    , F.negate(infinity)
+    , nan
+    ]
+    |> List.map(F.finite?)
+    |> Test.equal(~expected = [True, True, True, True, False, False, False])
+
+
+# Compare every pair using an independent rank. Check both operations
+# supplied to generic code by Comparable, including distinct NaNs.
+fun data_order() =
+    let
+        samples =
+            [ Pair(F.negate(infinity), 0)
+            , Pair(-1.0f64, 1)
+            , Pair(-5.0e-324f64, 2)
+            , Pair(-0.0f64, 3)
+            , Pair(0.0f64, 4)
+            , Pair(5.0e-324f64, 5)
+            , Pair(1.0f64, 6)
+            , Pair(infinity, 7)
+            , Pair(nan, 8)
+            , Pair(F.divide(0.0f64, 0.0f64), 8)
+            ]
+
+        fun compare(x, y) =
+            Pair(x == y, Order.compare(x, y))
+
+        fun check(input) =
+            let
+                Pair(Pair(x, i), Pair(y, j)) = input
+            in
+            compare(F.key(x), F.key(y))
+            |> Test.equal(~expected = compare(i, j))
+    in
+    List.map(samples, fn (x) -> List.map(samples, fn (y) -> Pair(x, y)))
+    |> List.flatten()
+    |> Table.each(check)
+
+
+fun spellings() =
+    Table.examples(
+        [ Pair("42", Some("42.0"))
+        , Pair("-7", Some("-7.0"))
+        , Pair("007", Some("7.0"))
+        , Pair("-0", Some("-0.0"))
+        , Pair("0.1", Some("0.1"))
+        , Pair("2.5", Some("2.5"))
+        , Pair("1e3", Some("1000.0"))
+        , Pair("1E+3", Some("1000.0"))
+        , Pair("1e400", None)
+        , Pair("1e-400", Some("0.0"))
+        , Pair("-1e-400", Some("-0.0"))
+        , Pair("2.4703282292062327e-324", Some("0.0"))
+        , Pair("2.4703282292062328e-324", Some("5e-324"))
+        , Pair("1.7976931348623158e308", Some("1.7976931348623157e+308"))
+        , Pair("1.7976931348623159e308", None)
+        ],
+        fn (text) ->
+            F.from_string(text)
+            |> Option.map(F.to_string)
+    )
+
+
+fun invalid_text() =
+    Table.each(
+        [ ".5"
+        , "5."
+        , ""
+        , "-"
+        , "+5"
+        , " 42"
+        , "42 "
+        , "42\n"
+        , "1_000"
+        , "1,000"
+        , "1.0f64"
+        , "0b101"
+        , "0o17"
+        , "0x1F"
+        , "\u{664}\u{662}"
+        , "NaN"
+        , "Infinity"
+        , "-Infinity"
+        , "1e"
+        , "1e+"
+        , "1e1.0"
+        ],
+        fn (text) ->
+            F.from_string(text)
+            |> Option.map(F.to_string)
+            |> Test.equal(~expected = None)
+    )
+
+
+fun write() =
+    [ F.add(0.1f64, 0.2f64)
+    , 1.0e-6f64
+    , 1.0e-7f64
+    , 1.0e20f64
+    , 1.0e21f64
+    , infinity
+    , F.negate(infinity)
+    , nan
+    ]
+    |> List.map(F.to_string)
+    |> Test.equal(
+        ~expected =
+            [ "0.30000000000000004"
+            , "0.000001"
+            , "1e-7"
+            , "100000000000000000000.0"
+            , "1e+21"
+            , "Infinity"
+            , "-Infinity"
+            , "NaN"
+            ]
+    )
+
+
+fun round_trip() =
+    Table.each(
+        [ 0.0f64
+        , -0.0f64
+        , 1.0f64
+        , -2.5f64
+        , F.add(0.1f64, 0.2f64)
+        , F.divide(1.0f64, 3.0f64)
+        , F.multiply(123456789.0f64, 1000000000000000.0f64)
+        , F.divide(0.000001f64, 1000.0f64)
+        , -5.0e-324f64
+        , 2.2250738585072014e-308f64
+        , 1.7976931348623157e308f64
+        ],
+        fn (x) ->
+            F.to_string(x)
+            |> F.from_string()
+            |> Test.equal_by(fn (n) -> Option.map(n, F.key), ~expected = Some(x))
+    )
+
+
+modes =
+    [ Rounding.Truncate
+    , Rounding.Floor
+    , Rounding.Ceiling
+    , Rounding.NearestEven
+    , Rounding.NearestAway
+    , Rounding.NearestTiesPositive
+    , Rounding.Exact
+    ]
+
+
+fun conversions(x) =
+    List.map(modes, fn (mode) -> F.to_int(x, ~rounding = mode))
+
+
+fun integer_range() =
+    Table.each(
+        [ Pair(F.from_int(Int.min_value), Some(Int.min_value))
+        , Pair(F.from_int(Int.max_value), None)
+        , Pair(9223372036854774784.0f64, Some(9223372036854774784))
+        , Pair(-9223372036854777856.0f64, None)
+        , Pair(F.from_int(9007199254740993), Some(9007199254740992))
+        , Pair(F.from_int(9007199254740995), Some(9007199254740996))
+        , Pair(-0.0f64, Some(0))
+        , Pair(infinity, None)
+        , Pair(F.negate(infinity), None)
+        , Pair(nan, None)
+        ],
+        fn (example) ->
+            let
+                Pair(x, result) = example
+            in
+            Test.equal(conversions(x), ~expected = List.map(modes, fn (_) -> result))
+    )
+
+
+fun rounding() =
+    Table.examples(
+        [ Pair(2.5f64, [Some(2), Some(2), Some(3), Some(2), Some(3), Some(3), None])
+        , Pair(
+              -2.5f64,
+              [Some(-2), Some(-3), Some(-2), Some(-2), Some(-3), Some(-2), None]
+          )
+        , Pair(
+              -3.5f64,
+              [Some(-3), Some(-4), Some(-3), Some(-4), Some(-4), Some(-3), None]
+          )
+        , Pair(
+              -5.0e-324f64,
+              [Some(0), Some(-1), Some(0), Some(0), Some(0), Some(0), None]
+          )
+        , Pair(
+              0.49999999999999994f64,
+              [Some(0), Some(0), Some(1), Some(0), Some(0), Some(0), None]
+          )
+        , Pair(
+              -0.5000000000000001f64,
+              [Some(0), Some(-1), Some(0), Some(-1), Some(-1), Some(-1), None]
+          )
+        ],
+        conversions
+    )

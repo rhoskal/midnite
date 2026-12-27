@@ -1,10 +1,20 @@
 ## Numbers of degrees, to the step that a dial shows.
 module Dial exposing (nearest)
 
+import Float64 as F
+import Rounding
+
 ## The multiple of `step` that is nearest to a number of degrees.
 ##
 ## ```
-## Dial.nearest(21.4, ~step = 5) == 20
-## Dial.nearest(23.0, 5) == 25
+## Dial.nearest(21.4f64, ~step = 5) == Some(20)
+## Dial.nearest(23.0f64, 5) == Some(25)
 ## ```
-fun nearest(degrees, ~step) = Float.round(degrees /. Int.to_float(step)) * step
+fun nearest(degrees, ~step) =
+  let
+    Some(n) <- F.to_int(F.divide(degrees, F.from_int(step)), ~rounding = Rounding.NearestAway)
+  in
+  match Int.checked_multiply(n, step) with
+  | Ok(value) -> Some(value)
+  | Err(_) -> None
+  end

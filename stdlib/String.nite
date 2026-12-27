@@ -15,7 +15,6 @@ module String exposing
     , split
     , starts_with?
     , take
-    , to_float
     , to_int
     , to_list
     , to_lower
@@ -218,32 +217,6 @@ foreign fun int?(text : String) : Bool
 
 ## The `Int` that a text writes, for a text that `int?` is `True` for.
 foreign fun as_int(text : String) : Int
-
-
-## The `Float` nearest to the number that the text writes, or `None` when
-## it writes none: what an `Int` is written as, then a point with digits
-## after it or none, then an exponent or none.
-##
-## ```
-## String.to_float("2.5") == Some(2.5)
-## String.to_float("1e3") == Some(1000.0)
-## String.to_float("two") == None
-## ```
-fun to_float(text : String) : Option<Float> =
-    if float?(text) then
-        Some(as_float(text))
-    else
-        None
-
-
-## Whether the text writes a number, and one that is not beyond the largest
-## `Float`.
-foreign fun float?(text : String) : Bool
-
-
-## The `Float` nearest to the number that a text writes, for a text that
-## `float?` is `True` for.
-foreign fun as_float(text : String) : Float
 
 
 ## Whether `part` is somewhere in the text. `""` is in every `String`.

@@ -4,16 +4,10 @@ open Types
 module Names = Map.Make (String)
 module Name_set = Set.Make (String)
 
-(* The types that no declaration could describe. Every other type, [Bool]
-   and [List] included, is a list of constructors. *)
+(* The scalar types in scope without a declaration. [Float64] has a scalar
+   representation too, but its name comes from an ordinary module import. *)
 let primitive_types : (string * Types.t) list =
-  [
-    ("Int", Int);
-    ("Float", Float);
-    ("String", String);
-    ("Char", Char);
-    ("Bytes", Bytes);
-  ]
+  [ ("Int", Int); ("String", String); ("Char", Char); ("Bytes", Bytes) ]
 
 (* Keep an explanation when there is no equality rule for a type. A missing
    prerequisite at an application of an existing rule is diagnosed there. *)
@@ -66,6 +60,12 @@ type readable =
   | Several  (** The type has more than one constructor. *)
   | Kept  (** The module of the type does not expose its constructors. *)
 
+type constructor_access =
+  | In_scope
+  | Not_exposed
+  | Unimported of string list
+      (** The public names in the declaring module, for hints only. *)
+
 (* A type that a [type] declaration introduces. [Bool] and [List] are declared
    before the file starts, and the types of the modules that were checked
    before this file are declared in theirs. *)
@@ -83,10 +83,9 @@ type declared = {
   no_equality : obstacle option;
   from_module : string option;
       (** The module that declares it, unless that is this file. *)
-  sealed : bool;
-      (** Whether its constructors are out of this file's reach: the type is
-          another module's, which does not expose them, or which this file does
-          not import. {!field-constructors} is then empty. *)
+  access : constructor_access;
+      (** Only [In_scope] supplies names in {!field-constructors} for matching
+          and coverage. *)
   readable : readable;
 }
 
@@ -109,7 +108,7 @@ let builtin_declarations =
          invariant = [];
          no_equality = None;
          from_module = None;
-         sealed = false;
+         access = In_scope;
          readable = Several;
        }
   |> Names.add "List"
@@ -120,7 +119,7 @@ let builtin_declarations =
          invariant = [];
          no_equality = None;
          from_module = None;
-         sealed = false;
+         access = In_scope;
          readable = Several;
        }
 
@@ -298,6 +297,9 @@ type modules = {
       (** The modules it imports, by the names it calls them. *)
   bare_groups : string Names.t;
       (** The effect groups listed by the imports, each with its module. *)
+  float64 : string;
+      (** The type name for [f64] literals and dotted operators here, even
+          without an import. *)
   standard : Name_set.t;
       (** The modules that the standard library has, imported or not. *)
   example_of : string option;
@@ -440,17 +442,16 @@ let in_words ty =
 let printer_for types =
   Types.printer (List.filter (fun ty -> Option.is_none (in_words ty)) types)
 
-(* A type with its article, for messages: "an Int", "a Float". [show] writes
+(* A type with its article, for messages: "an Int", "a String". [show] writes
    the type itself. *)
 let with_article show ty =
   match (resolve ty, in_words ty) with
   | _, Some words -> words
   | Int, None -> "an Int"
-  | Float, None -> "a Float"
   | String, None -> "a String"
   | Char, None -> "a Char"
   | Bytes, None -> "a Bytes value"
-  | Named _, None ->
+  | (Float64 _ | Named _), None ->
       let text = show ty in
       let is_vowel c = String.contains "AEIOUaeiou" c in
       (* "an Option", but "a Unit" and "a User": that U sounds like "you". *)
@@ -487,11 +488,28 @@ let listed ?(word = "and") names =
   | last :: rest ->
       Printf.sprintf "%s %s %s" (String.concat ", " (List.rev rest)) word last
 
-(* "the constructors of `Shape` are `Circle` and `Rectangle`", or that they
-   are another module's business. *)
-let constructors_of (types : declared Names.t) type_name =
-  match Names.find type_name types with
-  | { sealed = true; from_module = Some module_name; _ } ->
+let example_scope modules documented =
+  if Name_set.mem documented modules.standard then
+    "a standard library example can use only standard modules"
+  else
+    Printf.sprintf
+      "an example sees only the default imports and the module that it \
+       documents, `%s`"
+      documented
+
+(* A signature can mention a type whose module this file hasn't imported.
+   Suggest qualifying the attempted name only if it really is a constructor. *)
+let its_constructors ?tried env type_name =
+  match Names.find type_name env.types with
+  | { access = Unimported names; from_module = Some owner; _ } -> (
+      match (env.modules.example_of, tried) with
+      | Some documented, _ -> example_scope env.modules documented
+      | None, Some name when List.mem name names ->
+          Printf.sprintf "write `%s.%s` after `import %s`" owner name owner
+      | None, _ ->
+          Printf.sprintf "write `import %s` to use the constructors of `%s`"
+            owner type_name)
+  | { access = Not_exposed; from_module = Some module_name; _ } ->
       Printf.sprintf "the constructors of `%s` are private to `%s`" type_name
         module_name
   | { constructors = names; _ } ->
@@ -501,10 +519,68 @@ let constructors_of (types : declared Names.t) type_name =
         (if List.length names = 1 then "is" else "are")
         (listed names)
 
-let its_constructors env type_name = constructors_of env.types type_name
-
 (* The first hint there is. More specific hints go first. *)
 let first_hint hints = List.find_map Fun.id hints
+
+(* The first imported module, by the name the file calls it, of which
+   [offers] holds. *)
+let offering (modules : modules) offers =
+  Names.fold
+    (fun _ (imported : imported) found ->
+      match found with
+      | Some _ -> found
+      | None -> if offers imported.interface then Some imported else None)
+    modules.imports None
+
+let standard_import modules name =
+  offering modules (fun i -> i.standard && i.module_name = name)
+
+(* A literal doesn't require an import. A suggested function does, and the
+   import may already have given the module a shorter name. *)
+let float64_hint ?(imports = []) modules write =
+  let called, imports =
+    match standard_import modules "Float64" with
+    | Some imported -> (imported.called, imports)
+    | None -> ("Float64", "`import Float64`" :: imports)
+  in
+  match imports with
+  | [] -> write called
+  | _ when modules.example_of <> None ->
+      "use a public function of the documented module"
+  | _ -> write called ^ " after " ^ String.concat " and " imports
+
+let function_hint ?modules owner name =
+  let write called = Printf.sprintf "the function is `%s.%s`" called name in
+  match modules with
+  | Some modules when owner = "Float64" -> float64_hint modules write
+  | _ -> write owner
+
+(* Preserve the old rounding rule explicitly. Simply changing the module
+   name would suggest a function that no longer exists. *)
+let former_float modules name =
+  let round mode =
+    let r, imports =
+      match standard_import modules "Rounding" with
+      | Some imported -> (imported.called, [])
+      | None -> ("Rounding", [ "`import Rounding`" ])
+    in
+    Some
+      (float64_hint ~imports modules (fun f ->
+           Printf.sprintf
+             "use `%s.to_int(x, ~rounding = %s.%s)` and handle `None`" f r mode))
+  in
+  match name with
+  | "round" -> round "NearestAway"
+  | "floor" -> round "Floor"
+  | "ceiling" -> round "Ceiling"
+  | "truncate" ->
+      Some
+        (float64_hint modules (fun f ->
+             Printf.sprintf "use `%s.truncate(x)` and handle `None`" f))
+  | "to_string" -> Some (function_hint ~modules "Float64" "to_string")
+  | "parse" | "of_string" | "from_string" ->
+      Some (function_hint ~modules "Float64" "from_string")
+  | _ -> None
 
 (* The module that the first part of [name] means to a file that knows
    [modules]. [types] is the types the file can name and [owner_of] finds the
@@ -563,9 +639,14 @@ let module_of (modules : modules) ~(types : declared Names.t) ~owner_of
                    called)))
   in
   let not_imported () =
+    let former =
+      if qualifier.node = "Float" && Name_set.mem "Float64" modules.standard
+      then former_float modules name.name.node
+      else None
+    in
     Diagnostics.fail qualifier.location
       ~hint:
-        (match by_its_last_name with
+        (match first_hint [ by_its_last_name; former ] with
         | Some hint -> hint
         | None when qualifier.node = "Tuple" && Names.mem "Pair" modules.imports
           ->
@@ -576,13 +657,7 @@ let module_of (modules : modules) ~(types : declared Names.t) ~owner_of
               name.name.node
         | None -> (
             match modules.example_of with
-            | Some documented when Name_set.mem documented modules.standard ->
-                "a standard library example can use only standard modules"
-            | Some documented ->
-                Printf.sprintf
-                  "an example sees only the default imports and the module \
-                   that it documents, `%s`"
-                  documented
+            | Some documented -> example_scope modules documented
             | None ->
                 Printf.sprintf
                   "a name of another module needs an import: write `import %s` \
@@ -731,7 +806,7 @@ let other_names =
     (("String", "ends_with"), ("String", "ends_with?"));
     (("String", "endsWith"), ("String", "ends_with?"));
     (("String", "fromInt"), ("Int", "to_string"));
-    (("String", "fromFloat"), ("Float", "to_string"));
+    (("String", "fromFloat"), ("Float64", "to_string"));
     (("String", "fromChar"), ("Char", "to_string"));
     (("String", "from_char"), ("Char", "to_string"));
     (("String", "len"), ("String", "length"));
@@ -790,10 +865,11 @@ let other_names =
     (("Int", "parse"), ("String", "to_int"));
     (("Int", "from_string"), ("String", "to_int"));
     (("Int", "of_string"), ("String", "to_int"));
-    (("String", "toFloat"), ("String", "to_float"));
-    (("Float", "parse"), ("String", "to_float"));
-    (("Float", "from_string"), ("String", "to_float"));
-    (("Float", "of_string"), ("String", "to_float"));
+    (("Int", "to_float"), ("Float64", "from_int"));
+    (("String", "to_float"), ("Float64", "from_string"));
+    (("String", "toFloat"), ("Float64", "from_string"));
+    (("Float64", "parse"), ("Float64", "from_string"));
+    (("Float64", "of_string"), ("Float64", "from_string"));
     (("Char", "toCode"), ("Char", "to_int"));
     (("Char", "to_code"), ("Char", "to_int"));
     (("Char", "code"), ("Char", "to_int"));
@@ -981,7 +1057,7 @@ let offers_capability (interface : interface) (name : string Ast.located) =
            interface.module_name name.node)
 
 (* Fail unless [interface] exposes a value or a function called [name]. *)
-let offers_value (interface : interface) (name : string Ast.located) =
+let offers_value ?modules (interface : interface) (name : string Ast.located) =
   let module_name = interface.module_name in
   if name.node = "main" then
     Diagnostics.fail name.location
@@ -1006,14 +1082,19 @@ let offers_value (interface : interface) (name : string Ast.located) =
           | Some (group, _) -> private_capability interface name group
           | None -> private_to interface name)
     else
+      let alternative =
+        match modules with
+        | Some modules when module_name = "Float64" ->
+            former_float modules name.node
+        | _ -> List.assoc_opt (module_name, name.node) other_ways
+      in
       Diagnostics.fail name.location
         ~hint:
           (match
-             ( List.assoc_opt (module_name, name.node) other_names,
-               List.assoc_opt (module_name, name.node) other_ways )
+             (List.assoc_opt (module_name, name.node) other_names, alternative)
            with
           | Some (its_module, its_name), _ when interface.standard ->
-              Printf.sprintf "the function is `%s.%s`" its_module its_name
+              function_hint ?modules its_module its_name
           | None, Some what_to_write when interface.standard -> what_to_write
           | _ ->
               exposes interface "value"
@@ -1101,16 +1182,6 @@ let offers_constructor (interface : interface) (name : string Ast.located) =
         (Printf.sprintf "the module `%s` has no constructor named `%s`"
            module_name name.node)
 
-(* The first imported module, by the name the file calls it, of which
-   [offers] holds. *)
-let offering (modules : modules) offers =
-  Names.fold
-    (fun _ (imported : imported) found ->
-      match found with
-      | Some _ -> found
-      | None -> if offers imported.interface then Some imported else None)
-    modules.imports None
-
 (* Host groups without operations can't be answered with a handler. The
    name in a conflict is the one this file uses, including for a listed group. *)
 let initialization_hint modules group =
@@ -1148,15 +1219,15 @@ let import_line (imported : imported) =
 let former_names =
   [
     ("int_to_string", ("Int", "to_string"));
-    ("float_to_string", ("Float", "to_string"));
+    ("float_to_string", ("Float64", "to_string"));
     ("fst", ("Pair", "first"));
     ("snd", ("Pair", "second"));
     ("int_of_string", ("String", "to_int"));
     ("parse_int", ("String", "to_int"));
     ("parseInt", ("String", "to_int"));
-    ("float_of_string", ("String", "to_float"));
-    ("parse_float", ("String", "to_float"));
-    ("parseFloat", ("String", "to_float"));
+    ("float_of_string", ("Float64", "from_string"));
+    ("parse_float", ("Float64", "from_string"));
+    ("parseFloat", ("Float64", "from_string"));
   ]
 
 (* What to say about a name that is not in scope and that an imported module
@@ -1194,11 +1265,13 @@ let value_elsewhere (modules : modules) name =
               (List.map
                  (fun (imported : imported) -> imported.called ^ "." ^ name)
                  exposing)))
+  | [], Some ("Float64", name) when Name_set.mem "Float64" modules.standard ->
+      Some (function_hint ~modules "Float64" name)
   | [], Some (module_name, new_name)
     when match Names.find_opt module_name modules.imports with
          | Some imported -> Names.mem new_name imported.interface.values
          | None -> false ->
-      Some (Printf.sprintf "the function is `%s.%s`" module_name new_name)
+      Some (function_hint ~modules module_name new_name)
   | [], _ -> None
 
 let upper_elsewhere modules name what offers =
@@ -1269,7 +1342,7 @@ let constructor_key modules ~types ~owner_of (name : Ast.qualified) =
 
 let value_key modules ~types ~owner_of (name : Ast.qualified) =
   let imported = module_of modules ~types ~owner_of name in
-  offers_value imported.interface name.name;
+  offers_value ~modules imported.interface name.name;
   Ast.qualified_source name
 
 let group_in_scope modules groups name =
@@ -1434,6 +1507,16 @@ let rec resolve_type ?(in_a_type = false) ?(positive = true)
                     | "Character" | "Rune" ->
                         "the type of one character is `Char`"
                     | "Str" | "Text" -> "the type of a string is `String`"
+                    | "Float" | "Float64" ->
+                        if
+                          modules.float64 = "Float64.Float64"
+                          && not (Names.mem "Float64" modules.imports)
+                        then
+                          "to name the type of `1.0f64`, write `import Float64 \
+                           exposing (Float64)` and use `Float64`"
+                        else
+                          Printf.sprintf "the type of `1.0f64` is `%s`"
+                            modules.float64
                     | "Array" | "Vec" | "Vector" | "Seq" | "Sequence" ->
                         "the type of a list is `List`, as in `List<Int>`"
                     | ("Maybe" | "Optional") when Names.mem "Option" types ->
@@ -1446,9 +1529,9 @@ let rec resolve_type ?(in_a_type = false) ?(positive = true)
                         "the type of two values together is `Pair`, as in \
                          `Pair<Int, String>`"
                     | _ ->
-                        "the built-in types are `Int`, `Float`, `Bool`, \
-                         `String`, `Char`, `Bytes` and `List`; any other type \
-                         is declared with `type`"))
+                        "the built-in types are `Int`, `Bool`, `String`, \
+                         `Char`, `Bytes` and `List`; any other type is \
+                         declared with `type`"))
               (Printf.sprintf "there is no type named `%s`" name)
       in
       let given = List.length arguments in
@@ -1482,9 +1565,11 @@ let rec resolve_type ?(in_a_type = false) ?(positive = true)
             resolve ~positive ~invariant argument)
           arguments
       in
-      Option.value
-        (List.assoc_opt name primitive_types)
-        ~default:(Named (name, arguments))
+      if name = modules.float64 then Float64 name
+      else
+        Option.value
+          (List.assoc_opt name primitive_types)
+          ~default:(Named (name, arguments))
   | TypeVariable name when is_a_type (String.capitalize_ascii name) ->
       (* A lowercase name is a type variable, so [int] would quietly make a
          function generic. *)
@@ -2025,46 +2110,40 @@ let check_named_parameters (fn : unfinished) =
 
 (* How an operator's operands and result are typed. *)
 type rule =
-  | Fixed of Types.t * Types.t
-      (** Both operands have the first type; result is the second. *)
+  | Fixed of Types.t  (** Both operands and the result have this type. *)
   | Equality  (** Operands of the same type, whatever it is. *)
-  | Ordering  (** Two [Int]s, two [Float]s, two [Char]s or two [String]s. *)
+  | Ordering  (** Two values of a type that implements [Comparable]. *)
   | In_front
       (** An element on the left and a list of such elements on the right; the
           result is a list of the same type. *)
   | Appended  (** Two lists of one type; the result is another. *)
 
-let rule_of (op : Ast.binary_op) =
+let rule_of modules (op : Ast.binary_op) =
   match op with
-  | Add | Sub | Mul | Div | Mod | Pow -> Fixed (Int, Int)
-  | AddFloat | SubFloat | MulFloat | DivFloat | PowFloat -> Fixed (Float, Float)
-  | And | Or -> Fixed (Types.bool, Types.bool)
-  | Concat -> Fixed (String, String)
+  | Add | Sub | Mul | Div | Mod | Pow -> Fixed Int
+  | AddFloat64 | SubFloat64 | MulFloat64 | DivFloat64 ->
+      Fixed (Float64 modules.float64)
+  | And | Or -> Fixed Types.bool
+  | Concat -> Fixed String
   | Eq | NotEq -> Equality
   | Lt | LtEq | Gt | GtEq -> Ordering
   | Cons -> In_front
   | Append -> Appended
 
-(* The operator that does the same job for the other number type. *)
-let counterpart (op : Ast.binary_op) : Ast.binary_op option =
-  match op with
-  | Add -> Some AddFloat
-  | Sub -> Some SubFloat
-  | Mul -> Some MulFloat
-  | Div -> Some DivFloat
-  | Pow -> Some PowFloat
-  | AddFloat -> Some Add
-  | SubFloat -> Some Sub
-  | MulFloat -> Some Mul
-  | DivFloat -> Some Div
-  | PowFloat -> Some Pow
-  | _ -> None
-
-(* How to turn [expr], an Int, into a Float. *)
-let to_float_advice (expr : Ast.expr) =
-  match expr.node with
-  | Int n -> Printf.sprintf "write this number as `%Ld.0`" n
-  | _ -> "convert this Int with `Int.to_float(…)`"
+let float64_comparison modules ?op need =
+  float64_hint modules (fun f ->
+      let comparison =
+        match op with
+        | Some Ast.Lt -> f ^ ".less?(x, y)"
+        | Some Gt -> f ^ ".less?(y, x)"
+        | Some LtEq -> f ^ ".at_most?(x, y)"
+        | Some GtEq -> f ^ ".at_most?(y, x)"
+        | Some NotEq -> "not " ^ f ^ ".equal?(x, y)"
+        | _ when need = Eq -> f ^ ".equal?(x, y)"
+        | _ -> f ^ ".compare(x, y)"
+      in
+      Printf.sprintf "use `%s` for numbers or `%s.key(x)` for data identity"
+        comparison f)
 
 (* The characters of [text], which is UTF-8. *)
 let characters_of text =
@@ -2107,8 +2186,15 @@ let quotes_hint (expr : Ast.expr) ~expected ~actual =
   | String text, Char, String -> Some (between_single_quotes text)
   | _ -> None
 
+(* A binary64 can keep 53 significant bits. Any bits below those must
+   be zero. Work on signed integers so even [Int64.min_int] is safe. *)
+let rec exact_float64_integer n =
+  let limit = Int64.shift_left 1L 53 in
+  (Int64.neg limit <= n && n <= limit)
+  || (Int64.logand n 1L = 0L && exact_float64_integer (Int64.shift_right n 1))
+
 (* How to convert [expr] explicitly when a related type is needed. *)
-let conversion_hint (expr : Ast.expr) ~expected ~actual =
+let conversion_hint env (expr : Ast.expr) ~expected ~actual =
   match (resolve expected, resolve actual) with
   | String, Char when Option.is_some (quotes_hint expr ~expected ~actual) ->
       quotes_hint expr ~expected ~actual
@@ -2129,14 +2215,36 @@ let conversion_hint (expr : Ast.expr) ~expected ~actual =
     when resolve element = Int || is_unknown element ->
       Some "`Bytes.to_list(…)` gives the bytes as a `List<Int>`"
   | Int, Char -> Some "convert this Char with `Char.to_int(…)`"
-  | Float, Int -> Some (to_float_advice expr)
-  | Int, Float ->
+  | Float64 _, Int ->
+      let literal n =
+        if exact_float64_integer n then
+          Printf.sprintf "write this number as `%Ld.0f64`" n
+        else
+          float64_hint env.modules (fun f ->
+              Printf.sprintf
+                "a Float64 can't represent this Int exactly; to allow \
+                 rounding, use `%s.from_int(%Ld)`"
+                f n)
+      in
       Some
-        "convert this Float with `Float.round(…)`, `Float.floor(…)`, \
-         `Float.ceiling(…)` or `Float.truncate(…)`"
+        (match expr.node with
+        | Int n -> literal n
+        | Unary (Negate, { node = Int n; _ }) when n >= 0L ->
+            literal (Int64.neg n)
+        | _ ->
+            float64_hint env.modules (fun f ->
+                Printf.sprintf "convert this Int with `%s.from_int(…)`" f))
+  | Int, Float64 _ ->
+      Some
+        (float64_hint env.modules (fun f ->
+             Printf.sprintf
+               "use `%s.truncate(…)` to drop the fraction and handle `None`" f))
   | String, Int -> Some "convert this Int with `Int.to_string(…)`"
-  | String, Float -> Some "convert this Float with `Float.to_string(…)`"
-  | ((Int | Float) as needed), String -> (
+  | String, Float64 _ ->
+      Some
+        (float64_hint env.modules (fun f ->
+             Printf.sprintf "convert this number with `%s.to_string(…)`" f))
+  | ((Int | Float64 _) as needed), String -> (
       let digits text =
         text <> ""
         && String.for_all (fun digit -> '0' <= digit && digit <= '9') text
@@ -2149,11 +2257,11 @@ let conversion_hint (expr : Ast.expr) ~expected ~actual =
       match (needed, expr.node) with
       | Int, String text when digits (unsigned text) ->
           Some (Printf.sprintf "an Int is written without quotes: `%s`" text)
-      | Float, String text
+      | Float64 _, String text
         when match String.split_on_char '.' (unsigned text) with
              | [ whole; fraction ] -> digits whole && digits fraction
              | _ -> false ->
-          Some (Printf.sprintf "a Float is written without quotes: `%s`" text)
+          Some (Printf.sprintf "write `%sf64` without quotes" text)
       | _ -> None)
   | _ -> None
 
@@ -2165,45 +2273,46 @@ let differ_hint =
 (* What to say about [operand] of [op], which is not of the type that [op]
    works on. [beside] is the type of the other operand when [operand] is the
    left one, the first to be checked, and the type can be found. *)
-let operand_hint (op : Ast.binary_op) (operand : Ast.expr) ~beside ~expected
+let operand_hint env (op : Ast.binary_op) (operand : Ast.expr) ~beside ~expected
     ~actual =
   let symbol = Ast.binary_op_symbol op in
-  let works_on = if op = AddFloat then "Floats" else "Ints" in
-  match (resolve expected, resolve actual, counterpart op) with
-  | (Int | Float), String, _ when op = Add || op = AddFloat || op = Pow ->
+  match (resolve expected, resolve actual) with
+  | Int, String when op = Add || op = Pow ->
       (* [+], as most languages join strings, and [^], as OCaml does. *)
       Some
-        (Printf.sprintf "`%s` works on %s; use `<>` to join Strings" symbol
-           works_on)
-  | (Int | Float), String, _ -> conversion_hint operand ~expected ~actual
-  | (Int | Float), Named ("List", _), _ when op = Add || op = AddFloat ->
-      (* [+], as Python appends lists. *)
-      Some
-        (Printf.sprintf "`%s` works on %s; use `++` to append lists" symbol
-           works_on)
-  | String, Named ("List", _), _ ->
+        (Printf.sprintf "`%s` works on Ints; use `<>` to join Strings" symbol)
+  | Int, (String | Char) -> conversion_hint env operand ~expected ~actual
+  | Int, Named ("List", _) when op = Add ->
+      Some "`+` works on Ints; use `++` to append lists"
+  | String, Named ("List", _) ->
       Some "`<>` joins Strings; use `++` to append lists"
-  | String, Bytes, _ when Option.map resolve beside = Some Bytes ->
-      Some "`<>` joins Strings; use `Bytes.concat([left, right])` to join bytes"
-  | Int, Char, _ -> conversion_hint operand ~expected ~actual
-  | String, other, _ -> (
-      match Option.map resolve beside with
-      | Some String | None -> conversion_hint operand ~expected ~actual:other
-      | Some _ ->
+  | String, other -> (
+      match (other, Option.map resolve beside) with
+      | Bytes, Some Bytes ->
+          Some
+            "`<>` joins Strings; use `Bytes.concat([left, right])` to join \
+             bytes"
+      | Float64 _, Some (Float64 _) ->
+          Some (float64_comparison env.modules ~op:NotEq Eq)
+      | _, (Some String | None) ->
+          conversion_hint env operand ~expected ~actual:other
+      | _, Some _ ->
           (* [a <> b], as SQL and OCaml write "not equal": neither side is a
              String, so nothing was meant to be joined. *)
           Some differ_hint)
-  | Int, Float, Some other ->
-      Some
-        (Printf.sprintf "`%s` works on Ints; use `%s` for Floats"
-           (Ast.binary_op_symbol op)
-           (Ast.binary_op_symbol other))
-  | Float, Int, Some other ->
-      Some
-        (Printf.sprintf "`%s` works on Floats; use `%s` for Ints, or %s"
-           (Ast.binary_op_symbol op)
-           (Ast.binary_op_symbol other)
-           (to_float_advice operand))
+  | Float64 _, (Int | String) -> conversion_hint env operand ~expected ~actual
+  | Int, Float64 _ ->
+      Option.map
+        (fun dotted ->
+          Printf.sprintf "`%s` works on Ints; use `%s` for two Float64 values"
+            symbol
+            (Ast.binary_op_symbol dotted))
+        (match op with
+        | Add -> Some Ast.AddFloat64
+        | Sub -> Some SubFloat64
+        | Mul -> Some MulFloat64
+        | Div -> Some DivFloat64
+        | _ -> None)
   | _ -> None
 
 (* The name of the type variable that [ty] is, if it is one that a signature
@@ -2241,7 +2350,7 @@ let type_variable_hint env ~expected ~actual =
              "`%s` and `%s` are type variables, and each can stand for a \
               different type"
              (show expected) (show actual))
-    | None, (Int | Float | Named _) ->
+    | None, (Int | Float64 _ | Named _) ->
         Some
           (Printf.sprintf
              "`%s` is a type variable%s, so it can stand for any type; write \
@@ -2389,7 +2498,7 @@ let infinite_type (at : Location.t) variable ty =
     match resolve ty with
     | Function _ -> true
     | Named (_, arguments) -> List.exists has_function arguments
-    | Int | Float | String | Char | Bytes | Variable _ -> false
+    | Int | Float64 _ | String | Char | Bytes | Variable _ -> false
   in
   Diagnostics.fail at
     ~hint:
@@ -2408,7 +2517,7 @@ let infinite_type (at : Location.t) variable ty =
    or name a constructor the file can't see. *)
 let holder_reason env name constructor inside =
   match (Names.find name env.types, inside) with
-  | { sealed = true; _ }, _ ->
+  | { access = Not_exposed | Unimported _; _ }, _ ->
       Printf.sprintf
         "`%s` can hold a function, and functions don't support equality" name
   | _, Some other ->
@@ -2469,6 +2578,11 @@ let equality_reason env name = function
             "`%s` is opaque; define equality with `implement Eq for %s = \
              equal?`, or compare the parts you need"
             ty target)
+  | Unavailable (Eq, Some ty, via) when ty = env.modules.float64 ->
+      through env via
+        (Printf.sprintf
+           "`%s` can hold a `%s`, which has no `Eq`; compare the parts you need"
+           name ty)
   | Unavailable (need, head, via) ->
       let part =
         match head with None -> "functions" | Some ty -> "`" ^ ty ^ "`"
@@ -2498,6 +2612,7 @@ let unmet_reason env ?(on_variable = missing_constraint env)
           { contents = Rigid ({ spelling = name; _ }, _, { needs = held; _ }) }
       ) ->
         Some (on_variable name held need)
+    | (Eq | Comparable), Float64 _ -> Some (float64_comparison env.modules need)
     | Eq, Named (name, _) ->
         Option.map (equality_reason env name)
           (Names.find name env.types).no_equality
@@ -2523,7 +2638,7 @@ let unmet_hint env ~expected ~actual ({ need; needed_by; cause } : Types.unmet)
        leave room for the hint that points out that use. *)
     match (need, resolve cause.lacking) with
     | ( (Comparable | Custom _),
-        (Int | Float | String | Char | Bytes | Named _ | Function _) )
+        (Int | String | Char | Bytes | Named _ | Function _) )
       when cause.via = [] && is_variable needed_by (resolve actual) ->
         None
     | _ -> reason
@@ -2598,7 +2713,7 @@ let check_result env kind earlier (expr : Ast.expr) actual =
         ?hint:
           (first_hint
              [
-               (if kind = `List then conversion_hint expr ~expected ~actual
+               (if kind = `List then conversion_hint env expr ~expected ~actual
                 else None);
                mismatch_hint env expr unmet ~expected ~actual;
              ])
@@ -2633,7 +2748,7 @@ let check_comparable env (op : Ast.binary_op) (operand : Ast.expr) ty =
       ~hint:(through env via (missing_constraint env name held need))
       message
   in
-  match (rule_of op, resolve ty) with
+  match (rule_of env.modules op, resolve ty) with
   | Ordering, ((Bytes | Named _ | Function _) as known) -> (
       match
         Types.outstanding ~requirements:(requirements env) Comparable known
@@ -2654,12 +2769,13 @@ let check_comparable env (op : Ast.binary_op) (operand : Ast.expr) ty =
                   Some
                     "to order two lists, take them apart with `match` and \
                      compare what is inside"
-              | Named (name, _) when (Names.find name env.types).sealed ->
+              | Named (name, _)
+                when (Names.find name env.types).access <> In_scope ->
                   Some
                     (Printf.sprintf
                        "the constructors of `%s` are not in scope here; use a \
                         comparison function or compare keys of type `Int`, \
-                        `Float`, `Char` or `String`"
+                        `Char` or `String`"
                        name)
               | Named (name, _) when name <> "Bool" ->
                   let declared = Names.find name env.types in
@@ -2682,6 +2798,9 @@ let check_comparable env (op : Ast.binary_op) (operand : Ast.expr) ty =
             (Printf.sprintf
                "`%s` needs a type that implements `Comparable`, but this is %s"
                symbol (a ty)))
+  | ((Equality | Ordering) as rule), Float64 _ ->
+      let need = if rule = Ordering then Comparable else Eq in
+      cannot_compare (Some (float64_comparison env.modules ~op need))
   | Equality, Function _ ->
       (* Whether two functions are the same has no answer that every backend
          would agree on, so the question cannot be asked. *)
@@ -2750,7 +2869,7 @@ let rec short_expression (expr : Ast.expr) =
 
 (* A function's type comes from its definition alone. Direct the reader there,
    not to a call site. *)
-let unsettled (waiting : waiting) unknown ~owner ~is_function =
+let unsettled modules (waiting : waiting) unknown ~owner ~is_function =
   let here = if is_function then Printf.sprintf " in `%s`" owner else "" in
   let variables = List.map fst unknown in
   let custom (variable, need) show =
@@ -2781,7 +2900,7 @@ let unsettled (waiting : waiting) unknown ~owner ~is_function =
             | None -> "these values"
           in
           Printf.sprintf "`%s` needs `%s`, but the type of %s is unknown" symbol
-            (if rule_of op = Ordering then "Comparable" else "Eq")
+            (if rule_of modules op = Ordering then "Comparable" else "Eq")
             what
       in
       let hint =
@@ -2830,15 +2949,38 @@ let unsettled (waiting : waiting) unknown ~owner ~is_function =
 (* How this file writes the function [name] of the module [module_name] of the
    standard library, if that module has one. *)
 let library_function env module_name name =
-  Names.fold
-    (fun _ (imported : imported) found ->
-      if
-        imported.interface.standard
-        && imported.interface.module_name = module_name
-        && Names.mem name imported.interface.values
-      then Some (imported.called ^ "." ^ name)
-      else found)
-    env.modules.imports None
+  match standard_import env.modules module_name with
+  | Some imported when Names.mem name imported.interface.values ->
+      Some (imported.called ^ "." ^ name)
+  | _ -> None
+
+(* A partial comparison isn't a sort key, and a predicate isn't a test.
+   Suggest the key-taking counterpart of the actual library function. *)
+let float64_key_hint env callee index ~expected ~actual =
+  let suggest owner name write =
+    Option.map
+      (fun by -> float64_hint env.modules (write by))
+      (library_function env owner name)
+  in
+  let sort why =
+    suggest "List" "sort_by" (fun by f ->
+        Printf.sprintf "%s; use `%s(xs, %s.key)` for a total order" why by f)
+  in
+  let scalar ty = match resolve ty with Float64 _ -> true | _ -> false in
+  match (callee, index, resolve actual) with
+  | Some ("List", "sort", written), 0, Named ("List", [ element ])
+    when scalar element ->
+      sort (Printf.sprintf "`%s` needs `Comparable`" written)
+  | Some ("List", "sort_by", _), 1, Function ([ _; _ ], _, _) -> (
+      match resolve expected with
+      | Function ([ element ], _, _) when scalar element ->
+          sort "a sort key takes one value, not two"
+      | _ -> None)
+  | Some ("Test", "equal", _), 0, Float64 _ ->
+      suggest "Test" "equal_by" (fun by f ->
+          Printf.sprintf
+            "use `%s(actual, %s.key, ~expected)` to compare data identity" by f)
+  | _ -> None
 
 (* [pad(…, ~width = …, ~fill = …)]. Keep simple arguments when the
    correction doesn't change their order. *)
@@ -3002,7 +3144,12 @@ let read_field env ~level ~called_with (value : Ast.expr)
                        (listed names)));
             ])
   | Int -> not_a_record [ as_a_function "Int" ]
-  | Float -> not_a_record [ as_a_function "Float" ]
+  | Float64 _ ->
+      not_a_record
+        [
+          Option.bind (standard_import env.modules "Float64") (fun m ->
+              as_a_function m.called);
+        ]
   | String -> not_a_record [ as_a_function "String" ]
   | Char -> not_a_record [ as_a_function "Char" ]
   | Bytes -> not_a_record [ as_a_function "Bytes" ]
@@ -3248,7 +3395,7 @@ let settle env ~owners ~left_open ~scopes ~are_functions =
           check_comparable { env with type_variables } op left compared;
           [
             ( compared,
-              match rule_of op with
+              match rule_of env.modules op with
               | Ordering -> Types.Comparable
               | Equality | Fixed _ | In_front | Appended -> Types.Eq );
           ]
@@ -3293,7 +3440,8 @@ let settle env ~owners ~left_open ~scopes ~are_functions =
           | Some owner -> owner
           | None -> List.hd owners
         in
-        unsettled waiting undecided ~owner ~is_function:are_functions
+        unsettled env.modules waiting undecided ~owner
+          ~is_function:are_functions
   in
   env.waiting := List.rev (List.filter keeps_waiting (List.rev !(env.waiting)))
 
@@ -3304,8 +3452,8 @@ let unknown_constructor env (name : string Ast.located) ~matched =
   Diagnostics.fail name.location
     ~hint:
       (if name.node = "String" then
-         "`String` is a type, not a constructor; `Int.to_string(…)` and \
-          `Float.to_string(…)` turn a number into a String"
+         "`String` is a type, not a constructor; `Int.to_string(…)` turns an \
+          Int into a String"
        else if name.node = "Bytes" then
          "`Bytes` is a type, not a constructor; use `Bytes.from_list(…)` or \
           `Bytes.from_string(…)`"
@@ -3364,13 +3512,14 @@ let unknown_constructor env (name : string Ast.located) ~matched =
          | _, Some (Named ("List", _)) ->
              "a list has no constructors with names: it is `[]`, or it is \
               `first :: rest`"
-         | _, Some (Named (type_name, _)) -> its_constructors env type_name
+         | _, Some (Named (type_name, _)) ->
+             its_constructors ~tried:name.node env type_name
          | "Nil", _ -> empty
          | "Cons", _ -> in_front
          | _ when Option.is_some elsewhere -> Option.get elsewhere
          | _ ->
              "a constructor is declared by a `type`, as in `type Shape = \
-              Circle(Float)`; `True` and `False` are built in")
+              Circle(Int)`; `True` and `False` are built in")
     (Printf.sprintf "there is no constructor named `%s`" name.node)
 
 (* The type of a constructor for one use of it: the types of its arguments,
@@ -3842,10 +3991,10 @@ let rec check_pattern ?subject ?(in_binding = false) env (pattern : Ast.pattern)
               (first_hint
                  [
                    (match resolve matched with
-                   | Float ->
+                   | Float64 _ ->
                        Some
-                         "a Float cannot be matched against a number; match a \
-                          name and compare it in the branch"
+                         "a Float64 cannot be matched against a number; match \
+                          a name and compare it in the branch"
                    | _ -> None);
                    unmet;
                    why ();
@@ -4345,7 +4494,7 @@ let check_answer env name state (answer : Ast.expr) ~actual ~expected =
           ?hint:
             (first_hint
                [
-                 conversion_hint part ~expected ~actual;
+                 conversion_hint env part ~expected ~actual;
                  mismatch_hint env part unmet ~expected ~actual;
                ])
           (Printf.sprintf "%s %s, but this is %s" what (a expected) (a actual)))
@@ -4433,7 +4582,7 @@ and infer_node ?expected ~called_with (env : env) original (expr : Ast.expr) :
     Types.t =
   match expr.node with
   | Int _ -> Int
-  | Float _ -> Float
+  | Float64 _ -> Float64 env.modules.float64
   | String _ -> String
   | Char _ -> Char
   | List elements -> infer_list ?expected env elements
@@ -4485,18 +4634,18 @@ and infer_node ?expected ~called_with (env : env) original (expr : Ast.expr) :
             (Printf.sprintf "there is no value named `%s` in scope" name))
   | Unary (op, operand) ->
       let expected : Types.t =
-        match op with Negate -> Int | NegateFloat -> Float | Not -> Types.bool
+        match op with
+        | Negate -> Int
+        | NegateFloat64 -> Float64 env.modules.float64
+        | Not -> Types.bool
       in
       let actual = infer env operand in
       unify_at env operand.location ~expected ~actual ~otherwise:(fun unmet ->
           Diagnostics.fail operand.location
             ?hint:
               (match (op, resolve actual) with
-              | Negate, Float -> Some "use `-.` to negate a Float"
-              | NegateFloat, Int ->
-                  Some
-                    (Printf.sprintf "use `-` to negate an Int, or %s"
-                       (to_float_advice operand))
+              | Negate, Float64 _ -> Some "use `-.x` to negate a Float64"
+              | NegateFloat64, Int -> Some "use `-x` to negate an Int"
               | _ -> mismatch_hint env operand unmet ~expected ~actual)
             (Printf.sprintf "`%s` needs %s, but this is %s"
                (Ast.unary_op_symbol op) (a expected) (a actual)));
@@ -4713,8 +4862,8 @@ and infer_binary env (whole : Ast.expr) op (left : Ast.expr) (right : Ast.expr)
   let type_of (operand : Ast.expr) =
     Result.to_option (Diagnostics.catch (fun () -> infer env operand))
   in
-  match rule_of op with
-  | Fixed (expected, result) ->
+  match rule_of env.modules op with
+  | Fixed expected ->
       let check_operand ~beside (operand : Ast.expr) =
         let actual = infer env operand in
         unify_at env operand.location ~expected ~actual ~otherwise:(fun unmet ->
@@ -4722,7 +4871,7 @@ and infer_binary env (whole : Ast.expr) op (left : Ast.expr) (right : Ast.expr)
               ?hint:
                 (first_hint
                    [
-                     operand_hint op operand ~beside:(beside ()) ~expected
+                     operand_hint env op operand ~beside:(beside ()) ~expected
                        ~actual;
                      mismatch_hint env operand unmet ~expected ~actual;
                    ])
@@ -4731,7 +4880,7 @@ and infer_binary env (whole : Ast.expr) op (left : Ast.expr) (right : Ast.expr)
       in
       check_operand ~beside:(fun () -> type_of right) left;
       check_operand ~beside:(fun () -> None) right;
-      result
+      expected
   | In_front ->
       let element = joined env left.location (infer env left) in
       let expected = Types.list element in
@@ -5058,8 +5207,8 @@ and infer_call ?expected ?(piped : Ast.expr option) env (at : Location.t)
                ->
                  Some
                    "a pair is two values; three or more belong in a type that \
-                    names each one, as in `type Point = Point(x : Float, y : \
-                    Float, z : Float)`"
+                    names each one, as in `type Point = Point(x : Int, y : \
+                    Int, z : Int)`"
              | _ -> None);
              settled_hint env callee;
            ])
@@ -5109,14 +5258,6 @@ and infer_call ?expected ?(piped : Ast.expr option) env (at : Location.t)
         | _ -> None)
     | _ -> None
   in
-  (* The functions of [Int], of [Float] and of [Char] that take a value of
-     one of those types and give one back are conversions. *)
-  let conversion =
-    match imported_function with
-    | Some ((("Int" | "Float" | "Char") as from), name, _) -> Some (from, name)
-    | _ -> None
-  in
-  let converts = Option.is_some conversion in
   List.iteri
     (fun index (param, argument) ->
       let argument = Ast.argument_value argument in
@@ -5124,43 +5265,33 @@ and infer_call ?expected ?(piped : Ast.expr option) env (at : Location.t)
       unify_at env argument.location ~expected:param ~actual:argument_type
         ~otherwise:(fun unmet ->
           let already_converted =
-            match
-              (resolve argument_type, resolve result, imported_function)
-            with
-            | Int, Int, _ | Float, Float, _ | String, String, _ | Char, Char, _
-              ->
-                converts
-            | Char, Named (_, [ made ]), _ ->
-                (* [Int.to_char], which gives an [Option]. *)
-                converts && resolve made = Char
-            | ( ((Int | Float) as given),
-                Named (_, [ made ]),
-                Some ("String", ("to_int" | "to_float"), _) ) ->
-                resolve made = given
-            | Bytes, _, Some ("Bytes", ("from_string" | "from_list"), _)
-            | String, _, Some ("Bytes", "to_string", _) ->
+            match (resolve argument_type, imported_function) with
+            | Int, Some (("Char" | "String"), "to_int", _)
+            | Char, Some ("Int", "to_char", _)
+            | Float64 _, Some ("Float64", ("from_int" | "from_string"), _)
+            | ( String,
+                Some (("Int" | "Float64" | "Char" | "Bytes"), "to_string", _) )
+            | Bytes, Some ("Bytes", ("from_string" | "from_list"), _) ->
                 true
-            | Named ("List", [ element ]), _, Some ("Bytes", "to_list", _) ->
+            | Named ("List", [ element ]), Some ("Bytes", "to_list", _) ->
                 resolve element = Int
             | _ -> false
           in
           let a = describing [ param; argument_type ] in
           (* The function that does the same for what is given. *)
           let twin =
-            match (conversion, resolve argument_type) with
-            | Some (from, "to_string"), ((Int | Float | Char) as given) ->
-                let its_module =
-                  match given with
-                  | Int -> "Int"
-                  | Float -> "Float"
-                  | _ -> "Char"
+            match (imported_function, resolve argument_type) with
+            | ( Some (("Int" | "Float64" | "Char"), "to_string", written),
+                ((Int | Float64 _ | Char) as given) ) ->
+                let write owner =
+                  Printf.sprintf "`%s` takes %s; for %s, use `%s.to_string(…)`"
+                    written (a param) (a argument_type) owner
                 in
-                if its_module = from then None
-                else
-                  Some
-                    (Printf.sprintf
-                       "`%s.to_string` takes %s; for %s, use `%s.to_string(…)`"
-                       from (a param) (a argument_type) its_module)
+                Some
+                  (match given with
+                  | Float64 _ -> float64_hint env.modules write
+                  | Int -> write "Int"
+                  | _ -> write "Char")
             | _ -> (
                 (* [List.length(text)]: several sequences have functions of
                    the same names for what they work on. *)
@@ -5202,8 +5333,10 @@ and infer_call ?expected ?(piped : Ast.expr option) env (at : Location.t)
                  first_hint
                    [
                      twin;
+                     float64_key_hint env imported_function index
+                       ~expected:param ~actual:argument_type;
                      as_a_list;
-                     conversion_hint argument ~expected:param
+                     conversion_hint env argument ~expected:param
                        ~actual:argument_type;
                      mismatch_hint env argument unmet ~expected:param
                        ~actual:argument_type;
@@ -5249,7 +5382,7 @@ and infer_call ?expected ?(piped : Ast.expr option) env (at : Location.t)
   Effects.call env.effects at invocation ~inside:env.invocation;
   result
 
-(* [Point(..from, x = 1.0)]: a value of the type of [from], with new values
+(* [Point(..from, x = 1)]: a value of the type of [from], with new values
    for some of its fields. The constructor says what [from] is. *)
 and infer_update env (update : Ast.expr) (original : Ast.expr) (from : Ast.expr)
     (changes : Ast.argument list) : Types.t =
@@ -5346,7 +5479,7 @@ and infer_update env (update : Ast.expr) (original : Ast.expr) (from : Ast.expr)
             mismatch
               (first_hint
                  [
-                   conversion_hint value ~expected ~actual;
+                   conversion_hint env value ~expected ~actual;
                    mismatch_hint env value unmet ~expected ~actual;
                  ])))
     changes;
@@ -5372,7 +5505,7 @@ and check_value env (name : string Ast.located) annotation (body : Ast.expr) :
             ?hint:
               (first_hint
                  [
-                   conversion_hint body ~expected ~actual;
+                   conversion_hint env body ~expected ~actual;
                    mismatch_hint env body unmet ~expected ~actual;
                  ])
             (Printf.sprintf "`%s` is annotated as %s, but its definition is %s"
@@ -5495,7 +5628,7 @@ and check_functions env (declarations : Ast.decl list) : env =
               ?hint:
                 (first_hint
                    [
-                     conversion_hint fn.body ~expected ~actual;
+                     conversion_hint env fn.body ~expected ~actual;
                      mismatch_hint env fn.body unmet ~expected ~actual;
                    ])
               (Printf.sprintf
@@ -5936,7 +6069,7 @@ let variances ~own (types : declared Names.t)
     match (Names.find name constructors).scheme with
     | Function (fields, _, Named (owner, parameters)) ->
         let rec visit positive path = function
-          | Int | Float | String | Char | Bytes -> ()
+          | Int | Float64 _ | String | Char | Bytes -> ()
           | Function (args, _, result) ->
               List.iter (visit (not positive) path) args;
               visit positive path result
@@ -6071,7 +6204,7 @@ let declare_types ~variables:supply ~modules ~groups ~(types : declared Names.t)
             invariant = [];
             no_equality = None;
             from_module = None;
-            sealed = false;
+            access = In_scope;
             (* Until the constructors are declared, below. *)
             readable = Several;
           }
@@ -6183,8 +6316,8 @@ let declare_types ~variables:supply ~modules ~groups ~(types : declared Names.t)
                 (Printf.sprintf "the constructor `%s` is already defined"
                    name.node)
           | None -> ());
-          (* [type Meters = Float] reads as an alias and declares a constructor
-             called [Float]. *)
+          (* [type Meters = Int] reads as an alias and declares a constructor
+             called [Int]. *)
           if
             constructor.fields = [] && name.node <> type_name
             && is_a_type types name.node
@@ -6557,11 +6690,20 @@ let open_imports ?example_of ~occurrences ~standard
                     if with_constructors && not exposes_constructors then
                       Diagnostics.fail location
                         ~hint:
-                          (Printf.sprintf
-                             "write `%s` without the `(..)`: this file can \
-                              name the type and pass its values along, and \
-                              only `%s` can build one or take one apart"
-                             name.node module_name)
+                          (if
+                             (Names.find name.node interface.types).constructors
+                             = []
+                           then
+                             Printf.sprintf
+                               "write `%s` without the `(..)`: this type has \
+                                no constructors"
+                               name.node
+                           else
+                             Printf.sprintf
+                               "write `%s` without the `(..)`: this file can \
+                                name the type and pass its values along, and \
+                                only `%s` can build one or take one apart"
+                               name.node module_name)
                         (Printf.sprintf
                            "`%s` exposes the type `%s` without its constructors"
                            module_name name.node);
@@ -6666,16 +6808,18 @@ let open_imports ?example_of ~occurrences ~standard
         let imported = Names.find_opt module_name by_module in
         Names.fold
           (fun name (declared : declared) types ->
-            let in_reach =
-              Option.is_some imported
-              && Names.find_opt name interface.exposed_types = Some true
+            let access =
+              match (imported, Names.find_opt name interface.exposed_types) with
+              | Some _, Some true -> In_scope
+              | None, Some true -> Unimported declared.constructors
+              | _, (Some false | None) -> Not_exposed
             in
             Names.add
               (view (module_name ^ "." ^ name))
               {
                 parameters = declared.parameters;
                 constructors =
-                  (if in_reach then
+                  (if access = In_scope then
                      List.map (constructor_name interface) declared.constructors
                    else []);
                 defined_at =
@@ -6692,16 +6836,13 @@ let open_imports ?example_of ~occurrences ~standard
                     (rename_obstacle view (constructor_name interface))
                     declared.no_equality;
                 from_module = Some module_name;
-                sealed = not in_reach;
+                access;
                 (* The fields of a type are read by whoever holds a value of
                    it, with an import of its module or without one, as long
                    as the module exposes its constructors. *)
                 readable =
-                  (match
-                     ( declared.readable,
-                       Names.find_opt name interface.exposed_types )
-                   with
-                  | One (own_name, _), Some true ->
+                  (match (declared.readable, access) with
+                  | One (own_name, _), (In_scope | Unimported _) ->
                       let constructor =
                         Names.find own_name interface.constructors
                       in
@@ -6713,7 +6854,7 @@ let open_imports ?example_of ~occurrences ~standard
                             scheme = Types.rename view constructor.scheme;
                             from_module = Some module_name;
                           } )
-                  | One _, (Some false | None) -> Kept
+                  | One _, Not_exposed -> Kept
                   | (Several | Kept), _ -> declared.readable);
               }
               types)
@@ -6780,13 +6921,17 @@ let open_imports ?example_of ~occurrences ~standard
           imported.interface.values names)
       imports Names.empty
   in
+  let own =
+    Option.map
+      (fun (header : Ast.header) -> header.module_name.node)
+      program.header
+  in
   {
     modules =
       {
-        own =
-          Option.map
-            (fun (header : Ast.header) -> header.module_name.node)
-            program.header;
+        own;
+        float64 =
+          (if own = Some "Float64" then "Float64" else view "Float64.Float64");
         imports;
         bare_groups;
         occurrences;
@@ -7053,7 +7198,7 @@ let check_exposed_types ~upper (env : env) (program : Ast.program)
   (* The first private type of this file that [ty] mentions. *)
   let rec private_in ty =
     match resolve ty with
-    | Int | Float | String | Char | Bytes | Variable _ -> None
+    | Int | Float64 _ | String | Char | Bytes | Variable _ -> None
     | Function (params, _, result) ->
         List.find_map private_in (params @ [ result ])
     | Named (name, arguments) ->
@@ -7332,8 +7477,8 @@ let derive_equality ~upper (env : env) declarations =
       (fun (types, automatic) (decl : Ast.type_decl) ->
         let name = decl.name.node in
         if Evidence.find env.instances Eq name <> None then (types, automatic)
-        else if Names.find_opt name upper = Some false then
-          (block types name (Opaque name), automatic)
+        else if decl.constructors = [] || Names.find_opt name upper = Some false
+        then (block types name (Opaque name), automatic)
         else (types, decl :: automatic))
       (env.types, []) declarations
   in
@@ -7788,7 +7933,7 @@ let check_declarations ?example_of ?(progress = fun _ _ -> ()) ~variables
 
 type ty =
   | Int
-  | Float
+  | Float64 of string
   | String
   | Char
   | Bytes
@@ -7921,7 +8066,7 @@ type program = {
 let rec string_of_ty (ty : ty) =
   match ty with
   | Int -> "Int"
-  | Float -> "Float"
+  | Float64 name -> name
   | String -> "String"
   | Char -> "Char"
   | Bytes -> "Bytes"
@@ -7940,7 +8085,7 @@ let export_as ?(requirements = fun _ -> []) show (ty : Types.t) : ty =
   let rec convert (part : Types.t) : ty =
     match Types.resolve part with
     | Types.Int -> Int
-    | Types.Float -> Float
+    | Types.Float64 name -> Float64 name
     | Types.String -> String
     | Types.Char -> Char
     | Types.Bytes -> Bytes
@@ -8136,7 +8281,7 @@ let suite_tests ~(modules : modules) ~known_as ~functions ~signatures
   in
   let rec concrete ty =
     match Types.resolve ty with
-    | Int | Float | String | Char | Bytes -> true
+    | Int | Float64 _ | String | Char | Bytes -> true
     | Variable _ | Function (_, Row _, _) -> false
     | Named (_, args) -> List.for_all concrete args
     | Function (params, Uses (groups, _), result) ->
@@ -9103,6 +9248,7 @@ let type_signature ~constructors (declaration : type_declaration) =
   in
   let signature =
     match declaration.constructors with
+    | [] -> Printf.sprintf "type %s" name
     | _ when not constructors -> Printf.sprintf "type %s" name
     | [ only ] -> Printf.sprintf "type %s = %s" name (written only)
     | several ->

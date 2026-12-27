@@ -69,7 +69,10 @@ type parameter = private { number : int; needs : need list }
 
 type t =
   | Int
-  | Float
+  | Float64 of string
+      (** The scalar declared by the standard [Float64] module. Its name follows
+          imports like a declared type, even in a signature reached indirectly.
+      *)
   | String
   | Char  (** One character: a Unicode scalar value. *)
   | Bytes  (** An immutable sequence of octets, not necessarily text. *)

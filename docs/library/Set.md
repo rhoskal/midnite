@@ -16,7 +16,7 @@ set. Prefer `from_list` to a series of `insert`s.
 - `intersection`: The elements in both sets.
 - `remove`: Remove `element` if it is there.
 - `size`: The number of distinct elements.
-- `to_list`: The elements in ascending order, with any `NaN` last.
+- `to_list`: The elements in ascending order.
 - `union`: The elements in either set or both.
 
 ## `Set`
@@ -30,8 +30,6 @@ A set has at most one of each element.
 
 Two values that tie under `Order.compare` count as one element. `==`
 compares the elements in ascending order using their own equality.
-All `NaN`s count as one element, but a set containing one isn't equal
-to itself.
 
 ```
 Set.from_list([2, 1, 2]) == Set.from_list([1, 2])
@@ -155,7 +153,7 @@ Set.size(Set.from_list(["a", "b", "a"])) == 2
 fun to_list(set : Set<a>) : List<a>
 ```
 
-The elements in ascending order, with any `NaN` last.
+The elements in ascending order.
 
 ```
 Set.to_list(Set.from_list([3, 1, 2])) == [1, 2, 3]

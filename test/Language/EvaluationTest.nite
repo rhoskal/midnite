@@ -6,6 +6,7 @@ module Language.EvaluationTest exposing
     , chain
     , direct
     , fallible_argument
+    , formula
     , loop
     , nested_choices
     , nested_choices_inner
@@ -29,6 +30,7 @@ module Language.EvaluationTest exposing
     , update
     )
 
+import Float64 as F
 import Language.Evaluation as Example
 import Task
 import Test
@@ -153,6 +155,15 @@ fun parts() =
         Example.parts,
         ~expected = Trace(calls = [1, 2, 3, 4, 5, 6, 7], answer = Pair(7, [4, 5, 6, 7]))
     )
+
+
+fun formula() =
+    let
+        fun correct?(note) =
+            Example.formula(fn (n) -> F.from_int(note(n)))
+            |> F.equal?(-3.0f64)
+    in
+    numbers(correct?, ~expected = Trace(calls = [1, 2, 3, 7, 4], answer = True))
 
 
 fun update() =

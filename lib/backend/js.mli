@@ -24,7 +24,6 @@ type binary_op =
   | Subtract
   | Multiply
   | Divide
-  | Exponent  (** [**] *)
 
 type expr =
   | Number of string  (** A non-negative [number] literal, already formatted. *)

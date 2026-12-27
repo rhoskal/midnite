@@ -1,4 +1,5 @@
 import Bitwise
+import Float64 as F exposing (Float64)
 import Rounding
 
 high = 0x7FFF_FFFF_FFFF_FFFF
@@ -43,15 +44,16 @@ leading_zeros = Bitwise.leading_zeros
 trailing_zeros = Bitwise.trailing_zeros
 hamming_distance = Bitwise.hamming_distance
 
-fun nearest(x : Float) : Int = Float.round(x)
+fun nearest(x) = F.to_int(x, ~rounding = Rounding.NearestAway)
 
-fun down(x : Float) : Int = Float.floor(x)
+fun down(x) = F.to_int(x, ~rounding = Rounding.Floor)
 
-fun up(x : Float) : Int = Float.ceiling(x)
+fun up(x) = F.to_int(x, ~rounding = Rounding.Ceiling)
 
-fun whole_part(x : Float) : Int = Float.truncate(x)
+whole_part = F.truncate
 
-fun halved(n : Int) : Float = Int.to_float(n) /. 2.0
+fun halved(n : Int) : Float64 = F.divide(F.from_int(n), 2.0f64)
 
 main : Int =
-  -7 div 2 * 100 + -7 mod 2 * 10 + -2 ^ 2 + Float.round(-2.5)
+  -7 div 2 * 100 + -7 mod 2 * 10 + -2 ^ 2
+  + Option.with_default(nearest(-2.5f64), ~fallback = 0)

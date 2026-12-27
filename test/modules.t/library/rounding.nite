@@ -1,3 +1,6 @@
-fun round(x : Float) : Int = Float.round(x *. 10.0)
+import Float64 as F
+import Rounding
 
-main = round(0.25)
+fun round(x) = F.to_int(F.multiply(x, 10.0f64), ~rounding = Rounding.NearestAway)
+
+main = round(0.25f64)

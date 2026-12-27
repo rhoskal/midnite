@@ -189,7 +189,7 @@ let rec show_type (annotation : Ast.type_expr) =
 let rec show (expr : Ast.expr) =
   match expr.node with
   | Ast.Int n -> Int64.to_string n
-  | Ast.Float f -> Printf.sprintf "%F" f
+  | Ast.Float64 f -> Printf.sprintf "%F" f
   | Ast.String text -> Token.string_literal text
   | Ast.Char character -> Token.char_literal character
   | Ast.List elements ->
@@ -304,30 +304,35 @@ let parses_as expected source () =
   check string source expected (show (parse source))
 
 let show_type_decl (decl : Ast.type_decl) =
-  Printf.sprintf "(type %s%s = %s)" decl.name.node
-    (match decl.params with
-    | [] -> ""
-    | params ->
-        Printf.sprintf "<%s>"
-          (String.concat ", "
-             (List.map (fun (param : string Ast.located) -> param.node) params)))
-    (String.concat " | "
-       (List.map
-          (fun (constructor : Ast.constructor_decl) ->
-            match constructor.fields with
-            | [] -> constructor.name.node
-            | fields ->
-                Printf.sprintf "%s(%s)" constructor.name.node
-                  (String.concat ", "
-                     (List.map
-                        (fun (field : Ast.field_decl) ->
-                          match field.name with
-                          | None -> show_type field.field_type
-                          | Some name ->
-                              Printf.sprintf "%s : %s" name.node
-                                (show_type field.field_type))
-                        fields)))
-          decl.constructors))
+  if decl.constructors = [] then
+    Printf.sprintf "(foreign type %s)" decl.name.node
+  else
+    Printf.sprintf "(type %s%s = %s)" decl.name.node
+      (match decl.params with
+      | [] -> ""
+      | params ->
+          Printf.sprintf "<%s>"
+            (String.concat ", "
+               (List.map
+                  (fun (param : string Ast.located) -> param.node)
+                  params)))
+      (String.concat " | "
+         (List.map
+            (fun (constructor : Ast.constructor_decl) ->
+              match constructor.fields with
+              | [] -> constructor.name.node
+              | fields ->
+                  Printf.sprintf "%s(%s)" constructor.name.node
+                    (String.concat ", "
+                       (List.map
+                          (fun (field : Ast.field_decl) ->
+                            match field.name with
+                            | None -> show_type field.field_type
+                            | Some name ->
+                                Printf.sprintf "%s : %s" name.node
+                                  (show_type field.field_type))
+                          fields)))
+            decl.constructors))
 
 let show_exposing (exposing : Ast.exposed list) =
   Printf.sprintf "[%s]"
@@ -1049,9 +1054,7 @@ let test_smallest_int digits largest () =
   rejected "main = match n with | " " -> 1 end";
   rejected "main = 0-" "";
   rejected "main = -(" ")";
-  rejected "main = -." "";
   rejected "main = -" " ^ 0";
-  rejected "main = -" " ^. 0.0";
   rejected "main = -" "()";
   rejected "main = -" ".field"
 
@@ -1229,20 +1232,23 @@ let () =
             (parses_as "(<= (+ a 1) (* b 2))" "a + 1 <= b * 2");
           test_case "mod binds like multiplication" `Quick
             (parses_as "(== (+ a (mod b 2)) 0)" "a + b mod 2 == 0");
-          test_case "float operators mirror the int ones" `Quick
-            (parses_as "(-. (+. a (*. b c)) (/. d e))" "a +. b *. c -. d /. e");
+          test_case "dotted arithmetic groups from the left" `Quick
+            (parses_as "(-. (+. x (/. (*. a b) c)) y)" "x +. a *. b /. c -. y");
+          test_case "dotted arithmetic respects parentheses" `Quick
+            (parses_as "(*. (+. a b) (/. c d))" "(a +. b) *. (c /. d)");
           test_case "power is right-associative" `Quick
             (parses_as "(^ a (^ b c))" "a ^ b ^ c");
-          test_case "float power is right-associative" `Quick
-            (parses_as "(^. a (^. b c))" "a ^. b ^. c");
+          test_case "dotted power has no portable replacement" `Quick
+            (fails_with "1:10: `^.` is reserved, not an arithmetic operator"
+               "main = a ^. b");
           test_case "power binds tighter than negation" `Quick
             (parses_as "(- (^ a b))" "-a ^ b");
-          test_case "float power binds tighter than negation" `Quick
-            (parses_as "(-. (^. a b))" "-.a ^. b");
+          test_case "dotted negation binds tighter than multiplication" `Quick
+            (parses_as "(*. (-. a) (-. b))" "-.a *. -.b");
           test_case "power binds tighter than multiplication" `Quick
             (parses_as "(* a (^ b 2))" "a * b ^ 2");
           test_case "negation in an exponent" `Quick
-            (parses_as "(*. (^. a (-. b)) c)" "a ^. -.b *. c");
+            (parses_as "(* (^ a (- b)) c)" "a ^ -b * c");
           test_case "subtraction is left-associative" `Quick
             (parses_as "(- (- a b) c)" "a - b - c");
           test_case "division and multiplication share a level" `Quick
@@ -1254,30 +1260,28 @@ let () =
         ] );
       ( "negative float literals",
         [
-          test_case "minus on a float literal negates a float" `Quick
-            (parses_as "(-. 1.5)" "-1.5");
-          test_case "the dotted minus still works on a literal" `Quick
-            (parses_as "(-. 1.5)" "-.1.5");
+          test_case "the sign belongs to the literal" `Quick
+            (parses_as "-1.5" "-1.5f64");
+          test_case "preserve the sign of zero" `Quick
+            (parses_as "-0." "-0.0f64");
+          test_case "dotted negation is distinct from the literal's sign" `Quick
+            (parses_as "(-. -0.)" "-.(-0.0f64)");
           test_case "space after the minus makes no difference" `Quick
-            (parses_as "(-. 1.5)" "- 1.5");
+            (parses_as "-1.5" "- 1.5f64");
           test_case "minus on an int literal negates an int" `Quick
             (parses_as "(- 1)" "-1");
           test_case "minus on a name negates an int" `Quick
             (parses_as "(- x)" "-x");
           test_case "minus on a parenthesized float negates an int" `Quick
-            (parses_as "(- 1.5)" "-(1.5)");
-          test_case "as an operand" `Quick
-            (parses_as "(*. a (-. 1.5))" "a *. -1.5");
+            (parses_as "(- 1.5)" "-(1.5f64)");
           test_case "as an argument" `Quick
-            (parses_as "(call f (-. 1.5) (- 2))" "f(-1.5, -2)");
-          test_case "the minus still covers a power" `Quick
-            (parses_as "(-. (^. 2. 2.))" "-2.0 ^. 2.0");
+            (parses_as "(call f -1.5 (- 2))" "f(-1.5f64, -2)");
           test_case "binary minus is unaffected" `Quick
-            (parses_as "(- a 1.5)" "a - 1.5");
+            (parses_as "(- a 1.5)" "a - 1.5f64");
           test_case "minus on a float literal with an exponent" `Quick
-            (parses_as "(-. 1500.)" "-1.5e3");
+            (parses_as "-1500." "-1.5e3f64");
           test_case "a minus in the exponent is part of the literal" `Quick
-            (parses_as "(-. 0.0015 1.)" "1.5e-3 -. 1.0");
+            (parses_as "0.0015" "1.5e-3f64");
         ] );
       ( "strings",
         [
@@ -1640,8 +1644,8 @@ let () =
                 fun adder(n : Int) : (Int) -> Int = fn (x) -> x + n");
           test_case "several parameters, and none" `Quick
             (program_parses_as
-               "(f : ((Int, Float) -> Bool) = g) (h : (() -> Int) = k)"
-               "f : (Int, Float) -> Bool = g\nh : () -> Int = k");
+               "(f : ((Int, Float64) -> Bool) = g) (h : (() -> Int) = k)"
+               "f : (Int, Float64) -> Bool = g\nh : () -> Int = k");
           test_case "the arrow groups to the right" `Quick
             (program_parses_as "(f : ((Int) -> ((Int) -> Int)) = g)"
                "f : (Int) -> (Int) -> Int = g");
@@ -1736,26 +1740,27 @@ let () =
                "1:15: expected `,` or `)` in this argument list, but found the \
                 number `0x20`"
                "main = f(0x1F 0x20)");
-          test_case "a number with underscores and a Float too" `Quick
+          test_case "a number with underscores and a Float64 too" `Quick
             (fails_with
                "1:16: expected `,` or `)` in this argument list, but found the \
-                number `2.50`"
-               "main = f(1_000 2.50)");
-          test_case "a Float with an exponent is named as it is written" `Quick
+                number `2.50f64`"
+               "main = f(1_000 2.50f64)");
+          test_case "a Float64 with an exponent is named as it is written"
+            `Quick
             (fails_with
-               "1:16: expected `,` or `)` in this argument list, but found the \
-                number `2.0e3`"
-               "main = f(1.0e3 2.0e3)");
+               "1:19: expected `,` or `)` in this argument list, but found the \
+                number `2.0e3f64`"
+               "main = f(1.0e3f64 2.0e3f64)");
           test_case "an exponent without a point" `Quick
             (fails_with
-               "1:8: `1e3` is not a valid number: a Float keeps its point, \
-                with a digit on each side of it; write `1.0e3`"
+               "1:8: `1e3` is not a valid number: a Float64 keeps its point, \
+                with a digit on each side of it; write `1.0e3f64`"
                "main = 1e3");
-          test_case "a Float that is too large, under a minus" `Quick
+          test_case "a Float64 that is too large, under a minus" `Quick
             (fails_with
-               "1:9: the Float `1.0e400` is too large; the largest Float is \
-                1.7976931348623157e308"
-               "main = -1.0e400");
+               "1:9: the Float64 `1.0e400f64` is too large; the largest \
+                Float64 is 1.7976931348623157e308f64"
+               "main = -1.0e400f64");
           test_case "a hexadecimal number that is not one" `Quick
             (fails_with
                "1:8: `0X1F` is not a valid number: a hexadecimal number starts \
@@ -1900,10 +1905,10 @@ let () =
                "x : (Int) = 1");
           test_case "several parenthesized types are not a tuple" `Quick
             (hints
-               "finish the function type, as in `(Int, Float) -> Bool`; two \
+               "finish the function type, as in `(Int, String) -> Bool`; two \
                 values together are a pair, whose type is written `Pair<Int, \
-                Float>`"
-               "x : (Int, Float) = 1");
+                String>`"
+               "x : (Int, Float64) = 1");
           test_case "two values in parentheses are not a pair" `Quick
             (fails_with "1:10: expected `)` to close this `(`, but found `,`"
                "main = (1, \"one\")");
@@ -1951,13 +1956,13 @@ let () =
           test_case "plain division" `Quick
             (fails_with
                "1:10: `/` is not an operator in Midnite; write `div` to divide \
-                Ints or `/.` to divide Floats"
+                Ints or `/.` to divide Float64 values"
                "main = 7 / 2");
           test_case "double-star power" `Quick
             (fails_with
-               "1:12: `**` is not an operator in Midnite; write `^` for Int \
-                powers or `^.` for Float powers"
-               "main = 2.0 ** 3.0");
+               "1:15: `**` is not an operator in Midnite; write `^` for Int \
+                powers"
+               "main = 2.0f64 ** 3.0f64");
           test_case "missing operator gets a hint" `Quick
             test_hint_for_missing_operator;
         ] );
@@ -1966,7 +1971,7 @@ let () =
           test_case "a constructor without data" `Quick
             (parses_as "None" "None");
           test_case "a constructor with data is a call" `Quick
-            (parses_as "(call Circle 1.)" "Circle(1.0)");
+            (parses_as "(call Circle 1.)" "Circle(1.0f64)");
           test_case "constructors nest" `Quick
             (parses_as "(call Some (call Pair 1 None))" "Some(Pair(1, None))");
           test_case "a constructor as an argument" `Quick
@@ -1978,15 +1983,17 @@ let () =
             (program_parses_as "(a = None) (b : Int = 1)"
                "a = None\nb : Int = 1");
           test_case "data by name" `Quick
-            (parses_as "(call Point x=0. y=(+ a 1))" "Point(x = 0.0, y = a + 1)");
+            (parses_as "(call Point x=0. y=(+ a 1))"
+               "Point(x = 0.0f64, y = a + 1)");
           test_case "a name on its own beside one with a value" `Quick
-            (parses_as "(call Point x y=1.)" "Point(x, y = 1.0)");
+            (parses_as "(call Point x y=1.)" "Point(x, y = 1.0f64)");
           test_case "data by name for a constructor of another module" `Quick
             (parses_as "(call Shape.Circle radius=1.)"
-               "Shape.Circle(radius = 1.0)");
+               "Shape.Circle(radius = 1.0f64)");
           test_case "a value by name can be anything" `Quick
             (parses_as "(call Line from=(call Point x=0. y=0.) to=(if a b c))"
-               "Line(from = Point(x = 0.0, y = 0.0), to = if a then b else c)");
+               "Line(from = Point(x = 0.0f64, y = 0.0f64), to = if a then b \
+                else c)");
           test_case "a comparison is not a name and a value" `Quick
             (parses_as "(call f (== x 1))" "f(x == 1)");
           test_case "the parser leaves a name in a call to the type checker"
@@ -2135,13 +2142,13 @@ let () =
             (parses_as "(. Shape.origin x)" "Shape.origin.x");
           test_case "a field of a value that was just built" `Quick
             (parses_as "(. (call Point x=0. y=1.) y)"
-               "Point(x = 0.0, y = 1.0).y");
+               "Point(x = 0.0f64, y = 1.0f64).y");
           test_case "a field of something in parentheses" `Quick
             (parses_as "(. (if a b c) x)" "(if a then b else c).x");
           test_case "a field that is called" `Quick
             (parses_as "(call (. button on_click) 1)" "button.on_click(1)");
           test_case "a read binds tighter than an operator" `Quick
-            (parses_as "(+. (. a x) (. b x))" "a.x +. b.x");
+            (parses_as "(+ (. a x) (. b x))" "a.x + b.x");
           test_case "a read binds tighter than a power" `Quick
             (parses_as "(^ (. a n) 2)" "a.n ^ 2");
           test_case "a read binds tighter than a minus sign" `Quick
@@ -2151,7 +2158,8 @@ let () =
           test_case "a read as an argument" `Quick
             (parses_as "(call f (. a x) (. b y))" "f(a.x, b.y)");
           test_case "a read as the value of a field" `Quick
-            (parses_as "(call Point x=(. a x) y=0.)" "Point(x = a.x, y = 0.0)");
+            (parses_as "(call Point x=(. a x) y=0.)"
+               "Point(x = a.x, y = 0.0f64)");
           test_case "a read in a list" `Quick
             (parses_as "[(. a x) (. b x)]" "[a.x, b.x]");
           test_case "a read as the subject of a match" `Quick
@@ -2168,7 +2176,8 @@ let () =
       ( "updates",
         [
           test_case "one field" `Quick
-            (parses_as "(update Point ..point x=1.)" "Point(..point, x = 1.0)");
+            (parses_as "(update Point ..point x=1.)"
+               "Point(..point, x = 1.0f64)");
           test_case "several fields" `Quick
             (parses_as "(update User ..user name=\"Ada\" active=True)"
                "User(..user, name = \"Ada\", active = True)");
@@ -2176,32 +2185,33 @@ let () =
             (parses_as "(update Point ..point x)" "Point(..point, x)");
           test_case "a constructor of another module" `Quick
             (parses_as "(update Shape.Point ..point x=1. y)"
-               "Shape.Point(..point, x = 1.0, y)");
+               "Shape.Point(..point, x = 1.0f64, y)");
           test_case "the value it copies can be a read" `Quick
             (parses_as "(update Point ..(. line start) x=0.)"
-               "Point(..line.start, x = 0.0)");
+               "Point(..line.start, x = 0.0f64)");
           test_case "the value it copies can be a call" `Quick
             (parses_as "(update Point ..(call f a b) x=0.)"
-               "Point(..f(a, b), x = 0.0)");
+               "Point(..f(a, b), x = 0.0f64)");
           test_case "the value it copies can be any expression" `Quick
             (parses_as "(update Point ..(if a b c) x=0.)"
-               "Point(..if a then b else c, x = 0.0)");
+               "Point(..if a then b else c, x = 0.0f64)");
           test_case "the new value can read the old one" `Quick
-            (parses_as "(update Point ..point x=(+. (. point x) 1.))"
-               "Point(..point, x = point.x +. 1.0)");
+            (parses_as "(update Point ..point x=(+ (. point x) 1.))"
+               "Point(..point, x = point.x + 1.0f64)");
           test_case "an update inside an update" `Quick
             (parses_as
                "(update Line ..line start=(update Point ..(. line start) x=0.))"
-               "Line(..line, start = Point(..line.start, x = 0.0))");
+               "Line(..line, start = Point(..line.start, x = 0.0f64))");
           test_case "a field of an update" `Quick
             (parses_as "(. (update Point ..point x=1.) y)"
-               "Point(..point, x = 1.0).y");
+               "Point(..point, x = 1.0f64).y");
           test_case "a space after the two dots" `Quick
-            (parses_as "(update Point ..point x=1.)" "Point(.. point, x = 1.0)");
+            (parses_as "(update Point ..point x=1.)"
+               "Point(.. point, x = 1.0f64)");
           test_case
             "the parser leaves a field without a name to the type checker"
             `Quick
-            (parses_as "(update Point ..point 1.)" "Point(..point, 1.0)");
+            (parses_as "(update Point ..point 1.)" "Point(..point, 1.0f64)");
           test_case "an update knows where its parts are" `Quick
             test_update_locations;
         ] );
@@ -2234,8 +2244,8 @@ let () =
                "(let [(Pair(a, b) = p) (fun g (n) = (+ n a))] (call g b))"
                "let Pair(a, b) = p fun g(n) = n + a in g(b)");
           test_case "the names of fields" `Quick
-            (parses_as "(let [(Point(x, y = up) = point)] (+. x up))"
-               "let Point(x, y = up) = point in x +. up");
+            (parses_as "(let [(Point(x, y = up) = point)] (+ x up))"
+               "let Point(x, y = up) = point in x + up");
           test_case "a pattern inside a pattern" `Quick
             (parses_as "(let [(Pair(Pair(a, _), c) = nested)] (+ a c))"
                "let Pair(Pair(a, _), c) = nested in a + c");
@@ -2302,8 +2312,8 @@ let () =
             (program_parses_as "(x : Tree.Tree<Shape.Shape> = y)"
                "x : Tree.Tree<Shape.Shape> = y");
           test_case "spaces inside the angle brackets" `Quick
-            (program_parses_as "(x : Pair<Int, Float> = y)"
-               "x : Pair < Int , Float > = y");
+            (program_parses_as "(x : Pair<Int, Float64> = y)"
+               "x : Pair < Int , Float64 > = y");
           test_case "a `>` right in front of the `=`" `Quick
             (program_parses_as "(x : List<Int> = [])" "x : List<Int>= []");
           test_case "two `>` right in front of the `=`" `Quick
@@ -2329,11 +2339,11 @@ let () =
                "type Colour = Red | Green | Blue");
           test_case "constructors with data" `Quick
             (program_parses_as
-               "(type Shape = Circle(Float) | Rectangle(Float, Float))"
-               "type Shape = Circle(Float) | Rectangle(Float, Float)");
+               "(type Shape = Circle(Float64) | Rectangle(Float64, Float64))"
+               "type Shape = Circle(Float64) | Rectangle(Float64, Float64)");
           test_case "one constructor" `Quick
-            (program_parses_as "(type Meters = Meters(Float))"
-               "type Meters = Meters(Float)");
+            (program_parses_as "(type Meters = Meters(Float64))"
+               "type Meters = Meters(Float64)");
           test_case "a parameter" `Quick
             (program_parses_as "(type Option<a> = Some(a) | None)"
                "type Option<a> = Some(a) | None");
@@ -2351,11 +2361,13 @@ let () =
             (program_parses_as "(type Handler = Handler(((Int) -> Int), Bool))"
                "type Handler = Handler((Int) -> Int, Bool)");
           test_case "constructors on lines of their own" `Quick
-            (program_parses_as "(type Shape = Circle(Float) | Square(Float))"
-               "type Shape\n  = Circle(Float)\n  | Square(Float)");
+            (program_parses_as
+               "(type Shape = Circle(Float64) | Square(Float64))"
+               "type Shape\n  = Circle(Float64)\n  | Square(Float64)");
           test_case "a bar in front of the first constructor too" `Quick
-            (program_parses_as "(type Shape = Circle(Float) | Square(Float))"
-               "type Shape =\n  | Circle(Float)\n  | Square(Float)");
+            (program_parses_as
+               "(type Shape = Circle(Float64) | Square(Float64))"
+               "type Shape =\n  | Circle(Float64)\n  | Square(Float64)");
           test_case "a bar in front of the first constructor, on one line"
             `Quick
             (program_parses_as "(type Colour = Red | Green | Blue)"
@@ -2378,12 +2390,12 @@ let () =
           test_case "a declaration spans its constructors" `Quick
             test_type_declaration_location;
           test_case "data with names" `Quick
-            (program_parses_as "(type Point = Point(x : Float, y : Float))"
-               "type Point = Point(x : Float, y : Float)");
+            (program_parses_as "(type Point = Point(x : Float64, y : Float64))"
+               "type Point = Point(x : Float64, y : Float64)");
           test_case "names in some constructors and not in others" `Quick
             (program_parses_as
-               "(type Shape = Circle(radius : Float) | Square(Float) | Dot)"
-               "type Shape = Circle(radius : Float) | Square(Float) | Dot");
+               "(type Shape = Circle(radius : Float64) | Square(Float64) | Dot)"
+               "type Shape = Circle(radius : Float64) | Square(Float64) | Dot");
           test_case "a named field of any type" `Quick
             (program_parses_as
                "(type Box<a> = Box(value : Option<a>, show : ((a) -> String)))"
@@ -2961,8 +2973,8 @@ let () =
             (program_parses_as "(fun first (x, _, _) = x)"
                "fun first(x, _, _) = x");
           test_case "as an annotated parameter" `Quick
-            (program_parses_as "(fun zero (_ : Float) : Int = 0)"
-               "fun zero(_ : Float) : Int = 0");
+            (program_parses_as "(fun zero (_ : Float64) : Int = 0)"
+               "fun zero(_ : Float64) : Int = 0");
           test_case "as a parameter of an fn" `Quick
             (parses_as "(fn (_) 1)" "fn (_) -> 1");
           test_case "as an expression" `Quick
@@ -3164,11 +3176,11 @@ let () =
         [
           test_case "a field with `:` in front of its value" `Quick
             (fails_with "1:15: a field is given its value with `=`, not `:`"
-               "main = Point(x: 0.0, y: 0.0)");
+               "main = Point(x: 0, y: 0)");
           test_case "a field with `:` is told both things it could be" `Quick
             (hints
                "write `x = …`; to put an element in front of a list, write `::`"
-               "main = Point(x: 0.0, y: 0.0)");
+               "main = Point(x: 0, y: 0)");
           test_case "one colon in the argument of a function is still a list"
             `Quick
             (fails_with
@@ -3177,22 +3189,22 @@ let () =
                "main = f(x : xs)");
           test_case "a value in braces" `Quick
             (fails_with "1:8: a value is not written between braces"
-               "main = { x = 0.0, y = 0.0 }");
+               "main = { x = 0, y = 0 }");
           test_case "a value in braces is told how to build one" `Quick
             (hints
                "a value with named fields is built by its constructor: after \
-                `type Point = Point(x : Float, y : Float)`, write `Point(x = \
-                0.0, y = 0.0)`"
-               "main = { x = 0.0, y = 0.0 }");
+                `type Point = Point(x : Int, y : Int)`, write `Point(x = 0, y \
+                = 0)`"
+               "main = { x = 0, y = 0 }");
           test_case "a name without a value" `Quick
             (fails_with "1:17: expected an expression, but found `)`"
                "main = Point(x =)");
           test_case "an argument beside a constructor" `Quick
             (fails_with "1:15: the arguments of a constructor go in parentheses"
-               "main = Circle 1.0");
+               "main = Circle 1");
           test_case "an argument beside a constructor gets the parentheses"
             `Quick
-            (hints "write `Circle(1.0)`" "main = Circle 1.0");
+            (hints "write `Circle(1)`" "main = Circle 1");
           test_case "a name beside a constructor" `Quick
             (hints "write `Some(x)`" "main = Some x");
           test_case "several arguments beside a constructor" `Quick
@@ -3323,15 +3335,15 @@ let () =
           test_case "a tilde in the data of a constructor" `Quick
             (fails_with
                "1:14: the data of a constructor is given by name without a `~`"
-               "main = Point(~x = 1.0, ~y = 2.0)");
+               "main = Point(~x = 1, ~y = 2)");
           test_case "a tilde in the data of a constructor gets a hint" `Quick
             (hints
                "write `x = …`, or `x` on its own for a variable of that name"
-               "main = Point(~x = 1.0, ~y = 2.0)");
+               "main = Point(~x = 1, ~y = 2)");
           test_case "a tilde in an update" `Quick
             (fails_with
                "1:23: the data of a constructor is given by name without a `~`"
-               "main = Point(..point, ~x = 1.0)");
+               "main = Point(..point, ~x = 1)");
           test_case "a tilde in a pattern" `Quick
             (fails_with "1:29: a field is matched by name without a `~`"
                "main = match p with | Point(~x, _) -> x end");
@@ -3340,10 +3352,10 @@ let () =
                "main = match p with | Point(~x, _) -> x end");
           test_case "a tilde in the declaration of a type" `Quick
             (fails_with "1:20: the data of a constructor is named without a `~`"
-               "type Point = Point(~x : Float, ~y : Float)");
+               "type Point = Point(~x : Float64, ~y : Float64)");
           test_case "a tilde in the declaration of a type gets a hint" `Quick
             (hints "write `x : …`; a `~` is for a parameter of a `fun`"
-               "type Point = Point(~x : Float, ~y : Float)");
+               "type Point = Point(~x : Float64, ~y : Float64)");
           test_case "a tilde in front of a value" `Quick
             (fails_with
                "1:8: a `~` stands in front of the name of a parameter or of an \
@@ -3382,9 +3394,9 @@ let () =
                "main = 2 |> Some");
           test_case "a constructor without its parentheses gets a hint" `Quick
             (hints
-               "write `2.0 |> Shape.Circle()`; the pipe supplies the first \
+               "write `2 |> Shape.Circle()`; the pipe supplies the first \
                 argument"
-               "main = 2.0 |> Shape.Circle");
+               "main = 2 |> Shape.Circle");
           test_case "a step in the middle without its parentheses" `Quick
             (fails_with "1:19: `List.reverse` needs parentheses after `|>`"
                "main = numbers |> List.reverse |> List.length()");
@@ -3473,10 +3485,10 @@ let () =
                "main = 1 |> point().x");
           test_case "an update" `Quick
             (fails_with "1:17: you can't pipe into a record update"
-               "main = point |> Point(..other, x = 1.0)");
+               "main = point |> Point(..other, x = 1)");
           test_case "an update gets a hint" `Quick
-            (hints "put the value after `..` instead: `Point(..point, x = 1.0)`"
-               "main = point |> Point(..other, x = 1.0)");
+            (hints "put the value after `..` instead: `Point(..point, x = 1)`"
+               "main = point |> Point(..other, x = 1)");
           test_case "an update keeps the module alias and changes" `Quick
             (hints
                {|put the value after `..` instead: `UI.Row(..row, text = "é", count = 2)`|}
@@ -3770,19 +3782,19 @@ let () =
         [
           test_case "two dots in the call of a function" `Quick
             (fails_with "1:10: `..` stands in the parentheses of a constructor"
-               "main = f(..point, x = 1.0)");
+               "main = f(..point, x = 1)");
           test_case "two dots in the call of a function get a hint" `Quick
             (hints
                "`..` copies the fields of a value into a new one, after the \
-                constructor of that value: `Point(..point, x = 1.0)`"
-               "main = f(..point, x = 1.0)");
+                constructor of that value: `Point(..point, x = 1)`"
+               "main = f(..point, x = 1)");
           test_case "no field after the value" `Quick
             (fails_with "1:14: this copies every field and changes none"
                "main = Point(..point)");
           test_case "no field after the value gets a hint" `Quick
             (hints
                "an update gives at least one field a new value, as in \
-                `Point(..point, x = 1.0)`; without one, write the value itself"
+                `Point(..point, x = 1)`; without one, write the value itself"
                "main = Point(..point)");
           test_case "no field after the comma" `Quick
             (fails_with "1:14: this copies every field and changes none"
@@ -3791,25 +3803,25 @@ let () =
             (fails_with
                "1:22: expected `,` after the value that this `..` copies, but \
                 found the name `x`"
-               "main = Point(..point x = 1.0)");
+               "main = Point(..point x = 1)");
           test_case "the value after the fields" `Quick
             (fails_with
-               "1:23: the value that an update copies comes before the fields \
+               "1:21: the value that an update copies comes before the fields \
                 it changes"
-               "main = Point(x = 1.0, ..point)");
+               "main = Point(x = 1, ..point)");
           test_case "the value after the fields gets a hint" `Quick
             (hints
                "write the `..` and the value it copies first, as in \
-                `Point(..point, x = 1.0)`"
-               "main = Point(x = 1.0, ..point)");
+                `Point(..point, x = 1)`"
+               "main = Point(x = 1, ..point)");
           test_case "two values to copy" `Quick
             (fails_with "1:23: an update copies the fields of one value"
-               "main = Point(..point, ..other, x = 1.0)");
+               "main = Point(..point, ..other, x = 1)");
           test_case "two values to copy get a hint" `Quick
             (hints
                "to take fields from two values, read each one where it is \
                 given, as in `x = other.x`"
-               "main = Point(..point, ..other, x = 1.0)");
+               "main = Point(..point, ..other, x = 1)");
           test_case "nothing after the two dots" `Quick
             (fails_with "1:16: expected an expression, but found `)`"
                "main = Point(..)");
@@ -3817,12 +3829,12 @@ let () =
             (fails_with
                "1:14: the value that an update copies follows two dots, not \
                 three"
-               "main = Point(...point, x = 1.0)");
+               "main = Point(...point, x = 1)");
           test_case "three dots get a hint" `Quick
-            (hints "write `Point(..value, …)`" "main = Point(...point, x = 1.0)");
+            (hints "write `Point(..value, …)`" "main = Point(...point, x = 1)");
           test_case "three dots after a constructor of another module" `Quick
             (hints "write `Shape.Point(..value, …)`"
-               "main = Shape.Point(...point, x = 1.0)");
+               "main = Shape.Point(...point, x = 1)");
           test_case "three dots in the call of a function" `Quick
             (fails_with
                "1:10: `...` is not an operator in Midnite; write `first :: \
@@ -3833,25 +3845,25 @@ let () =
             (misplaced_dots 9 "main = [..xs]");
           test_case "an update in braces, as in Elm" `Quick
             (fails_with "1:8: a value is not written between braces"
-               "main = { point | x = 1.0 }");
+               "main = { point | x = 1 }");
           test_case "an update in braces, as in Elm, gets a hint" `Quick
             (hints
                "a value is copied with some of its fields changed by its \
                 constructor, with `..` in front of the value: `Point(..point, \
-                x = 1.0)`"
-               "main = { point | x = 1.0 }");
+                x = 1)`"
+               "main = { point | x = 1 }");
           test_case "an update in braces, as in OCaml" `Quick
             (hints
                "a value is copied with some of its fields changed by its \
                 constructor, with `..` in front of the value: `Point(..point, \
-                x = 1.0)`"
-               "main = { point with x = 1.0 }");
+                x = 1)`"
+               "main = { point with x = 1 }");
           test_case "an update in braces, as in JavaScript" `Quick
             (hints
                "a value is copied with some of its fields changed by its \
                 constructor, with `..` in front of the value: `Point(..point, \
-                x = 1.0)`"
-               "main = { ...point, x: 1.0 }");
+                x = 1)`"
+               "main = { ...point, x: 1 }");
         ] );
       ( "errors in a fallible binding",
         [
@@ -4141,12 +4153,12 @@ let () =
                "type shape = Circle");
           test_case "an alias" `Quick
             (fails_with "1:6: there are no type aliases"
-               "type alias Meters = Float");
+               "type alias Meters = Float64");
           test_case "an alias is pointed to a constructor" `Quick
             (hints
                "to give a type a name of its own, wrap it in a constructor, as \
-                in `type Meters = Meters(Float)`"
-               "type alias Meters = Float");
+                in `type Meters = Meters(Int)`"
+               "type alias Meters = Float64");
           test_case "a parameter beside the name" `Quick
             (fails_with "1:13: the parameters of a type go in angle brackets"
                "type Option a = Some(a) | None");
@@ -4222,10 +4234,11 @@ let () =
           test_case "the data of a later constructor in angle brackets" `Quick
             (hints
                "if `Rectangle` is a constructor, its data goes in parentheses: \
-                `Rectangle(Float, Float)`; if `Rectangle<Float, Float>` is \
-                meant as a type, there are no type aliases, and a constructor \
-                gives it a name of its own: `Shape(Rectangle<Float, Float>)`"
-               "type Shape = Circle(Float) | Rectangle<Float, Float>");
+                `Rectangle(Float64, Float64)`; if `Rectangle<Float64, \
+                Float64>` is meant as a type, there are no type aliases, and a \
+                constructor gives it a name of its own: \
+                `Shape(Rectangle<Float64, Float64>)`"
+               "type Shape = Circle(Float64) | Rectangle<Float64, Float64>");
           test_case "empty angle brackets after a constructor" `Quick
             (hints
                "if `Circle` is a constructor, its data goes in parentheses: \
@@ -4242,7 +4255,7 @@ let () =
             (fails_with
                "1:14: the constructor of a type with one has no `|` in front \
                 of it"
-               "type Point = | Point(x : Float, y : Float)");
+               "type Point = | Point(x : Float64, y : Float64)");
           test_case "a bar before the only constructor, on its own line" `Quick
             (fails_with
                "2:3: the constructor of a type with one has no `|` in front of \
@@ -4252,7 +4265,7 @@ let () =
             (hints
                "write `type Point = Point(…)`; a `|` in front of the first \
                 constructor is for a type with more than one"
-               "type Point = | Point(x : Float, y : Float)");
+               "type Point = | Point(x : Float64, y : Float64)");
           test_case "a bar before the only constructor, which has no data"
             `Quick
             (hints
@@ -4306,8 +4319,8 @@ let () =
                "type Shape = Circle |\nforeign fun now() : Int");
           test_case "no constructors gets an example" `Quick
             (hints
-               "a type lists its constructors, as in `type Shape = \
-                Circle(Float) | Square(Float)`"
+               "a type lists its constructors, as in `type Shape = Circle(Int) \
+                | Square(Int)`"
                "type Shape =");
           test_case "a function type without parentheses in the data" `Quick
             (fails_with
@@ -4322,36 +4335,36 @@ let () =
             (hints "write `Circle`" "type Shape = Circle()");
           test_case "a name for the first of the data only" `Quick
             (fails_with
-               "1:39: `Rectangle` names some of its data and not the rest"
-               "type Shape = Rectangle(width : Float, Float)");
+               "1:41: `Rectangle` names some of its data and not the rest"
+               "type Shape = Rectangle(width : Float64, Float64)");
           test_case "a name for the second of the data only" `Quick
             (fails_with
-               "1:31: `Rectangle` names some of its data and not the rest"
-               "type Shape = Rectangle(Float, height : Float)");
+               "1:33: `Rectangle` names some of its data and not the rest"
+               "type Shape = Rectangle(Float64, height : Float64)");
           test_case "data that is partly named is told the rule" `Quick
             (hints "a constructor names all of its data or none of it"
-               "type Shape = Rectangle(width : Float, Float)");
+               "type Shape = Rectangle(width : Float64, Float64)");
           test_case "a field with `=` in front of its type" `Quick
             (fails_with "1:28: the type of a field follows a `:`, not a `=`"
-               "type Shape = Circle(radius = Float)");
+               "type Shape = Circle(radius = Float64)");
           test_case "a field with `=` is told what each sign gives" `Quick
             (hints
                "write `radius : …`; a `:` gives a type and a `=` gives a value"
-               "type Shape = Circle(radius = Float)");
+               "type Shape = Circle(radius = Float64)");
           test_case "a capitalised field" `Quick
             (fails_with
                "1:21: the name of a field starts with a lowercase letter"
-               "type Shape = Circle(Radius : Float)");
+               "type Shape = Circle(Radius : Float64)");
           test_case "a capitalised field gets its name" `Quick
-            (hints "write `radius : …`" "type Shape = Circle(Radius : Float)");
+            (hints "write `radius : …`" "type Shape = Circle(Radius : Float64)");
           test_case "a field named `_`" `Quick
             (fails_with "1:21: `_` cannot name the data of a constructor"
-               "type Shape = Circle(_ : Float)");
+               "type Shape = Circle(_ : Float64)");
           test_case "a field named `_` is told what `_` is for" `Quick
             (hints
                "`_` marks a parameter or a part of a pattern that is not used; \
                 give the data a name, or write its type alone"
-               "type Shape = Circle(_ : Float)");
+               "type Shape = Circle(_ : Float64)");
           test_case "a field that ends in a question mark" `Quick
             (fails_with
                "1:18: `active?` is a field, and only the name of a function \
@@ -4367,48 +4380,49 @@ let () =
                "type Shape = Circle(radius :)");
           test_case "a record in braces" `Quick
             (fails_with "1:14: a type is not declared between braces"
-               "type Point = { x : Float, y : Float }");
+               "type Point = { x : Float64, y : Float64 }");
           test_case "a record in braces is told how to declare one" `Quick
             (hints
                "a record is a type with one constructor whose data has names: \
                 write `type Point = Point(…)`, with each field as `name : \
                 Type`"
-               "type Point = { x : Float, y : Float }");
+               "type Point = { x : Float64, y : Float64 }");
           test_case "`record` in place of `type`" `Quick
             (fails_with
                "1:1: `record` is not a keyword in Midnite; a type is declared \
                 with `type`"
-               "record Point(x : Float, y : Float)");
+               "record Point(x : Float64, y : Float64)");
           test_case "`struct` in place of `type`" `Quick
             (fails_with
                "1:1: `struct` is not a keyword in Midnite; a type is declared \
                 with `type`"
-               "struct Point { x : Float }");
+               "struct Point { x : Float64 }");
           test_case "`record` is told how to declare one" `Quick
             (hints
                "a record is a type with one constructor whose data has names: \
                 write `type Point = Point(…)`, with each field as `name : \
                 Type`"
-               "record Point(x : Float, y : Float)");
+               "record Point(x : Float64, y : Float64)");
           test_case "a value named `record` is a value" `Quick
             (program_parses_as "(record = 1)" "record = 1");
           test_case "data beside a constructor" `Quick
             (fails_with "1:21: the data of a constructor goes in parentheses"
-               "type Shape = Circle Float");
+               "type Shape = Circle Float64");
           test_case "data beside a constructor gets the parentheses" `Quick
-            (hints "write `Circle(Float)`" "type Shape = Circle Float");
+            (hints "write `Circle(Float64)`" "type Shape = Circle Float64");
           test_case "several types beside a constructor" `Quick
-            (hints "write `Rectangle(Float, Float)`"
-               "type Shape = Rectangle Float Float | Square");
+            (hints "write `Rectangle(Float64, Float64)`"
+               "type Shape = Rectangle Float64 Float64 | Square");
           test_case "a type variable beside a constructor" `Quick
             (hints "write `Some(a)`" "type Option<a> = Some a | None");
           test_case "data beside a constructor stops at the next declaration"
             `Quick
-            (hints "write `Circle(Float)`" "type Shape = Circle Float\nmain = 1");
+            (hints "write `Circle(Float64)`"
+               "type Shape = Circle Float64\nmain = 1");
           test_case "data beside a constructor stops at a foreign function"
             `Quick
-            (hints "write `Circle(Float)`"
-               "type Shape = Circle Float\nforeign fun now() : Int");
+            (hints "write `Circle(Float64)`"
+               "type Shape = Circle Float64\nforeign fun now() : Int");
           test_case "data named `foreign` beside a constructor" `Quick
             (fails_with "1:21: the data of a constructor goes in parentheses"
                "type Shape = Circle foreign\nmain = 1");
@@ -4421,13 +4435,18 @@ let () =
             (fails_with "1:19: the data of a constructor goes in parentheses"
                "type Shape = Rect of float * float");
           test_case "data after `of` gets the parentheses" `Quick
-            (hints "write `Rect(Float, Float)`"
+            (hints
+               "write `Rect(Float64, Float64)` after `import Float64 exposing \
+                (Float64)`"
                "type Shape = Rect of float * float");
+          test_case "other OCaml names only need capitalising" `Quick
+            (hints "write `Entry(Int, String)`"
+               "type Item = Entry of int * string");
           test_case "unclosed data" `Quick
             (fails_with
-               "1:26: expected `,` or `)` in the data of `Circle`, but found \
+               "1:28: expected `,` or `)` in the data of `Circle`, but found \
                 the end of the file"
-               "type Shape = Circle(Float");
+               "type Shape = Circle(Float64");
           test_case "a type inside a let" `Quick
             (fails_with
                "1:12: a type is declared at the top level of a file, not \
@@ -4655,24 +4674,24 @@ let () =
           test_case "a field without a pattern" `Quick
             (fails_with "1:38: expected a pattern, but found `)`"
                "main = match x with | Circle(radius =) -> 1 end");
-          test_case "a Float" `Quick
-            (fails_with "1:23: a Float cannot be a pattern"
-               "main = match x with | 1.5 -> 1 end");
-          test_case "a negative Float" `Quick
-            (fails_with "1:23: a Float cannot be a pattern"
-               "main = match x with | -1.5 -> 1 end");
-          test_case "a Float with an exponent" `Quick
-            (fails_with "1:23: a Float cannot be a pattern"
-               "main = match x with | 1.5e3 -> 1 end");
-          test_case "a Float inside a constructor" `Quick
-            (fails_with "1:30: a Float cannot be a pattern"
-               "main = match x with | Circle(1.0) -> 1 end");
-          test_case "a Float is told to compare in the branch" `Quick
+          test_case "a Float64" `Quick
+            (fails_with "1:23: a Float64 cannot be a pattern"
+               "main = match x with | 1.5f64 -> 1 end");
+          test_case "a negative Float64" `Quick
+            (fails_with "1:23: a Float64 cannot be a pattern"
+               "main = match x with | -1.5f64 -> 1 end");
+          test_case "a Float64 with an exponent" `Quick
+            (fails_with "1:23: a Float64 cannot be a pattern"
+               "main = match x with | 1.5e3f64 -> 1 end");
+          test_case "a Float64 inside a constructor" `Quick
+            (fails_with "1:30: a Float64 cannot be a pattern"
+               "main = match x with | Circle(1.0f64) -> 1 end");
+          test_case "a Float64 is told to compare in the branch" `Quick
             (hints
-               "two Floats that should be equal often are not quite; match a \
-                name and compare it in the branch, as in `| x -> if x == 1.5 \
-                then … else …`"
-               "main = match x with | 1.5 -> 1 end");
+               "match a name and compare it in the branch, as in `| x -> if \
+                Float64.equal?(x, 1.5f64) then … else …` after `import \
+                Float64`"
+               "main = match x with | 1.5f64 -> 1 end");
           test_case "a minus sign before a name" `Quick
             (fails_with
                "1:24: expected a number after `-` in this pattern, but found \
@@ -4803,9 +4822,9 @@ let () =
           test_case "nothing before the two colons" `Quick
             (fails_with "1:23: expected a pattern, but found `::`"
                "main = match x with | :: a -> 1 end");
-          test_case "a Float in a list" `Quick
-            (fails_with "1:24: a Float cannot be a pattern"
-               "main = match x with | [1.5] -> 1 end");
+          test_case "a Float64 in a list" `Quick
+            (fails_with "1:24: a Float64 cannot be a pattern"
+               "main = match x with | [1.5f64] -> 1 end");
         ] );
       ( "string pattern errors",
         [
@@ -5198,7 +5217,7 @@ let () =
           test_case "a constructor" `Quick
             (parses_as "Option.None" "Option.None");
           test_case "a constructor with data" `Quick
-            (parses_as "(call Shape.Circle 1.)" "Shape.Circle(1.0)");
+            (parses_as "(call Shape.Circle 1.)" "Shape.Circle(1.0f64)");
           test_case "a dotted module" `Quick
             (parses_as "(call Geometry.Shape.area s)" "Geometry.Shape.area(s)");
           test_case "a constructor of a dotted module" `Quick
@@ -5206,8 +5225,8 @@ let () =
           test_case "in an operation" `Quick
             (parses_as "(+ Shape.unit (* Shape.unit 2))"
                "Shape.unit + Shape.unit * 2");
-          test_case "next to Float operators" `Quick
-            (parses_as "(-. (*. 2. Float.pi) Float.e)" "2.0*.Float.pi-.Float.e");
+          test_case "next to operators" `Quick
+            (parses_as "(- (* 2 Math.pi) Math.e)" "2*Math.pi-Math.e");
           test_case "as an argument and in a list" `Quick
             (parses_as "(call f Shape.area [Shape.unit Shape.Dot])"
                "f(Shape.area, [Shape.unit, Shape.Dot])");
@@ -5640,10 +5659,10 @@ let () =
             (misplaced_dots 13 "main = Shape..area");
           test_case "a constructor with its argument beside it" `Quick
             (fails_with "1:21: the arguments of a constructor go in parentheses"
-               "main = Shape.Circle 1.0");
+               "main = Shape.Circle 1.0f64");
           test_case "a constructor with its argument beside it gets a hint"
             `Quick
-            (hints "write `Shape.Circle(1.0)`" "main = Shape.Circle 1.0");
+            (hints "write `Shape.Circle(1.0f64)`" "main = Shape.Circle 1.0f64");
           test_case "a function with a list beside it" `Quick
             (fails_with "1:18: the arguments of a function go in parentheses"
                "main = Shape.sum [1]");
@@ -5779,19 +5798,29 @@ let () =
                 uses Run, e : a) (x = 1)"
                "x = 1 foreign effect Run foreign fun start(job : () uses e -> \
                 a) uses Run, e : a");
+          test_case "a foreign type after a constructor" `Quick
+            (program_parses_as
+               "(type Unit = Unit) (foreign type Float64) (foreign sqrt (x : \
+                Float64) : Float64)"
+               "type Unit = Unit\n\
+                foreign type Float64\n\
+                foreign fun sqrt(x : Float64) : Float64");
+          test_case "a foreign type needs a type name" `Quick
+            (fails_with "1:14: expected a type name after `foreign type`"
+               "foreign type value");
           test_case "a foreign effect needs a name" `Quick
             (fails_with "1:15: expected the name of an effect group"
                "foreign effect");
           test_case "a foreign function" `Quick
-            (program_parses_as "(foreign round (x : Float) : Int)"
-               "foreign fun round(x : Float) : Int");
+            (program_parses_as "(foreign round (x : Float64) : Int)"
+               "foreign fun round(x : Float64) : Int");
           test_case "several parameters" `Quick
             (program_parses_as
                "(foreign clamp (x : Int, low : Int, high : Int) : Int)"
                "foreign fun clamp(x : Int, low : Int, high : Int) : Int");
           test_case "no parameters" `Quick
-            (program_parses_as "(foreign pi () : Float)"
-               "foreign fun pi() : Float");
+            (program_parses_as "(foreign pi () : Float64)"
+               "foreign fun pi() : Float64");
           test_case "a type variable" `Quick
             (program_parses_as "(foreign length (list : List<a>) : Int)"
                "foreign fun length(list : List<a>) : Int");
@@ -5805,31 +5834,31 @@ let () =
                "foreign fun same(a : t, b : t) : Bool where t : Eq");
           test_case "the next declaration starts after the type" `Quick
             (program_parses_as
-               "(foreign round (x : Float) : Int) (foreign floor (x : Float) : \
-                Int) (half = 1)"
-               "foreign fun round(x : Float) : Int\n\
-                foreign fun floor(x : Float) : Int\n\
+               "(foreign round (x : Float64) : Int) (foreign floor (x : \
+                Float64) : Int) (half = 1)"
+               "foreign fun round(x : Float64) : Int\n\
+                foreign fun floor(x : Float64) : Int\n\
                 half = 1");
           test_case "a value after a type that takes no arguments" `Quick
             (program_parses_as
-               "(foreign pi () : Float) (tau = (*. (call pi) 2.))"
-               "foreign fun pi() : Float\ntau = pi() *. 2.0");
+               "(foreign pi () : Float64) (tau = (call multiply (call pi) 2.))"
+               "foreign fun pi() : Float64\ntau = multiply(pi(), 2.0f64)");
           test_case "a function after a function type" `Quick
             (program_parses_as
                "(foreign adder (n : Int) : ((Int) -> Int)) (fun twice (n) = n)"
                "foreign fun adder(n : Int) : (Int) -> Int\nfun twice(n) = n");
           test_case "among the other declarations" `Quick
             (program_parses_as
-               "(module Float [round half]) (type T = T) (foreign round (x : \
-                Float) : Int) (half = 1) (fun f () = 2)"
-               "module Float exposing (round, half)\n\
+               "(module Float64 [round half]) (type T = T) (foreign round (x : \
+                Float64) : Int) (half = 1) (fun f () = 2)"
+               "module Float64 exposing (round, half)\n\
                 half = 1\n\
-                foreign fun round(x : Float) : Int\n\
+                foreign fun round(x : Float64) : Int\n\
                 type T = T\n\
                 fun f() = 2");
           test_case "one after a value that ends in a constructor" `Quick
-            (program_parses_as "(foreign pi () : Float) (nothing = None)"
-               "nothing = None\nforeign fun pi() : Float");
+            (program_parses_as "(foreign pi () : Float64) (nothing = None)"
+               "nothing = None\nforeign fun pi() : Float64");
           test_case "one after a function that ends in a constructor" `Quick
             (program_parses_as
                "(foreign as_int (text : String) : Int) (fun to_int (text) = \
@@ -5873,10 +5902,10 @@ let () =
             (fails_with
                "1:13: expected a function name after `foreign fun`, but found \
                 `(`"
-               "foreign fun (x : Float) : Int");
+               "foreign fun (x : Float64) : Int");
           test_case "a name in uppercase" `Quick
             (fails_with "1:13: function names start with a lowercase letter"
-               "foreign fun Round(x : Float) : Int");
+               "foreign fun Round(x : Float64) : Int");
           test_case "no parameter list" `Quick
             (fails_with
                "1:19: expected `(` after the function name `round`, but found \
@@ -5901,37 +5930,37 @@ let () =
             (fails_with
                "2:1: expected `:` and what the foreign function `round` \
                 returns, but found the name `x`"
-               "foreign fun round(x : Float)\nx = 1");
+               "foreign fun round(x : Float64)\nx = 1");
           test_case "no return type at the end of the file" `Quick
             (fails_with
-               "1:29: expected `:` and what the foreign function `round` \
+               "1:31: expected `:` and what the foreign function `round` \
                 returns, but found the end of the file"
-               "foreign fun round(x : Float)");
+               "foreign fun round(x : Float64)");
           test_case "no return type gets a hint" `Quick
             (hints
                "a foreign function has no definition for a type to come from: \
                 write `foreign fun round(…) : Type`"
-               "foreign fun round(x : Float)");
+               "foreign fun round(x : Float64)");
           test_case "a body" `Quick
-            (fails_with "1:36: the foreign function `round` cannot have a body"
-               "foreign fun round(x : Float) : Int = 1");
+            (fails_with "1:38: the foreign function `round` cannot have a body"
+               "foreign fun round(x : Float64) : Int = 1");
           test_case "a body gets a hint" `Quick
             (hints
                "each backend of the compiler supplies `round`: remove the `=` \
                 and what follows it, or declare the function with `fun` alone"
-               "foreign fun round(x : Float) : Int = 1");
+               "foreign fun round(x : Float64) : Int = 1");
           test_case "a body after a where clause" `Quick
             (fails_with "1:52: the foreign function `same` cannot have a body"
                "foreign fun same(a : t, b : t) : Bool where t : Eq = a == b");
           test_case "a body and no return type" `Quick
             (fails_with
-               "1:30: expected `:` and what the foreign function `round` \
+               "1:32: expected `:` and what the foreign function `round` \
                 returns, but found `=`"
-               "foreign fun round(x : Float) = 1");
+               "foreign fun round(x : Float64) = 1");
           test_case "foreign in front of a value" `Quick
             (fails_with
                "1:9: expected `=` after `foreign`, but found the name `pi`"
-               "foreign pi : Float = 3.14");
+               "foreign pi : Float64 = 3.14f64");
           test_case "foreign fun inside a let block" `Quick
             (fails_with "1:12: expected `=` after `foreign`, but found `fun`"
                "main = let foreign fun f(x : Int) : Int in 1");
@@ -5939,23 +5968,23 @@ let () =
             (fails_with
                "1:1: `external` is not a keyword in Midnite; a program cannot \
                 declare a function that is defined somewhere else"
-               "external fun round(x : Float) : Int\nmain = 1");
+               "external fun round(x : Float64) : Int\nmain = 1");
           test_case "external gets a hint" `Quick
             (hints
                "a function is defined in Midnite, with `fun name(…) = …`; one \
                 that the compiler supplies is a `foreign fun`, which only the \
                 standard library declares"
-               "external fun round(x : Float) : Int\nmain = 1");
+               "external fun round(x : Float64) : Int\nmain = 1");
           test_case "external in front of a name" `Quick
             (fails_with
                "1:1: `external` is not a keyword in Midnite; a program cannot \
                 declare a function that is defined somewhere else"
-               "external round : Float -> Int\nmain = 1");
+               "external round : Float64 -> Int\nmain = 1");
           test_case "extern, as in Rust" `Quick
             (fails_with
                "1:1: `extern` is not a keyword in Midnite; a program cannot \
                 declare a function that is defined somewhere else"
-               "extern fun round(x : Float) : Int\nmain = 1");
+               "extern fun round(x : Float64) : Int\nmain = 1");
           test_case "external is a name of a value" `Quick
             (program_parses_as "(external = 1) (extern = 2)"
                "external = 1\nextern = 2");
@@ -6076,23 +6105,24 @@ let () =
                 ## A shape.\n\
                 ##\n\
                 ## It is round.\n\
-                type Shape = Circle(Float)\n\n\
+                type Shape = Circle(Float64)\n\n\
                 ## Nearly 3.\n\
-                foreign fun pi() : Float\n\n\
+                foreign fun pi() : Float64\n\n\
                 ## The area.\n\
                 fun area(shape) = pi()\n\n\
                 ## The smallest one.\n\
-                unit = Circle(1.0)");
+                unit = Circle(1.0f64)");
           test_case "a declaration without one" `Quick
             (documents
                [ ("fun inc", [ "One more." ]) ]
                "# Not a doc.\none = 1\n\n## One more.\nfun inc(n) = n + one");
           test_case "it changes nothing else" `Quick
             (program_parses_as
-               "(module M [one]) (import Float [round]) (type T = A) (one = 1)"
+               "(module M [one]) (import Float64 [truncate]) (type T = A) (one \
+                = 1)"
                "## The module.\n\
                 module M exposing (one)\n\
-                import Float exposing (round)\n\
+                import Float64 exposing (truncate)\n\
                 ## The type.\n\
                 type T = A\n\
                 ## The value.\n\
@@ -6377,18 +6407,18 @@ let () =
                "## The module.\n\nmodule M exposing (one)\none = 1");
           test_case "above an import" `Quick
             (fails_with "1:1: an `import` has no doc comment"
-               "## For rounding.\nimport Float exposing (round)\none = 1");
+               "## For rounding.\nimport Float64 exposing (truncate)\none = 1");
           test_case "above an import gets a hint" `Quick
             (hints
                "the doc comment of a module stands directly above its header, \
                 `module … exposing (…)`; a comment about an import starts with \
                 one `#`"
-               "## For rounding.\nimport Float exposing (round)\none = 1");
+               "## For rounding.\nimport Float64 exposing (truncate)\none = 1");
           test_case "between a header and an import" `Quick
             (fails_with "2:1: an `import` has no doc comment"
                "module M exposing (one)\n\
                 ## The module.\n\
-                import Float exposing (round)\n\
+                import Float64 exposing (truncate)\n\
                 one = 1");
           test_case "above a value of a let" `Quick
             (fails_with "3:5: a declaration of a `let` block has no doc comment"
@@ -6446,39 +6476,45 @@ let () =
                \  end");
           test_case "above the first constructor" `Quick
             (fails_with "2:3: a constructor has no doc comment of its own yet"
-               "type Shape =\n  ## A circle.\n  Circle(Float)");
+               "type Shape =\n  ## A circle.\n  Circle(Float64)");
           test_case "above a constructor gets a hint" `Quick
             (hints
                "say it in the doc comment of `type Shape`, or start this one \
                 with one `#`"
-               "type Shape =\n  ## A circle.\n  Circle(Float)");
+               "type Shape =\n  ## A circle.\n  Circle(Float64)");
           test_case "above the `|` of the first constructor" `Quick
             (fails_with "2:3: a constructor has no doc comment of its own yet"
                "type Shape =\n\
                \  ## A circle.\n\
-               \  | Circle(Float)\n\
-               \  | Square(Float)");
+               \  | Circle(Float64)\n\
+               \  | Square(Float64)");
           test_case "above the `|` of a constructor" `Quick
             (fails_with "3:3: a constructor has no doc comment of its own yet"
                "type Shape =\n\
-               \  Circle(Float)\n\
+               \  Circle(Float64)\n\
                \  ## A square.\n\
-               \  | Square(Float)");
+               \  | Square(Float64)");
           test_case "between a `|` and its constructor" `Quick
             (fails_with "4:5: a constructor has no doc comment of its own yet"
                "type Shape =\n\
-               \  Circle(Float)\n\
+               \  Circle(Float64)\n\
                \  |\n\
                \    ## A square.\n\
-               \    Square(Float)");
+               \    Square(Float64)");
           test_case "above a field" `Quick
             (fails_with "2:3: a field has no doc comment of its own yet"
-               "type Point = Point(\n  ## Across.\n  x : Float,\n  y : Float)");
+               "type Point = Point(\n\
+               \  ## Across.\n\
+               \  x : Float64,\n\
+               \  y : Float64)");
           test_case "above a field gets a hint" `Quick
             (hints
                "say it in the doc comment of `type Point`, or start this one \
                 with one `#`"
-               "type Point = Point(\n  ## Across.\n  x : Float,\n  y : Float)");
+               "type Point = Point(\n\
+               \  ## Across.\n\
+               \  x : Float64,\n\
+               \  y : Float64)");
           test_case "above data without a name" `Quick
             (fails_with "3:3: a field has no doc comment of its own yet"
                "type Pair = Pair(\n  Int,\n  ## The other.\n  Int)");

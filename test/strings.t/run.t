@@ -257,28 +257,30 @@ and a literal in quotes where a number is needed is told to lose them.
   midnite: could not compile parse.nite
   [123]
   $ cat > global.nite << EOF
+  > import Float64
   > main = parseFloat("2.5")
   > EOF
   $ midnite run global.nite
-  global.nite:1:8: error: there is no function named `parseFloat` in scope
+  global.nite:2:8: error: there is no function named `parseFloat` in scope
   
-   1 | main = parseFloat("2.5")
+   2 | main = parseFloat("2.5")
      |        ^^^^^^^^^^
   
-  hint: the function is `String.to_float`
+  hint: the function is `Float64.from_string`
   
   midnite: could not compile global.nite
   [123]
   $ cat > in_quotes.nite << EOF
-  > main = Float.round("2.5")
+  > import Float64 as F
+  > main = F.truncate("2.5")
   > EOF
   $ midnite run in_quotes.nite
-  in_quotes.nite:1:20: error: argument 1 of `Float.round` must be a Float, but this is a String
+  in_quotes.nite:2:19: error: argument 1 of `F.truncate` must be a F.Float64, but this is a String
   
-   1 | main = Float.round("2.5")
-     |                    ^^^^^
+   2 | main = F.truncate("2.5")
+     |                   ^^^^^
   
-  hint: a Float is written without quotes: `2.5`
+  hint: write `2.5f64` without quotes
   
   midnite: could not compile in_quotes.nite
   [123]

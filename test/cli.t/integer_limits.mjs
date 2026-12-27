@@ -9,6 +9,7 @@ import {
 } from "./integers.mjs";
 import { DivisionByZero, Overflow, Parts } from "./midnite/Int.mjs";
 import { Err, Ok } from "./midnite/Result.mjs";
+import { Some, None } from "./midnite/Option.mjs";
 
 assert.equal(low, -(2n ** 63n));
 assert.equal(high, 2n ** 63n - 1n);
@@ -126,14 +127,14 @@ for (const move of [
 assert.equal(halved(2n ** 53n + 1n), 2 ** 52);
 assert.equal(halved(2n ** 53n + 3n), 2 ** 52 + 2);
 
-// The upper endpoint rounds up to 2^63 as a Float. Its predecessor among
-// Floats still fits, as does the lower endpoint, exactly.
+// The upper endpoint rounds up to 2^63 as a Float64. Its predecessor
+// still fits, as does the lower endpoint, exactly.
 assert.equal(halved(high), 2 ** 62);
 for (const convert of [nearest, down, up, whole_part]) {
-  assert.equal(convert(-0), 0n);
-  assert.equal(convert(-(2 ** 63)), low);
-  assert.equal(convert(2 ** 63 - 1024), high - 1023n);
+  assert.deepEqual(convert(-0), Some(0n));
+  assert.deepEqual(convert(-(2 ** 63)), Some(low));
+  assert.deepEqual(convert(2 ** 63 - 1024), Some(high - 1023n));
   for (const x of [2 ** 63, -(2 ** 63) - 2048, Infinity, -Infinity, NaN]) {
-    assert.throws(() => convert(x), { message: `cannot convert ${x} to an Int` });
+    assert.deepEqual(convert(x), None);
   }
 }

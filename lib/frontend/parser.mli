@@ -17,7 +17,7 @@
     + [+] [-] [+.] [-.]
     + [*] [div] [mod] [*.] [/.]
     + [-] [-.] (prefix)
-    + [^] [^.] (right-associative)
+    + [^] (right-associative)
     + function call
 
     All other binary operators are left-associative. [if], [let] and [fn] extend
@@ -116,9 +116,9 @@
     A [foreign fun] is a function that the compiler supplies: a [fun] with no
     body, in which every parameter and the result have their types. It can have
     a [uses] like any [fun]. A [foreign effect] declares only the name of a
-    group the runtime supplies. [foreign] is a name except where a declaration
-    starts and [fun] or [effect] follows it. Whether a file may declare either
-    is for {!Loader}.
+    group the runtime supplies. A [foreign type] has no Midnite constructors.
+    [foreign] is a name except where a declaration starts and [fun], [type] or
+    [effect] follows it. Whether a file may declare these is for {!Loader}.
 
     A capitalised name directly in front of a [.] is a module, and the name
     after the dot belongs to it: [Shape.area], [Shape.Circle] in an expression
@@ -129,11 +129,11 @@
     type, constraint or group in a list of names, and reports them everywhere
     else.
 
-    A prefix [-] written in front of a [Float] literal negates a [Float], so
-    [-1.5] means the same as [-.1.5]. The digits of 2^63 are only allowed as the
-    whole operand of a prefix [-], or after [-] in a pattern. The two tokens
-    together give the smallest [Int]. A power still binds more tightly than [-],
-    so [-9223372036854775808 ^ 0] is an error.
+    A [-] directly before a [Float64] literal is part of the literal, as in
+    [-0.0f64]. Prefix [-.] always negates an expression. The digits of 2^63 are
+    only allowed as the whole operand of a prefix [-], or after [-] in a
+    pattern. The two tokens together give the smallest [Int]. A power still
+    binds more tightly than [-], so [-9223372036854775808 ^ 0] is an error.
 
     A doc comment is lines that start with [##], and it is not a token: the
     lexer hands its lines over beside the token that follows them. The header of

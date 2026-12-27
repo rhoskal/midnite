@@ -22,7 +22,6 @@ module Int exposing
     , mul_div
     , product_parts
     , to_char
-    , to_float
     , to_string
     )
 
@@ -287,15 +286,6 @@ fun round(
         in
         advance(rest > gap or (rest == gap and n mod 2 /= 0))
     end
-
-
-## The nearest `Float`. A large `Int` can lose some of its last digits.
-##
-## ```
-## Int.to_float(3) == 3.0
-## Int.to_float(7) /. 2.0 == 3.5
-## ```
-foreign fun to_float(n : Int) : Float
 
 
 ## The decimal digits of the number, with a `-` in front of a negative one.

@@ -35,8 +35,6 @@ import Pair exposing (Pair(..))
 ##
 ## Two keys that tie under `Order.compare` share an entry. `==` compares
 ## the entries in ascending key order, using equality on keys and values.
-## All `NaN`s share one key for lookup, but a map with a `NaN` key isn't
-## equal to itself.
 ##
 ## ```
 ## Map.from_list([Pair("b", 2), Pair("a", 1)])
@@ -79,7 +77,7 @@ fun size(map : Map<k, v>) : Int =
     List.length(map.entries)
 
 
-# A tie in the sort order, including two Float NaNs.
+# A tie in the sort order.
 fun same_key?(left : k, right : k) : Bool where k : Comparable =
     Order.compare(left, right) == Equal
 
@@ -195,7 +193,7 @@ fun from_list(entries : List<Pair<k, v>>) : Map<k, v> where k : Comparable =
     Map(entries = sorted)
 
 
-## The key-value pairs in ascending key order, with any `NaN` key last.
+## The key-value pairs in ascending key order.
 ##
 ## ```
 ## Map.to_list(Map.from_list([Pair(2, "b"), Pair(1, "a")])) == [Pair(1, "a"), Pair(2, "b")]

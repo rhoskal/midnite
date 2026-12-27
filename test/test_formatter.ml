@@ -278,6 +278,8 @@ let local_functions () =
 |}
 
 let operators () =
+  expect "main=-.x-.(y+.1.0f64)*.z/.-0.0f64"
+    "main = -.x -. (y +. 1.0f64) *. z /. -0.0f64\n";
   expect
     {|fun separators?(text,clock)=if String.at(text,~index=10)/=Some('T') or String.at(clock,~index=5)/=Some(':') then False else True
 fun describe(error:Error):String=Int.to_string(error.line)<>":"<>Int.to_string(error.column)<>": "<>error.message|}
@@ -346,6 +348,7 @@ let annotations () =
 
 import Test
 type Ring<a>= Ring(value:a,next:Option<Ring<a>>)
+foreign   type Float64
 foreign effect System
 constraint Code<a>=fun encode(value:a):String end
 foreign fun load(path:String) uses Io.Read : Result<String,Int>
@@ -360,6 +363,9 @@ import Test
 
 
 type Ring<a> = Ring(value : a, next : Option<Ring<a>>)
+
+
+foreign type Float64
 
 
 foreign effect System
@@ -400,7 +406,7 @@ fun run() =
 let syntax () =
   expect
     {|numbers:List<Int>= [0xCA_FE,0b101,-9223372036854775808]
-fun f(n,~x)=let Some(y)<-a Pair(z,_)=b in call(n<-1,n>=-3,-1.0,-.1.0,~x,~y=y)
+fun f(n,~x)=let Some(y)<-a Pair(z,_)=b in call(n<-1,n>=-3,-1.0f64,- 0.0f64,~x,~y=y)
 fun g(x)=if not x then (1+2)*3 else if y then -2^3^4 else --5
 p=(make)(1).field |> ((step(~label="\u{41}")))
 q=Point(..p,x,y=(n))
@@ -413,7 +419,7 @@ fun f(n, ~x) =
         Some(y) <- a
         Pair(z, _) = b
     in
-    call(n < -1, n >= -3, -1.0, -.1.0, ~x, ~y = y)
+    call(n < -1, n >= -3, -1.0f64, -0.0f64, ~x, ~y = y)
 
 
 fun g(x) =

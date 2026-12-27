@@ -204,6 +204,12 @@ let peek parser =
   | Token.Dot ->
       Diagnostics.fail parser.current.location "unexpected character `.`"
   | Token.DotDot -> Diagnostics.fail parser.current.location not_a_range
+  | PowerDot ->
+      Diagnostics.fail parser.current.location
+        ~hint:
+          "`^` is for Ints; Float64 has a `sqrt` function but no general power \
+           operation"
+        "`^.` is reserved, not an arithmetic operator"
   | _ -> parser.current
 
 (* Only after a prefix minus, in an expression or a pattern, can the
@@ -255,13 +261,13 @@ let peek_second parser = Lexer.next_token (Lexer.copy parser.lexer)
    fields. *)
 let no_braces =
   "a value with named fields is built by its constructor: after `type Point = \
-   Point(x : Float, y : Float)`, write `Point(x = 0.0, y = 0.0)`"
+   Point(x : Int, y : Int)`, write `Point(x = 0, y = 0)`"
 
 (* What to say about a brace where other languages copy a value with some of
    its fields changed. *)
 let no_braces_to_copy =
   "a value is copied with some of its fields changed by its constructor, with \
-   `..` in front of the value: `Point(..point, x = 1.0)`"
+   `..` in front of the value: `Point(..point, x = 1)`"
 
 (* What to say where the type [name] is declared the way other languages
    declare a record. *)
@@ -332,17 +338,16 @@ let group_name = function
   | _ -> false
 
 (* Whether the lowercase name [name], which is the current token, starts the
-   next declaration: [name =], [name :], [effect Group], [foreign effect]
-   or [foreign fun]. A name that does not is taken for something written
-   beside what stands before it, the way another language writes it. The
-   tokens are read directly:
-   [peek] would report invalid input before this. *)
+   next declaration: [name =], [name :], [effect Group], [foreign type],
+   [foreign effect] or [foreign fun]. Otherwise it may be an argument written
+   beside what stands before it, the way another language writes it. Read the
+   tokens directly: [peek] would report invalid input before this. *)
 let starts_a_declaration parser name =
   let lexer = Lexer.copy parser.lexer in
   let next = Lexer.next_token lexer in
   match next.kind with
   | Equals | Colon -> true
-  | Fun -> name = "foreign"
+  | Fun | Type -> name = "foreign"
   | LowerIdent "effect" when name = "foreign" -> true
   | kind when group_name kind ->
       List.mem name [ "effect"; "constraint"; "implement" ]
@@ -350,7 +355,7 @@ let starts_a_declaration parser name =
 
 (* The names and numbers written one after another from here on, the way
    arguments are in languages that apply by putting things side by side:
-   [Circle 1.0], [Option a]. With [up_to_binding], a name that starts the next
+   [Circle 1], [Option a]. With [up_to_binding], a name that starts the next
    declaration ends the list, and so does a pattern that starts the next
    binding of a [let] block. This is only called on the way to an error, so
    the tokens are consumed, and they are read directly: [peek] would report
@@ -364,7 +369,7 @@ let juxtaposed ~up_to_binding parser =
     in
     match tok.kind with
     | UpperIdent _ when up_to_binding && takes_apart parser -> List.rev taken
-    | Int _ | Float _ | String _ | Char _ | UpperIdent _ -> take ()
+    | Int _ | Float64 _ | String _ | Char _ | UpperIdent _ -> take ()
     | LowerIdent name when up_to_binding && starts_a_declaration parser name ->
         List.rev taken
     | LowerIdent _ -> take ()
@@ -373,8 +378,8 @@ let juxtaposed ~up_to_binding parser =
   loop []
 
 (* Whether the brace that is the current token opens an update as another
-   language writes one: [{ point | x = 1.0 }] in Elm, [{ point with x = 1.0 }]
-   in OCaml and [{ ...point, x: 1.0 }] in JavaScript. *)
+   language writes one: [{ point | x = 1 }] in Elm, [{ point with x = 1 }]
+   in OCaml and [{ ...point, x: 1 }] in JavaScript. *)
 let copies_in_braces parser =
   let lexer = Lexer.copy parser.lexer in
   match Lexer.next_token lexer with
@@ -406,8 +411,8 @@ let reads_as_foreign_match parser (tok : Token.token) =
       | LParen | LBracket -> scan (depth + 1) ~after_operand:false
       | RParen | RBracket -> depth > 0 && scan (depth - 1) ~after_operand:true
       | (Comma | Equals | Colon) when depth = 0 -> false
-      | Int _ | Float _ | String _ | Char _ | LowerIdent _ | UpperIdent _ | End
-        ->
+      | Int _ | Float64 _ | String _ | Char _ | LowerIdent _ | UpperIdent _
+      | End ->
           scan depth ~after_operand:true
       | _ -> scan depth ~after_operand:false
   in
@@ -503,15 +508,14 @@ let infix_operator (kind : Token.token_kind) =
   | LessGreater -> Some (Ast.Concat, 16, 15)
   | Plus -> Some (Ast.Add, 17, 18)
   | Minus -> Some (Ast.Sub, 17, 18)
-  | PlusDot -> Some (Ast.AddFloat, 17, 18)
-  | MinusDot -> Some (Ast.SubFloat, 17, 18)
+  | PlusDot -> Some (Ast.AddFloat64, 17, 18)
+  | MinusDot -> Some (Ast.SubFloat64, 17, 18)
   | Times -> Some (Ast.Mul, 19, 20)
+  | TimesDot -> Some (Ast.MulFloat64, 19, 20)
+  | DivDot -> Some (Ast.DivFloat64, 19, 20)
   | Div -> Some (Ast.Div, 19, 20)
   | Mod -> Some (Ast.Mod, 19, 20)
-  | TimesDot -> Some (Ast.MulFloat, 19, 20)
-  | DivDot -> Some (Ast.DivFloat, 19, 20)
   | Power -> Some (Ast.Pow, 24, 23)
-  | PowerDot -> Some (Ast.PowFloat, 24, 23)
   | _ -> None
 
 let not_power = 7
@@ -802,9 +806,9 @@ let rec parse_type ?(ends = false) ?(lenient = false) parser : Ast.type_expr =
                   "write the type without parentheses, or finish the function \
                    type, as in `(Int) -> Int`"
               | _ ->
-                  "finish the function type, as in `(Int, Float) -> Bool`; two \
-                   values together are a pair, whose type is written \
-                   `Pair<Int, Float>`")
+                  "finish the function type, as in `(Int, String) -> Bool`; \
+                   two values together are a pair, whose type is written \
+                   `Pair<Int, String>`")
             "parentheses in a type are only for the parameters of a function, \
              so `->` has to follow them")
   | _ ->
@@ -834,13 +838,13 @@ let rest_of_a_list =
 
 (* Fail if what follows the constructor [name], which has just been consumed,
    is written beside it the way Elm and OCaml apply a constructor:
-   [Circle 1.0]. The tokens are read directly: [peek] would report invalid
+   [Circle 1]. The tokens are read directly: [peek] would report invalid
    input before this. *)
 let not_side_by_side parser name =
   let side_by_side =
     match parser.current.kind with
     | UpperIdent _ -> not (takes_apart parser)
-    | Int _ | Float _ | String _ | Char _ -> true
+    | Int _ | Float64 _ | String _ | Char _ -> true
     | LowerIdent "xor" -> false (* [True xor False] is for [parse_infix]. *)
     | LowerIdent name -> not (starts_a_declaration parser name)
     | _ -> false
@@ -1095,7 +1099,8 @@ and parse_infix parser (left : Ast.expr) min_power ~after_comparison =
       not_composed parser left tok (peek_second parser)
   | Colon
     when match (peek_second parser).kind with
-         | LowerIdent _ | LBracket | Int _ | Float _ | String _ | Char _ -> true
+         | LowerIdent _ | LBracket | Int _ | Float64 _ | String _ | Char _ ->
+             true
          | _ -> false ->
       (* [first : rest], as Haskell writes it. Nothing that follows an
          expression is a [:], and what comes after this one is not a type. *)
@@ -1132,12 +1137,12 @@ and parse_infix parser (left : Ast.expr) min_power ~after_comparison =
       let constructs = Option.is_some constructor in
       let outside = parser.bar_is_read in
       parser.bar_is_read <- false;
-      (* [Point(..point, x = 1.0)]. The token is read directly: [peek] reports
+      (* [Point(..point, x = 1)]. The token is read directly: [peek] reports
          a [..] anywhere else. *)
       let from =
         match (parser.current, constructor) with
         | { kind = Error _; lexeme = "..."; location }, Some name ->
-            (* [Point(...point, x = 1.0)], as JavaScript spreads a value. *)
+            (* [Point(...point, x = 1)], as JavaScript spreads a value. *)
             Diagnostics.fail location
               ~hint:(Printf.sprintf "write `%s(..value, …)`" name)
               "the value that an update copies follows two dots, not three"
@@ -1146,7 +1151,7 @@ and parse_infix parser (left : Ast.expr) min_power ~after_comparison =
               Diagnostics.fail location
                 ~hint:
                   "`..` copies the fields of a value into a new one, after the \
-                   constructor of that value: `Point(..point, x = 1.0)`"
+                   constructor of that value: `Point(..point, x = 1)`"
                 "`..` stands in the parentheses of a constructor";
             read parser;
             let from = parse_expr parser 0 in
@@ -1155,7 +1160,7 @@ and parse_infix parser (left : Ast.expr) min_power ~after_comparison =
                 (Location.merge location from.location)
                 ~hint:
                   "an update gives at least one field a new value, as in \
-                   `Point(..point, x = 1.0)`; without one, write the value \
+                   `Point(..point, x = 1)`; without one, write the value \
                    itself"
                 "this copies every field and changes none"
             in
@@ -1270,7 +1275,7 @@ and parse_infix parser (left : Ast.expr) min_power ~after_comparison =
       let next = parser.current in
       (match next.kind with
       | Fn -> no_piped_fn parser left
-      | Int _ | Float _ | String _ | Char _ | LowerIdent _ | UpperIdent _
+      | Int _ | Float64 _ | String _ | Char _ | LowerIdent _ | UpperIdent _
       | LBracket | LParen | Minus | MinusDot | Not | If | Let | Match | Handle
       | Tilde | MinIntMagnitude _ | Error _ ->
           ()
@@ -1363,7 +1368,7 @@ and no_index parser (value : Ast.expr) =
 (* The start of an expression: a literal, a name, a parenthesized expression,
    a prefix operator, or a keyword form. *)
 and parse_prefix parser : Ast.expr =
-  (* [{ x = 0.0, y = 0.0 }], as Elm and JavaScript write a record. The token
+  (* [{ x = 0, y = 0 }], as Elm and JavaScript write a record. The token
      is read directly: [peek] would only say that the brace is unexpected. *)
   (match parser.current with
   | { kind = Error _; lexeme = "{"; location } ->
@@ -1382,9 +1387,9 @@ and parse_prefix parser : Ast.expr =
   | Int n ->
       ignore (advance parser);
       Ast.mk tok.location (Ast.Int n)
-  | Float f ->
+  | Float64 f ->
       ignore (advance parser);
-      Ast.mk tok.location (Ast.Float f)
+      Ast.mk tok.location (Ast.Float64 f)
   | String text ->
       ignore (advance parser);
       Ast.mk tok.location (Ast.String text)
@@ -1461,19 +1466,20 @@ and parse_prefix parser : Ast.expr =
                       to use the smallest Int as the base"
                      next.lexeme)
                 message
-          | PowerDot | LParen | Dot -> Diagnostics.fail next.location message
+          | LParen | Dot -> Diagnostics.fail next.location message
           | _ -> ());
           Ast.mk
             (Location.merge tok.location next.location)
             (Ast.Int Int64.min_int)
-      | Float _ ->
-          (* Only the operator changes: [-1.5] means [-.1.5], but
-             [-2.0 ^. 2.0] still negates the whole power. *)
-          prefix Ast.NegateFloat negate_power
+      | Float64 value ->
+          read parser;
+          Ast.mk
+            (Location.merge tok.location next.location)
+            (Ast.Float64 (-.value))
       | _ -> prefix Ast.Negate negate_power)
   | MinusDot ->
       ignore (advance parser);
-      prefix Ast.NegateFloat negate_power
+      prefix Ast.NegateFloat64 negate_power
   | Not ->
       ignore (advance parser);
       prefix Ast.Not not_power
@@ -1511,14 +1517,14 @@ and parse_prefix parser : Ast.expr =
    says that the callee is written as a constructor. *)
 and parse_arguments parser ~constructs : Ast.argument list =
   comma_separated parser (fun parser ->
-      (* [Point(x = 1.0, ..point)]. The token is read directly: [peek] takes
+      (* [Point(x = 1, ..point)]. The token is read directly: [peek] takes
          a [..] for a range. *)
       (match parser.current with
       | { kind = DotDot; location; _ } when constructs ->
           Diagnostics.fail location
             ~hint:
               "write the `..` and the value it copies first, as in \
-               `Point(..point, x = 1.0)`"
+               `Point(..point, x = 1)`"
             "the value that an update copies comes before the fields it changes"
       | _ -> ());
       let tok = peek parser in
@@ -1528,7 +1534,7 @@ and parse_arguments parser ~constructs : Ast.argument list =
           ignore (advance parser);
           Ast.Field (Ast.mk tok.location name, parse_expr parser 0)
       | LowerIdent name, Colon when constructs && name <> Ast.unused ->
-          (* [Point(x: 1.0)], as Swift and Gleam give a field. *)
+          (* [Point(x: 1)], as Swift and Gleam give a field. *)
           Diagnostics.fail (peek_second parser).location
             ~hint:
               (Printf.sprintf
@@ -1632,8 +1638,8 @@ and parse_list parser : Ast.expr =
                 Some
                   "there are no list comprehensions; `List.map(list, f)` and \
                    `List.filter(list, f)` do their work"
-            | Int _ | Float _ | String _ | Char _ | LowerIdent _ | UpperIdent _
-            | LBracket ->
+            | Int _ | Float64 _ | String _ | Char _ | LowerIdent _
+            | UpperIdent _ | LBracket ->
                 Some "the elements of a list are separated by `,`"
             | _ -> None)
           (Printf.sprintf "expected `,` or `]` in this list, but found %s"
@@ -2082,9 +2088,9 @@ and parse_pattern_operand parser : Ast.pattern =
   let no_floats (at : Location.t) =
     Diagnostics.fail at
       ~hint:
-        "two Floats that should be equal often are not quite; match a name and \
-         compare it in the branch, as in `| x -> if x == 1.5 then … else …`"
-      "a Float cannot be a pattern"
+        "match a name and compare it in the branch, as in `| x -> if \
+         Float64.equal?(x, 1.5f64) then … else …` after `import Float64`"
+      "a Float64 cannot be a pattern"
   in
   (* ['a'..'z'] and [1..5], as Rust and Elixir match a range. [low] is the
      literal that has just been read, from [from] on, and a name that the
@@ -2190,7 +2196,7 @@ and parse_pattern_operand parser : Ast.pattern =
       | LowerIdent "when" ->
           (* A guard, which the caller reports. *)
           Ast.mk alone (constructed [])
-      | Int _ | Float _ | String _ | Char _ | UpperIdent _ | LowerIdent _ ->
+      | Int _ | Float64 _ | String _ | Char _ | UpperIdent _ | LowerIdent _ ->
           (* [Circle radius], as Elm and OCaml write it. Nothing that follows
              a pattern is a name or a number. *)
           let at = parser.current.location in
@@ -2217,13 +2223,13 @@ and parse_pattern_operand parser : Ast.pattern =
       match number.kind with
       | Int n -> negative (Int64.neg n)
       | MinIntMagnitude _ -> negative Int64.min_int
-      | Float _ -> no_floats location
+      | Float64 _ -> no_floats location
       | _ ->
           Diagnostics.fail number.location
             (Printf.sprintf
                "expected a number after `-` in this pattern, but found %s"
                (found number)))
-  | Float _ -> no_floats tok.location
+  | Float64 _ -> no_floats tok.location
   | String text ->
       ignore (advance parser);
       Ast.mk tok.location (Ast.PatternString text)
@@ -2933,7 +2939,7 @@ let parse_constructor parser ~type_name : Ast.constructor_decl =
           location = Location.merge tok.location last;
         }
       in
-      (* [Circle Float], as Elm writes it, and [Circle of float * float], as
+      (* [Circle Int], as Elm writes it, and [Rect of float * float], as
          OCaml does. A lowercase name can also be the next declaration. The
          tokens are read directly: [peek] would report invalid input before
          this. *)
@@ -2947,7 +2953,7 @@ let parse_constructor parser ~type_name : Ast.constructor_decl =
       | LParen ->
           let open_tok = advance parser in
           (* A type, or a name for the data and then its type:
-             [radius : Float]. Each comes with where it starts. *)
+             [radius : Float64]. Each comes with where it starts. *)
           let field parser : Ast.field_decl * Location.t =
             no_doc_yet parser ~type_name "field";
             let tok = peek parser in
@@ -2979,7 +2985,7 @@ let parse_constructor parser ~type_name : Ast.constructor_decl =
                        field)
                   "the data of a constructor is named without a `~`"
             | LowerIdent field, Equals ->
-                (* [Circle(radius = Float)] *)
+                (* [Circle(radius = Float64)] *)
                 Diagnostics.fail (peek_second parser).location
                   ~hint:
                     (Printf.sprintf
@@ -2989,7 +2995,7 @@ let parse_constructor parser ~type_name : Ast.constructor_decl =
                   "the type of a field follows a `:`, not a `=`"
             | _ ->
                 let ty = parse_type parser in
-                (* [Circle(Radius : Float)] *)
+                (* [Circle(Radius : Float64)] *)
                 (match (ty.node, parser.current.kind) with
                 | Ast.TypeName (field, []), Colon ->
                     Diagnostics.fail tok.location
@@ -3026,7 +3032,7 @@ let parse_constructor parser ~type_name : Ast.constructor_decl =
           constructor (List.map fst fields) close.location
       | Less | LessGreater ->
           (* [type Names = List<String>], which reads as an alias, and
-             [type Shape = Circle<Float>]. Whatever is wrong between the
+             [type Shape = Circle<Float64>]. Whatever is wrong between the
              brackets is not reported: this is. *)
           let at = parser.current.location in
           let data =
@@ -3067,17 +3073,28 @@ let parse_constructor parser ~type_name : Ast.constructor_decl =
                     fields taken
                 | _ -> taken)
           in
-          let fields =
+          let fields, after =
             match fields [] with
-            | [] -> [ "…" ]
+            | [] -> ([ "…" ], "")
             | fields when as_in_ocaml ->
-                (* OCaml's type names are lowercase. *)
-                List.map String.capitalize_ascii fields
-            | fields -> fields
+                (* OCaml's [float] is binary64, not a type named [Float]. *)
+                let translate = function
+                  | "float" -> "Float64"
+                  | other -> String.capitalize_ascii other
+                in
+                let after =
+                  if List.mem "float" fields then
+                    " after `import Float64 exposing (Float64)`"
+                  else ""
+                in
+                (List.map translate fields, after)
+            | fields -> (fields, "")
           in
           Diagnostics.fail at
             ~hint:
-              (Printf.sprintf "write `%s(%s)`" name (String.concat ", " fields))
+              (Printf.sprintf "write `%s(%s)`%s" name
+                 (String.concat ", " fields)
+                 after)
             "the data of a constructor goes in parentheses"
       | _ -> constructor [] tok.location)
   | LowerIdent next when not (starts_a_declaration parser next) ->
@@ -3087,8 +3104,8 @@ let parse_constructor parser ~type_name : Ast.constructor_decl =
       (* This includes a lowercase name that starts the next declaration. *)
       Diagnostics.fail tok.location
         ~hint:
-          "a type lists its constructors, as in `type Shape = Circle(Float) | \
-           Square(Float)`"
+          "a type lists its constructors, as in `type Shape = Circle(Int) | \
+           Square(Int)`"
         (Printf.sprintf "expected a constructor, but found %s" (found tok))
 
 (* A type declaration, with the doc comment above it. The next token is
@@ -3103,7 +3120,7 @@ let parse_type_declaration ~doc parser : Ast.type_decl =
         Diagnostics.fail tok.location
           ~hint:
             "to give a type a name of its own, wrap it in a constructor, as in \
-             `type Meters = Meters(Float)`"
+             `type Meters = Meters(Int)`"
           "there are no type aliases"
     | LowerIdent _ ->
         Diagnostics.fail tok.location
@@ -3179,7 +3196,7 @@ let parse_type_declaration ~doc parser : Ast.type_decl =
   ignore
     (expect parser Token.Equals
        (Printf.sprintf "`=` before the constructors of `%s`" name));
-  (* [type Point = { x : Float }], as Elm writes a record. The token is read
+  (* [type Point = { x : Float64 }], as Elm writes a record. The token is read
      directly: [peek] would only say that the brace is unexpected. *)
   (match parser.current with
   | { kind = Error _; lexeme = "{"; location } ->
@@ -3890,6 +3907,29 @@ let program parser : Ast.program =
         loop types
           (parse_effect ~doc parser :: effects)
           capabilities implementations foreign declarations
+    | LowerIdent "foreign" when (peek_second parser).kind = Type ->
+        let doc = take_doc parser in
+        let start = advance parser in
+        ignore (advance parser);
+        let tok = advance parser in
+        let name =
+          match tok.kind with
+          | UpperIdent name -> Ast.mk tok.location name
+          | _ ->
+              Diagnostics.fail tok.location
+                "expected a type name after `foreign type`"
+        in
+        let decl : Ast.type_decl =
+          {
+            doc;
+            name;
+            params = [];
+            constructors = [];
+            location = Location.merge start.location tok.location;
+          }
+        in
+        loop (decl :: types) effects capabilities implementations foreign
+          declarations
     | LowerIdent "foreign" when (peek_second parser).kind = LowerIdent "effect"
       ->
         let doc = take_doc parser in

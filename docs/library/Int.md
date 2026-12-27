@@ -24,7 +24,6 @@ For operations on the bits of an `Int`, write `import Bitwise`.
 - `mul_div`: Multiply `n` by `times` and divide by `over`, rounding once. Write `import Rounding` to choose the rule. All three numbers can be negative.
 - `product_parts`: Divide the exact product of `n` and `times` by `over`, keeping the remainder. Only a zero divisor or a quotient outside `Int` fails.
 - `to_char`: The character with that number, or `None` when no character has it: a negative number, one from 55296 through 57343, which UTF-16 sets aside, and one beyond 1114111, the last.
-- `to_float`: The nearest `Float`. A large `Int` can lose some of its last digits.
 - `to_string`: The decimal digits of the number, with a `-` in front of a negative one.
 
 ## `Error`
@@ -249,19 +248,6 @@ one beyond 1114111, the last.
 Int.to_char(97) == Some('a')
 Int.to_char(-1) == None
 Int.to_char(55296) == None
-```
-
-## `to_float`
-
-```midnite
-fun to_float(n : Int) : Float
-```
-
-The nearest `Float`. A large `Int` can lose some of its last digits.
-
-```
-Int.to_float(3) == 3.0
-Int.to_float(7) /. 2.0 == 3.5
 ```
 
 ## `to_string`

@@ -1,0 +1,350 @@
+## Approximate binary arithmetic for measurements and numerical work.
+##
+## A formula like `a +. t *. (b -. a)` and a literal like `0.5f64` need
+## no import. Write `import Float64 as F exposing (Float64)` to name the
+## type in a signature or pass a function like `F.add` to `List.fold`.
+##
+## Each operation rounds separately. Overflow can give an infinity and
+## an undefined result such as zero divided by zero gives NaN (not a
+## number). Neither stops the program.
+##
+## Use `equal?`, `less?` and `at_most?` for numerical comparisons. For
+## data such as the keys of a map, use `key` instead.
+module Float64 exposing
+    ( Float64
+    , Key
+    , abs
+    , add
+    , at_most?
+    , compare
+    , divide
+    , equal?
+    , finite?
+    , from_int
+    , from_string
+    , key
+    , less?
+    , multiply
+    , nan?
+    , negate
+    , sqrt
+    , subtract
+    , to_int
+    , to_string
+    , truncate
+    , value
+    )
+
+import Option exposing (Option(..))
+import Order
+import Rounding
+
+
+## An IEEE 754 binary64 number. The nearest representable number to a
+## decimal literal needn't be exactly the number you wrote.
+##
+## ```
+## Float64.to_string(0.1f64 +. 0.2f64) == "0.30000000000000004"
+## ```
+foreign type Float64
+
+
+## Add two numbers, as in `left +. right`. Like subtraction, multiplication,
+## division and square root, this rounds to the nearest representable
+## result, breaking ties towards the one with an even last bit.
+##
+## ```
+## Float64.equal?(Float64.add(1.25f64, 0.5f64), 1.75f64)
+## List.fold([1.0f64, 2.0f64], Float64.add, ~initial = 0.0f64)
+##   |> Float64.equal?(3.0f64)
+## ```
+foreign fun add(left : Float64, right : Float64) : Float64
+
+
+## Subtract `right` from `left`, as in `left -. right`.
+##
+## ```
+## Float64.equal?(Float64.subtract(1.25f64, 0.5f64), 0.75f64)
+## ```
+foreign fun subtract(left : Float64, right : Float64) : Float64
+
+
+## Multiply two numbers, as in `left *. right`.
+##
+## ```
+## Float64.equal?(Float64.multiply(3.0f64, 0.5f64), 1.5f64)
+## ```
+foreign fun multiply(left : Float64, right : Float64) : Float64
+
+
+## Divide `left` by `right`, as in `left /. right`. A nonzero finite number
+## divided by zero gives an infinity whose sign depends on both operands,
+## including the zero.
+##
+## ```
+## Float64.to_string(Float64.divide(1.0f64, -0.0f64)) == "-Infinity"
+## Float64.nan?(Float64.divide(0.0f64, 0.0f64))
+## ```
+foreign fun divide(left : Float64, right : Float64) : Float64
+
+
+## Change the sign, even of zero, as in `-.x`.
+##
+## ```
+## Float64.to_string(Float64.negate(0.0f64)) == "-0.0"
+## ```
+foreign fun negate(x : Float64) : Float64
+
+
+## The absolute value. Either zero gives positive zero.
+##
+## ```
+## Float64.to_string(Float64.abs(-0.0f64)) == "0.0"
+## ```
+foreign fun abs(x : Float64) : Float64
+
+
+## The square root. Negative zero stays negative zero. Numbers below
+## zero give NaN.
+##
+## ```
+## Float64.equal?(Float64.sqrt(2.25f64), 1.5f64)
+## Float64.nan?(Float64.sqrt(-1.0f64))
+## ```
+foreign fun sqrt(x : Float64) : Float64
+
+
+## Whether `x` is neither an infinity nor NaN.
+##
+## ```
+## Float64.finite?(5.0e-324f64)
+## not Float64.finite?(Float64.divide(1.0f64, 0.0f64))
+## ```
+foreign fun finite?(x : Float64) : Bool
+
+
+## Whether `x` is NaN.
+##
+## ```
+## Float64.nan?(Float64.sqrt(-1.0f64))
+## ```
+fun nan?(x : Float64) : Bool =
+    not equal?(x, x)
+
+
+## Numerical equality, not a tolerance test. The two zeros compare equal.
+## NaN compares equal to nothing, not even itself.
+##
+## ```
+## Float64.equal?(-0.0f64, 0.0f64)
+## let x = Float64.sqrt(-1.0f64) in not Float64.equal?(x, x)
+## ```
+foreign fun equal?(left : Float64, right : Float64) : Bool
+
+
+## Whether `left` is less than `right`. False if either is NaN.
+##
+## ```
+## Float64.less?(-1.0f64, 0.0f64)
+## not Float64.less?(-0.0f64, 0.0f64)
+## ```
+foreign fun less?(left : Float64, right : Float64) : Bool
+
+
+## Whether `left` is less than or equal to `right`. False if either is NaN.
+##
+## ```
+## Float64.at_most?(0.0f64, -0.0f64)
+## ```
+foreign fun at_most?(left : Float64, right : Float64) : Bool
+
+
+## Compare two numbers. The two zeros tie. NaN is unordered.
+##
+## ```
+## Float64.compare(-0.0f64, 0.0f64) == Some(Order.Equal)
+## Float64.compare(Float64.sqrt(-1.0f64), 1.0f64) == None
+## ```
+fun compare(left : Float64, right : Float64) : Option<Order.Order> =
+    if nan?(left) or nan?(right) then
+        None
+    else
+        Some(ordered(left, right))
+
+
+fun ordered(left : Float64, right : Float64) : Order.Order =
+    if less?(left, right) then
+        Order.Less
+    else if less?(right, left) then
+        Order.Greater
+    else
+        Order.Equal
+
+
+## A key with `Eq` and `Comparable`. Negative zero comes immediately
+## before positive zero. All NaNs share one key after positive infinity.
+##
+## ```
+## Float64.key(-0.0f64) < Float64.key(0.0f64)
+## ```
+type Key = Key(number : Float64)
+
+
+## Use a number as data, for example as a map key or a sort key.
+## Keep the sign of zero when caching a result like `1.0f64 /. x`.
+##
+## ```
+## Float64.key(Float64.sqrt(-1.0f64)) == Float64.key(Float64.divide(0.0f64, 0.0f64))
+## ```
+##
+## If both zeros mean the same measurement, give them the same key:
+##
+## ```
+## let
+##     fun reading_key(x) =
+##         Float64.key(if Float64.equal?(x, 0.0f64) then 0.0f64 else x)
+##   in
+##   List.map([-1.0f64, -0.0f64, 0.0f64, 1.0f64], reading_key)
+##     |> Set.from_list()
+##     |> Set.size() == 3
+## ```
+fun key(x : Float64) : Key =
+    Key(number = x)
+
+
+## The number the key represents, including the sign of zero.
+##
+## ```
+## Float64.to_string(Float64.value(Float64.key(-0.0f64))) == "-0.0"
+## ```
+fun value(k : Key) : Float64 =
+    k.number
+
+
+fun compare_keys(left : Key, right : Key) : Order.Order =
+    let
+        x = value(left)
+        y = value(right)
+    in
+    if nan?(x) then
+        if nan?(y) then
+            Order.Equal
+        else
+            Order.Greater
+    else if nan?(y) then
+        Order.Less
+    else if equal?(x, 0.0f64) and equal?(y, 0.0f64) then
+        # The reciprocals distinguish the two signs of zero.
+        ordered(1.0f64 /. x, 1.0f64 /. y)
+    else
+        ordered(x, y)
+
+
+fun same_key?(left : Key, right : Key) : Bool =
+    compare_keys(left, right) == Order.Equal
+
+
+implement Eq for Key = same_key?
+
+
+implement Comparable for Key = compare_keys
+
+
+## The nearest representable number, breaking ties towards an even last
+## bit. A large integer can lose digits.
+##
+## ```
+## Float64.truncate(Float64.from_int(9007199254740993)) == Some(9007199254740992)
+## Float64.truncate(Float64.from_int(Int.max_value)) == None
+## ```
+foreign fun from_int(n : Int) : Float64
+
+
+## Drop the fraction. NaN, infinities and results outside `Int` give `None`.
+##
+## ```
+## Float64.truncate(-2.75f64) == Some(-2)
+## Float64.truncate(1.0e30f64) == None
+## ```
+foreign fun truncate(x : Float64) : Option<Int>
+
+
+## Round to an `Int` using the given rule. Like `truncate`, this gives
+## `None` for a non-finite or out-of-range result. `Rounding.Exact` also
+## gives `None` if the number has a fraction. It checks the number you
+## have, not the digits it was read from.
+##
+## ```
+## Float64.to_int(-2.5f64, ~rounding = Rounding.NearestEven) == Some(-2)
+## Float64.to_int(-2.5f64, ~rounding = Rounding.NearestAway) == Some(-3)
+## Float64.to_int(-2.5f64, ~rounding = Rounding.Exact) == None
+## ```
+fun to_int(x : Float64, ~rounding : Rounding.Mode) : Option<Int> =
+    let
+        Some(n) <- truncate(x)
+        fraction = x -. from_int(n)
+    in
+    if equal?(fraction, 0.0f64) then
+        Some(n)
+    else
+        # Only numbers below 2^52 in magnitude can have a fraction. The
+        # subtraction is exact and either neighbour fits in an Int.
+        let
+            negative = less?(fraction, 0.0f64)
+            distance = abs(fraction)
+
+            fun advance(move) =
+                if not move then
+                    Some(n)
+                else if negative then
+                    Some(n - 1)
+                else
+                    Some(n + 1)
+
+            fun nearest(move_on_tie) =
+                advance(
+                    less?(0.5f64, distance)
+                        or (equal?(distance, 0.5f64) and move_on_tie)
+                )
+        in
+        match rounding with
+        | Rounding.Exact -> None
+        | Rounding.Truncate -> Some(n)
+        | Rounding.Floor -> advance(negative)
+        | Rounding.Ceiling -> advance(not negative)
+        | Rounding.NearestAway -> nearest(True)
+        | Rounding.NearestTiesPositive -> nearest(not negative)
+        | Rounding.NearestEven -> nearest(n mod 2 /= 0)
+        end
+
+
+## Read a finite number from the whole string. Write decimal digits,
+## optionally preceded by `-`, optionally followed by a point and more
+## digits. An exponent is `e` or `E`, an optional `+` or `-` and digits.
+## Don't include whitespace, underscores or the source suffix `f64`.
+##
+## Round to the nearest representable number, breaking ties towards an
+## even last bit. A tiny number can round to signed zero. Overflow and
+## invalid text give `None`.
+##
+## ```
+## Float64.from_string("1E+3") |> Option.map(Float64.to_string) == Some("1000.0")
+## Float64.from_string("-1e-400") |> Option.map(Float64.to_string) == Some("-0.0")
+## Float64.from_string("1e400") |> Option.map(Float64.to_string) == None
+## ```
+foreign fun from_string(text : String) : Option<Float64>
+
+
+## Write the fewest significant digits that read back as the same finite
+## number. Use exponent notation for decimal exponents below -6 or above
+## 20. Otherwise keep a point even on whole numbers.
+## The other results are `"Infinity"`, `"-Infinity"` and `"NaN"`, which
+## `from_string` doesn't accept.
+##
+## ```
+## Float64.to_string(2.0f64) == "2.0"
+## Float64.to_string(-0.0f64) == "-0.0"
+## Float64.to_string(1.0e21f64) == "1e+21"
+## Float64.to_string(Float64.sqrt(-1.0f64)) == "NaN"
+## ```
+foreign fun to_string(x : Float64) : String

@@ -180,10 +180,11 @@ also enough for ordinary membership on longer inputs. It doesn't license
 replacing a short-circuiting scan with a sort that evaluates more comparisons,
 or skipping an effectful callback on an equal input.
 
-These are author obligations, not consequences of having evidence. Current
-`Float` is an exception: two `NaN`s tie but aren't equal, and opposite zeros
-are equal but have different reciprocals. The solver doesn't settle numerical
-semantics. Don't infer substitution or optimisation rights from `Eq` alone.
+These are author obligations, not consequences of having evidence. For
+example, `Float64.equal?` isn't reflexive on `NaN` and identifies opposite
+zeros despite different reciprocals. Only the [data key](language.md#comparing)
+provides `Eq` and `Comparable`. Don't infer substitution or optimisation
+rights from `Eq` alone.
 
 ## Checks and background
 

@@ -17,6 +17,7 @@ fun counts_items() =
 
 - `Check`: The result of one test.
 - `equal`: Check that `actual` equals `expected`, with the same comparison as `==`.
+- `equal_by`: Compare the keys but show the original values if they differ. The values themselves don't need `Eq`. Use `Float64.key`, for example, to distinguish negative and positive zero and treat all NaNs alike.
 - `expect`: Check a condition and report `message` if it is `False`.
 
 ## `Check`
@@ -53,6 +54,20 @@ shows opaque values by type, so compare public observations for more detail.
 
 ```
 Test.equal(Some(2), ~expected = Some(2)) == Test.Pass
+```
+
+## `equal_by`
+
+```midnite
+fun equal_by(actual : a, key : (a) -> k, ~expected : a) : Check<a> where k : Eq
+```
+
+Compare the keys but show the original values if they differ. The
+values themselves don't need `Eq`. Use `Float64.key`, for example, to
+distinguish negative and positive zero and treat all NaNs alike.
+
+```
+Test.equal_by("RED", String.to_lower, ~expected = "red") == Test.Pass
 ```
 
 ## `expect`

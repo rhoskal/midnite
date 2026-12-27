@@ -1,8 +1,10 @@
-fun average(a : Int, b : Int) : Float =
-  Int.to_float(a + b) /. 2.0
+import Float64 as F exposing (Float64)
+
+fun average(a : Int, b : Int) : Float64 =
+  F.divide(F.from_int(a + b), 2.0f64)
 
 fun gcd(a : Int, b : Int) : Int =
   if b == 0 then a else gcd(b, a mod b)
 
-main : Float =
-  average(gcd(12, 18), 2) *. 0.5
+main : Float64 =
+  average(gcd(12, 18), 2) |> F.multiply(0.5f64)

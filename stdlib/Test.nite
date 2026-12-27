@@ -15,6 +15,7 @@
 module Test exposing
     ( Check(..)
     , equal
+    , equal_by
     , expect
     )
 
@@ -45,6 +46,20 @@ type Check<a> =
 ## ```
 fun equal(actual : a, ~expected : a) : Check<a> where a : Eq =
     if actual == expected then
+        Pass
+    else
+        Different(actual, expected)
+
+
+## Compare the keys but show the original values if they differ. The
+## values themselves don't need `Eq`. Use `Float64.key`, for example, to
+## distinguish negative and positive zero and treat all NaNs alike.
+##
+## ```
+## Test.equal_by("RED", String.to_lower, ~expected = "red") == Test.Pass
+## ```
+fun equal_by(actual : a, key : (a) -> k, ~expected : a) : Check<a> where k : Eq =
+    if key(actual) == key(expected) then
         Pass
     else
         Different(actual, expected)

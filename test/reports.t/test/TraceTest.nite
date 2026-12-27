@@ -1,5 +1,6 @@
-module TraceTest exposing (events, extra, text, shorter, binary, byte, longer, shared, Cached, cache, message, ok)
+module TraceTest exposing (events, extra, text, shorter, binary, byte, longer, shared, Cached, cache, signs, message, ok)
 
+import Float64 as F
 import Test
 import Trace
 
@@ -46,4 +47,13 @@ fun cache() =
 fun message() =
   Test.expect(False, ~message = String.repeat("a", ~times = 255) <> "🌙omitted")
 
-fun ok() = Test.equal(2.0, ~expected = 2.0)
+# The NaNs have the same key. The first visible difference is at index 1.
+fun signs() =
+  let
+    tail = List.range(~from = 1, ~through = 200) |> List.map(F.from_int)
+    fun keys(xs) = List.map(xs, F.key)
+  in
+  Test.equal_by(F.sqrt(-1.0f64) :: -0.0f64 :: tail, keys,
+    ~expected = F.divide(0.0f64, 0.0f64) :: 0.0f64 :: tail)
+
+fun ok() = Test.equal_by(2.0f64, F.key, ~expected = 2.0f64)

@@ -18,7 +18,6 @@ type binary_op =
   | Subtract
   | Multiply
   | Divide
-  | Exponent
 
 type expr =
   | Number of string
@@ -161,9 +160,6 @@ let binary_info op =
   | Subtract -> left_associative "-" 10
   | Multiply -> left_associative "*" 11
   | Divide -> left_associative "/" 11
-  (* [**] is right-associative, and JavaScript rejects a unary operator
-     directly on its left: [-a ** b] is a syntax error. *)
-  | Exponent -> ("**", 12, primary_level, 12)
 
 (* How loosely the outermost part of [expression] binds. *)
 let level expression =

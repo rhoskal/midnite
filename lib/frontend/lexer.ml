@@ -213,7 +213,7 @@ let well_formed_digits digits =
 
 let without_underscores text = String.concat "" (String.split_on_char '_' text)
 
-(* What stands where the exponent of a [Float] would: the [e], in either
+(* What stands where the exponent of a [Float64] would: the [e], in either
    case, the sign if there is one, the digits with any underscores between
    them, and whether a point with a digit follows those, as in [1.0e2.5]. *)
 type exponent = {
@@ -238,8 +238,8 @@ let integer ~largest lexeme value =
       else Token.Error message
 
 let largest_int = Int64.to_string Int64.max_int
-let largest_float = "1.7976931348623157e308"
-let smallest_float = "5.0e-324"
+let largest_float = "1.7976931348623157e308f64"
+let smallest_float = "5.0e-324f64"
 
 let number lexer =
   let start = mark lexer in
@@ -289,53 +289,62 @@ let number lexer =
         Some { letter; sign; power; has_point }
     | _ -> None
   in
-  (* Letters glued to a number, as in [12abc] or [1.0e3x], make one malformed
-     literal rather than a number followed by a name. A sign with no digit
-     after it ends the literal, whatever comes next. *)
-  let has_suffix =
+  (* Consume the whole suffix, not just a matching prefix of [f64x].
+     Based integers have a separate scanner: the f of [0x1f64] is a digit. *)
+  let suffix =
     match (exponent, peek lexer 0) with
-    | Some { sign = Some _; power = ""; _ }, _ -> false
+    | Some { sign = Some _; power = ""; _ }, _ -> ""
     | _, Some c when is_letter c ->
+        let first = lexer.position in
         advance_while lexer is_ident_char;
-        true
-    | _ -> false
+        String.sub lexer.source first (lexer.position - first)
+    | _ -> ""
   in
   finish lexer start (fun lexeme ->
       let invalid reason =
         Token.Error
           (Printf.sprintf "`%s` is not a valid number: %s" lexeme reason)
       in
-      (* The [Float] that [digits] write, which have no underscores left. A
-         literal writes a number that a [Float] holds: none that is beyond
-         the largest one, and none but zero that would be read as zero. *)
+      (* A point alone doesn't choose approximate arithmetic. Only parse
+         the digits after the spelling has identified the domain. *)
       let float_of digits =
-        let value = float_of_string digits in
-        if value = Float.infinity then
-          Token.Error
-            (Printf.sprintf
-               "the Float `%s` is too large; the largest Float is %s" lexeme
-               largest_float)
-        else if
-          value = 0.0 && String.exists (fun c -> '1' <= c && c <= '9') mantissa
-        then
-          Token.Error
-            (Printf.sprintf
-               "the Float `%s` is too small to tell from zero; the smallest \
-                Float above zero is %s"
-               lexeme smallest_float)
-        else Token.Float value
+        if suffix = "" then
+          invalid (Printf.sprintf "for a Float64, write `%sf64`" lexeme)
+        else
+          let value = float_of_string (without_underscores digits) in
+          if value = Float.infinity then
+            Token.Error
+              (Printf.sprintf
+                 "the Float64 `%s` is too large; the largest Float64 is %s"
+                 lexeme largest_float)
+          else if
+            value = 0.0
+            && String.exists (fun c -> '1' <= c && c <= '9') mantissa
+          then
+            Token.Error
+              (Printf.sprintf
+                 "the Float64 `%s` is too small to tell from zero; the \
+                  smallest Float64 above zero is %s"
+                 lexeme smallest_float)
+          else Token.Float64 value
       in
       let well_formed =
         List.for_all well_formed_digits (String.split_on_char '.' mantissa)
       in
-      if has_suffix then
-        invalid "a number cannot be followed directly by letters"
+      if suffix <> "" && suffix <> "f64" then
+        invalid
+          "a number cannot be followed directly by letters other than the \
+           `f64` suffix"
       else
         match exponent with
         | None ->
             if not well_formed then
               invalid "underscores can only go between digits"
-            else if is_float then float_of (without_underscores mantissa)
+            else if is_float then float_of mantissa
+            else if suffix = "f64" then
+              invalid
+                (Printf.sprintf
+                   "a Float64 needs a decimal point; write `%s.0f64`" mantissa)
             else
               integer ~largest:largest_int lexeme
                 (Int64.of_string_opt ("0u" ^ mantissa))
@@ -350,24 +359,24 @@ let number lexer =
                 digits
             in
             let write reason =
-              invalid (Printf.sprintf "%s; write `%s`" reason rewritten)
+              invalid (Printf.sprintf "%s; write `%sf64`" reason rewritten)
             in
             if digits = "" then
               invalid
                 "an exponent has at least one digit after its `e`, as in \
-                 `1.0e3`"
+                 `1.0e3f64`"
             else if has_point then invalid "an exponent is a whole number"
             else if not well_formed then
               invalid "underscores can only go between digits"
             else if not is_float then
-              write "a Float keeps its point, with a digit on each side of it"
+              write "a Float64 keeps its point, with a digit on each side of it"
             else if letter <> 'e' then
               write "the `e` of an exponent is lowercase"
             else if sign = Some '+' then
               write "an exponent takes a `-` or no sign"
             else if String.contains power '_' then
               write "an exponent takes no underscores"
-            else float_of (without_underscores rewritten))
+            else float_of rewritten)
 
 (* The letter after the [0], the digits it allows and how to describe the
    base in a message. [called] includes the article, as in [an octal digit]. *)
@@ -456,7 +465,7 @@ let based_number lexer base =
       else if has_point then
         invalid
           (Printf.sprintf
-             "%s number is an Int and has no point; a Float is written in \
+             "%s number is an Int and has no point; a Float64 is written in \
               decimal"
              base.called)
       else if digits = "" then
@@ -1120,15 +1129,15 @@ let next_token lexer =
   | Some '-', Some '>' -> fixed lexer 2 Token.Arrow
   | Some '-', _ -> fixed lexer 1 Token.Minus
   | Some '*', Some '.' -> fixed lexer 2 Token.TimesDot
-  | Some '*', Some '*' ->
-      misspelled lexer 2 "write `^` for Int powers or `^.` for Float powers"
+  | Some '*', Some '*' -> misspelled lexer 2 "write `^` for Int powers"
   | Some '*', _ -> fixed lexer 1 Token.Times
   | Some '/', Some '=' -> fixed lexer 2 Token.NotEqual
   | Some '/', Some '.' -> fixed lexer 2 Token.DivDot
   | Some '/', Some '/' ->
       misspelled lexer 2 "write `div` to divide Ints, or `#` to start a comment"
   | Some '/', _ ->
-      misspelled lexer 1 "write `div` to divide Ints or `/.` to divide Floats"
+      misspelled lexer 1
+        "write `div` to divide Ints or `/.` to divide Float64 values"
   | Some '^', Some '.' -> fixed lexer 2 Token.PowerDot
   | Some '^', _ -> fixed lexer 1 Token.Power
   | Some '=', Some '=' -> fixed lexer 2 Token.EqualEqual

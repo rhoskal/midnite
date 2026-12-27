@@ -215,8 +215,7 @@ let integer n : Js.expr =
     Js.Unary (Js.Negate, Js.BigInt (String.sub text 1 (String.length text - 1)))
   else Js.BigInt text
 
-(* A [Float] literal. The lexer takes none that is not a number a [Float]
-   holds, so [value] is never infinite. *)
+(* The magnitude of a finite [Float64] literal. *)
 let float_literal value =
   if Float.is_integer value && Float.abs value < 1e15 then
     Printf.sprintf "%.1f" value
@@ -233,6 +232,12 @@ let float_literal value =
    each operation, including one inside another. *)
 let checked context value = Js.Call (helper context Runtime.Checked, [ value ])
 
+let unary context (op : Ast.unary_op) operand =
+  match op with
+  | Negate -> checked context (Js.Unary (Js.Negate, operand))
+  | NegateFloat64 -> Js.Unary (Js.Negate, operand)
+  | Not -> Js.Unary (Js.Not, operand)
+
 let binary context (op : Ast.binary_op) left right =
   let operator op = Js.Binary (op, left, right) in
   let call wanted = Js.Call (helper context wanted, [ left; right ]) in
@@ -240,14 +245,14 @@ let binary context (op : Ast.binary_op) left right =
   | Add -> checked context (operator Add)
   | Sub -> checked context (operator Subtract)
   | Mul -> checked context (operator Multiply)
-  | AddFloat | Concat -> operator Add
-  | SubFloat -> operator Subtract
-  | MulFloat -> operator Multiply
-  | DivFloat -> operator Divide
-  | PowFloat -> operator Exponent
+  | Concat -> operator Add
   | Div -> call Div
   | Mod -> call Mod
   | Pow -> call Pow
+  | AddFloat64 -> operator Add
+  | SubFloat64 -> operator Subtract
+  | MulFloat64 -> operator Multiply
+  | DivFloat64 -> operator Divide
   | Eq -> operator StrictEqual
   | NotEq -> operator StrictNotEqual
   | Lt -> operator Less
@@ -270,11 +275,14 @@ let foreign_calls : (string * (context -> Js.expr list -> Js.expr)) list =
           (helper context Runtime.Int_result, [ Js.Binary (op, left, right) ])
     | _ -> invalid_arg "Codegen: a binary Int operation takes two arguments"
   in
-  (* A [bigint] has as many copies of the sign bit on the left as it needs.
-     Combining two signed 64-bit values or inverting one still fits. *)
-  let bitwise op _ = function
-    | [ n; mask ] -> Js.Binary (op, n, mask)
-    | _ -> invalid_arg "Codegen: a bitwise binary operation takes two arguments"
+  (* Named Float64 arithmetic uses the same lowering as the operators. *)
+  let infix op context = function
+    | [ x; y ] -> binary context op x y
+    | _ -> invalid_arg "Codegen: an infix operator takes two arguments"
+  in
+  let js_binary op _ = function
+    | [ x; y ] -> Js.Binary (op, x, y)
+    | _ -> invalid_arg "Codegen: a binary operation takes two arguments"
   in
   let shift move context = function
     | [ n; by ] -> move n (Js.Call (helper context Runtime.Shift_count, [ by ]))
@@ -284,10 +292,8 @@ let foreign_calls : (string * (context -> Js.expr list -> Js.expr)) list =
     Js.Call (Js.Member (Js.Ident "BigInt", method_name), [ Js.Number "64"; n ])
   in
   let signed = bits "asIntN" and unsigned = bits "asUintN" in
-  let whole math_function context arguments =
-    Js.Call
-      ( helper context Runtime.To_int,
-        [ Js.Call (Js.Member (Js.Ident "Math", math_function), arguments) ] )
+  let math name _ arguments =
+    Js.Call (Js.Member (Js.Ident "Math", name), arguments)
   in
   (* JavaScript looks for one String in another by UTF-16 units, and finds it
      where it would be found by characters. A String of Midnite never holds
@@ -332,9 +338,10 @@ let foreign_calls : (string * (context -> Js.expr list -> Js.expr)) list =
                   slot;
                 ] )
         | _ -> invalid_arg "Codegen: expected the private listener factory" );
-    ("Bitwise.band", bitwise BitAnd);
-    ("Bitwise.bor", bitwise BitOr);
-    ("Bitwise.bxor", bitwise BitXor);
+    (* Combining two signed 64-bit values or inverting one still fits. *)
+    ("Bitwise.band", js_binary BitAnd);
+    ("Bitwise.bor", js_binary BitOr);
+    ("Bitwise.bxor", js_binary BitXor);
     ( "Bitwise.bnot",
       fun _ -> function
         | [ n ] -> Js.Unary (BitNot, n)
@@ -352,7 +359,6 @@ let foreign_calls : (string * (context -> Js.expr list -> Js.expr)) list =
     ("Int.checked_multiply", arithmetic Multiply);
     ("Int.checked_sum", runtime Int_sum);
     ("Int.divide_product", runtime Divide_product);
-    ("Int.to_float", convert "Number");
     ("Int.to_string", convert "String");
     (* [Int.to_char] checks the scalar value before calling [as_char]. *)
     ("Int.as_char", convert "Number");
@@ -360,15 +366,26 @@ let foreign_calls : (string * (context -> Js.expr list -> Js.expr)) list =
     ( "Char.to_string",
       fun _ arguments ->
         Js.Call (Js.Member (Js.Ident "String", "fromCodePoint"), arguments) );
-    ( "Float.round",
-      fun context arguments -> Js.Call (helper context Runtime.Round, arguments)
-    );
-    ("Float.floor", whole "floor");
-    ("Float.ceiling", whole "ceil");
-    ("Float.truncate", whole "trunc");
-    ( "Float.to_string",
-      fun context arguments ->
-        Js.Call (helper context Runtime.Float_to_string, arguments) );
+    ("Float64.from_int", convert "Number");
+    ("Float64.from_string", runtime Read_float64);
+    ("Float64.to_string", runtime Float_to_string);
+    ("Float64.truncate", runtime Truncate);
+    ("Float64.add", infix AddFloat64);
+    ("Float64.subtract", infix SubFloat64);
+    ("Float64.multiply", infix MulFloat64);
+    ("Float64.divide", infix DivFloat64);
+    ( "Float64.negate",
+      fun context -> function
+        | [ x ] -> unary context NegateFloat64 x
+        | _ -> invalid_arg "Codegen: Float64.negate takes one argument" );
+    ("Float64.sqrt", math "sqrt");
+    ("Float64.abs", math "abs");
+    ("Float64.equal?", js_binary StrictEqual);
+    ("Float64.less?", js_binary Less);
+    ("Float64.at_most?", js_binary LessEqual);
+    ( "Float64.finite?",
+      fun _ arguments ->
+        Js.Call (Js.Member (Js.Ident "Number", "isFinite"), arguments) );
     ( "Bytes.length",
       fun _ -> function
         | [ value ] ->
@@ -405,12 +422,9 @@ let foreign_calls : (string * (context -> Js.expr list -> Js.expr)) list =
         Js.Call (helper context Runtime.Trim_end, arguments) );
     ("String.to_upper", runtime To_upper);
     ("String.to_lower", runtime To_lower);
-    (* Both readers accept more than Midnite does. Check the spelling and
-       range before converting, and never read an [Int] through [Number]. *)
+    (* Check spelling and range, and never read an [Int] through [Number]. *)
     ("String.int?", runtime Is_int);
     ("String.as_int", convert "BigInt");
-    ("String.float?", runtime Is_float);
-    ("String.as_float", convert "Number");
     ( "String.to_list",
       fun context arguments ->
         match arguments with
@@ -602,7 +616,7 @@ and parts context target tests (patterns : Ast.pattern list) =
    operands together, without first binding a function. *)
 let equal context (arg : Evidence.argument) a b =
   match arg with
-  | Equal (Integer | Real | Character | Text | Boolean) ->
+  | Equal (Integer | Character | Text | Boolean) ->
       Js.Binary (Js.StrictEqual, a, b)
   | Elements part ->
       Js.Call
@@ -635,18 +649,16 @@ let rec expression context (expr : Ast.expr) : Js.expr =
             (List.map (evidence context) supplied))
   | Constructor name | QualifiedConstructor { name; _ } ->
       constructor_reference context (Core.constructor context.core name)
-  | Float value -> Js.Number (float_literal value)
+  | Float64 value ->
+      let magnitude = Js.Number (float_literal (Float.abs value)) in
+      if Float.sign_bit value then Js.Unary (Negate, magnitude) else magnitude
   | String text -> Js.String text
   | List [] -> helper context Runtime.Empty
   | List elements ->
       Js.Call
         ( helper context Runtime.List,
           [ Js.Array (List.map (expression context) elements) ] )
-  | Unary (Negate, operand) ->
-      checked context (Js.Unary (Js.Negate, expression context operand))
-  | Unary (NegateFloat, operand) ->
-      Js.Unary (Js.Negate, expression context operand)
-  | Unary (Not, operand) -> Js.Unary (Js.Not, expression context operand)
+  | Unary (op, operand) -> unary context op (expression context operand)
   | Binary (((Eq | NotEq) as op), left, right) -> (
       let a = expression context left in
       let b = expression context right in
@@ -1573,7 +1585,7 @@ let rec described ?(example = false) ~parameters (ty : Type_checker.ty) :
     Js.expr =
   match ty with
   | Int -> Js.String "Int"
-  | Float -> Js.String "Float"
+  | Float64 _ -> Js.String "Float64"
   | String -> Js.String "String"
   | Char -> Js.String "Char"
   | Bytes -> Js.String "Bytes"
@@ -1602,7 +1614,7 @@ let shown_types ?(for_test = false) (printed : Type_checker.printed_type list)
   let reached = Hashtbl.create 16 in
   let rec reach (ty : Type_checker.ty) =
     match ty with
-    | Int | Float | String | Char | Bytes | Variable _ -> ()
+    | Int | Float64 _ | String | Char | Bytes | Variable _ -> ()
     | Function (parameters, _, result) ->
         List.iter reach parameters;
         reach result
@@ -1673,14 +1685,15 @@ let print_main ~entry (checked : Type_checker.program) =
   (* A [main] that is a [String] is what the program has to say, so the text
      itself is printed. Anything else is printed the way it is written, a
      string inside it included, and a [Char] on its own as well. Printing a
-     [Float], on its own or inside another value, goes through the helper
-     that [float_to_string] compiles to. *)
+     [Float64], on its own or inside another value, goes through the helper
+     that [Float64.to_string] compiles to. *)
   let printed, needs =
     match main_type with
     | Int -> (Js.Call (Js.Ident "String", [ main ]), [])
     | Named ("Bool", []) ->
         (Js.Conditional (main, Js.String "True", Js.String "False"), [])
-    | Float -> (Js.Call (float_to_string, [ main ]), [ Runtime.Float_to_string ])
+    | Float64 _ ->
+        (Js.Call (float_to_string, [ main ]), [ Runtime.Float_to_string ])
     | String -> (main, [])
     | (Named _ | Char | Bytes) as ty ->
         ( Js.Call

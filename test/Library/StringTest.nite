@@ -6,8 +6,6 @@ module Library.StringTest exposing
     , empty_separator
     , extreme_counts
     , final_sigma
-    , float_round_trip
-    , float_spellings
     , int_round_trip
     , int_spellings
     , leading_zeros
@@ -50,23 +48,6 @@ fun int_spellings() =
     )
 
 
-fun float_spellings() =
-    Table.examples(
-        [ Pair("42", Some(42.0))
-        , Pair("-7", Some(-7.0))
-        , Pair("007", Some(7.0))
-        , Pair("-0", Some(0.0))
-        , Pair("0.1", Some(0.1))
-        , Pair("2.5", Some(2.5))
-        , Pair("1e3", Some(1000.0))
-        , Pair("1E+3", Some(1000.0))
-        , Pair("1e400", None)
-        , Pair("1e-400", Some(0.0))
-        ],
-        String.to_float
-    )
-
-
 fun non_numbers() =
     Table.each(
         [ ".5"
@@ -85,9 +66,7 @@ fun non_numbers() =
         , "NaN"
         , "Infinity"
         ],
-        fn (text) ->
-            Pair(String.to_int(text), String.to_float(text))
-            |> Test.equal(~expected = Pair(None, None))
+        fn (text) -> Test.equal(String.to_int(text), ~expected = None)
     )
 
 
@@ -95,20 +74,6 @@ fun int_round_trip() =
     Table.each(
         [0, 1, -1, 42, -1000000, 9007199254740993, -9007199254740993, high, low],
         fn (n) -> Test.equal(String.to_int(Int.to_string(n)), ~expected = Some(n))
-    )
-
-
-fun float_round_trip() =
-    Table.each(
-        [ 0.0
-        , 1.0
-        , -2.5
-        , 0.1 +. 0.2
-        , 1.0 /. 3.0
-        , 123456789.0 *. 1000000000000000.0
-        , 0.000001 /. 1000.0
-        ],
-        fn (x) -> Test.equal(String.to_float(Float.to_string(x)), ~expected = Some(x))
     )
 
 
