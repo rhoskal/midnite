@@ -2690,6 +2690,48 @@ let () =
                  ("to_string", "(Json.Value) -> String");
                  ("pretty", "(Json.Value, Int) -> String");
                ]);
+          test_case "the diagnostic marks Decimal, not Json" `Quick
+            (rejects "2:20: the module `Json` has no type named `Decimal`"
+               "import Json\n\
+                fun write(n : Json.Decimal) = Json.spelling(n)\n\
+                main = 1");
+          test_case "the spelling of a JSON number has a new name" `Quick
+            (hints
+               "`Json.Decimal` was renamed to `Json.Numeral`: it holds the \
+                spelling of a JSON number"
+               "import Json\n\
+                fun write(n : Json.Decimal) = Json.spelling(n)\n\
+                main = 1");
+          test_case "the rename keeps the alias in an annotation" `Quick
+            (hints
+               "`J.Decimal` was renamed to `J.Numeral`: it holds the spelling \
+                of a JSON number"
+               "import Json as J\n\
+                fun write(n : J.Decimal) = J.spelling(n)\n\
+                main = 1");
+          test_case "the rename uses the bare name in an exposing list" `Quick
+            (hints
+               "`Json.Decimal` was renamed to `Json.Numeral`: list `Numeral` \
+                here and use `Numeral` in type annotations"
+               "import Json as J exposing (Value(..), Decimal)\nmain = J.Null");
+          test_case "only suggest a numeral when the library exposes it" `Quick
+            (files_hint
+               ~library:[ ("Json", "module Json exposing (one)\none = 1") ]
+               "`Json` exposes no types"
+               [ ("main.nite", "import Json exposing (Decimal)\nmain = 1") ]);
+          test_case "the new name and the arithmetic type can both be exposed"
+            `Quick
+            (signatures
+               [
+                 "fun write(n : Numeral) : String";
+                 "fun value(n : Decimal) : J.Value";
+                 "main : J.Value";
+               ]
+               "import Decimal exposing (Decimal)\n\
+                import Json as J exposing (Numeral)\n\
+                fun write(n : Numeral) = J.spelling(n)\n\
+                fun value(n : Decimal) = J.decimal(n)\n\
+                main = value(Decimal.from_int(1))");
           test_case "a numeral cannot be forged" `Quick
             (rejects "2:13: the constructor `Numeral` is private to `Json`"
                {|import Json
