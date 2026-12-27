@@ -7,8 +7,8 @@
 ## This API may change. The parser builds a list of all the characters
 ## and a tree of the whole document. Limit the size of untrusted inputs.
 module Json exposing
-    ( Decimal
-    , Error(..)
+    ( Error(..)
+    , Numeral
     , Value(..)
     , describe
     , int
@@ -37,23 +37,23 @@ import String
 type Value =
     | Null
     | Boolean(Bool)
-    | Number(Decimal)
+    | Number(Numeral)
     | Text(String)
     | Array(List<Value>)
     | Object(List<Pair<String, Value>>)
 
 
-## A valid JSON number, even if it won't fit in an `Int` or a `Float64`.
-## Two numbers are equal only if they have the same spelling.
+## The spelling of a valid JSON number, even one outside the range of
+## `Int` or `Float64`. Equality compares spellings, not numeric values.
 ##
 ## ```
 ## Json.parse("1.0") /= Json.parse("1")
 ## Json.parse("1E+400") |> Result.map(Json.to_string) == Ok("1E+400")
 ## ```
-type Decimal = Decimal(String)
+type Numeral = Numeral(String)
 
 
-implement Eq for Decimal
+implement Eq for Numeral
 
 
 ## The original number, including the sign, trailing zeros and exponent.
@@ -64,9 +64,9 @@ implement Eq for Decimal
 ##  | _ -> None
 ##  end) == Some("-0.50e+2")
 ## ```
-fun spelling(decimal : Decimal) : String =
+fun spelling(numeral : Numeral) : String =
     let
-        Decimal(raw) = decimal
+        Numeral(raw) = numeral
     in
     raw
 
@@ -78,7 +78,7 @@ fun spelling(decimal : Decimal) : String =
 ## Json.to_string(Json.int(9007199254740993)) == "9007199254740993"
 ## ```
 fun int(n : Int) : Value =
-    Number(Decimal(Int.to_string(n)))
+    Number(Numeral(Int.to_string(n)))
 
 
 ## Where and why parsing failed. Lines and columns count from one.
@@ -340,7 +340,7 @@ fun number(chars : List<Char>, ~sign : String) : Result<Parsed<Value>, Failure> 
             | _ -> Ok(Parsed(base, power))
             end
     in
-    Ok(Parsed(Number(Decimal(raw)), rest))
+    Ok(Parsed(Number(Numeral(raw)), rest))
 
 
 # Strings
@@ -508,7 +508,7 @@ fun render(value : Value, ~line : String, ~step : String) : String =
     | Null -> "null"
     | Boolean(True) -> "true"
     | Boolean(False) -> "false"
-    | Number(decimal) -> spelling(decimal)
+    | Number(numeral) -> spelling(numeral)
     | Text(text) -> quote(text)
     | Array(items) -> block("[", List.map(items, child), "]")
     | Object(entries) -> block("{", List.map(entries, field), "}")

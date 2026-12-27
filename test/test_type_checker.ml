@@ -2504,17 +2504,17 @@ let () =
                    "Error";
                  ]
                [
-                 ("spelling", "(Json.Decimal) -> String");
+                 ("spelling", "(Json.Numeral) -> String");
                  ("int", "(Int) -> Json.Value");
                  ("describe", "(Json.Error) -> String");
                  ("parse", "(String) -> Result<Json.Value, Json.Error>");
                  ("to_string", "(Json.Value) -> String");
                  ("pretty", "(Json.Value, Int) -> String");
                ]);
-          test_case "a number cannot be forged" `Quick
-            (rejects "2:13: the constructor `Decimal` is private to `Json`"
+          test_case "a numeral cannot be forged" `Quick
+            (rejects "2:13: the constructor `Numeral` is private to `Json`"
                {|import Json
-main = Json.Decimal("0,true")|});
+main = Json.Numeral("0,true")|});
           test_case "indentation is named" `Quick
             (hints "write `~indent = …`"
                "import Json\nmain = Json.pretty(Json.Null, 2)");

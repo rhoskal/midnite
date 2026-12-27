@@ -9,8 +9,8 @@ into a type of your own, use `Json.Decode`.
 This API may change. The parser builds a list of all the characters
 and a tree of the whole document. Limit the size of untrusted inputs.
 
-- `Decimal`: A valid JSON number, even if it won't fit in an `Int` or a `Float64`. Two numbers are equal only if they have the same spelling.
 - `Error`: Where and why parsing failed. Lines and columns count from one. A column counts source characters, not bytes. CR, LF and CRLF each start one new line.
+- `Numeral`: The spelling of a valid JSON number, even one outside the range of `Int` or `Float64`. Equality compares spellings, not numeric values.
 - `Value`: A JSON value. An object keeps its members in order, including repeated names. Both order and repetition count for equality.
 - `describe`: The line, column and explanation. A caller can put a file name in front.
 - `int`: Make a JSON number from an `Int`. For other spellings use `parse`.
@@ -18,21 +18,6 @@ and a tree of the whole document. Limit the size of untrusted inputs.
 - `pretty`: Multiline JSON. Indent by `indent` spaces per level, leaving empty containers on one line. Zero or negative widths add no spaces.
 - `spelling`: The original number, including the sign, trailing zeros and exponent.
 - `to_string`: Compact JSON. Both writers escape strings afresh and keep the original spelling of each number. Neither adds a final newline.
-
-## `Decimal`
-
-```midnite
-type Decimal
-implement Eq for Decimal
-```
-
-A valid JSON number, even if it won't fit in an `Int` or a `Float64`.
-Two numbers are equal only if they have the same spelling.
-
-```
-Json.parse("1.0") /= Json.parse("1")
-Json.parse("1E+400") |> Result.map(Json.to_string) == Ok("1E+400")
-```
 
 ## `Error`
 
@@ -50,13 +35,28 @@ Json.parse("[\r\n  \"🌙\",]") ==
   Err(Json.Error(line = 2, column = 7, message = "expected a JSON value"))
 ```
 
+## `Numeral`
+
+```midnite
+type Numeral
+implement Eq for Numeral
+```
+
+The spelling of a valid JSON number, even one outside the range of
+`Int` or `Float64`. Equality compares spellings, not numeric values.
+
+```
+Json.parse("1.0") /= Json.parse("1")
+Json.parse("1E+400") |> Result.map(Json.to_string) == Ok("1E+400")
+```
+
 ## `Value`
 
 ```midnite
 type Value =
   | Null
   | Boolean(Bool)
-  | Number(Decimal)
+  | Number(Numeral)
   | Text(String)
   | Array(List<Value>)
   | Object(List<Pair<String, Value>>)
@@ -130,7 +130,7 @@ Json.pretty(Json.Array([Json.int(42), Json.Object([])]), ~indent = 2) == "[\n  4
 ## `spelling`
 
 ```midnite
-fun spelling(decimal : Decimal) : String
+fun spelling(numeral : Numeral) : String
 ```
 
 The original number, including the sign, trailing zeros and exponent.
