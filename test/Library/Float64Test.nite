@@ -82,6 +82,12 @@ fun spellings() =
         , Pair("-1e-400", Some("-0.0"))
         , Pair("2.4703282292062327e-324", Some("0.0"))
         , Pair("2.4703282292062328e-324", Some("5e-324"))
+        # Several single digits read back as the least subnormal. Five is nearest.
+        , Pair("3e-324", Some("5e-324"))
+        , Pair("7e-324", Some("5e-324"))
+        # The stored fractions are .25 and .75. Both decimal neighbours work.
+        , Pair("1000000000000000.3", Some("1000000000000000.2"))
+        , Pair("1000000000000000.7", Some("1000000000000000.8"))
         , Pair("1.7976931348623158e308", Some("1.7976931348623157e+308"))
         , Pair("1.7976931348623159e308", None)
         ],

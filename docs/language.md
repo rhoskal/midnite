@@ -570,8 +570,10 @@ read the whole text and return an `Option`. Neither skips whitespace or
 accepts `_` or `f64`. Unlike a source literal, a number in text can be
 `"1"`, `"1e3"` or `"1E+3"` and can round to signed zero. Overflow,
 `"Infinity"` and `"NaN"` give `None`. `Float64.from_string` rounds like a
-literal, to nearest with ties to even. `Float64.to_string` writes finite
-numbers so that reading them back preserves the value, including `"-0.0"`.
+literal, to nearest with ties to even. [`Float64.to_string`](library/Float64.md#to_string)
+uses the fewest significant digits that preserve the value on reading it
+back, including the sign of zero. Among equally short decimals it chooses
+the nearest, breaking ties towards an even last digit.
 
 [`Decimal.from_string`](#exact-decimals) accepts the same form of digits,
 point and exponent, but gives a `Result` and never rounds. For example,

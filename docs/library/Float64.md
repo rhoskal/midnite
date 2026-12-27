@@ -35,7 +35,7 @@ and `Int.Wide`.
 - `sqrt`: The square root. Negative zero stays negative zero. Numbers below zero give NaN.
 - `subtract`: Subtract `right` from `left`, as in `left -. right`.
 - `to_int`: Round to an `Int` using the given rule. Like `truncate`, this gives `None` for a non-finite or out-of-range result. `Rounding.Exact` also gives `None` if the number has a fraction. It checks the number you have, not the digits it was read from.
-- `to_string`: Write the fewest significant digits that read back as the same finite number. Use exponent notation for decimal exponents below -6 or above 20. Otherwise keep a point even on whole numbers. The other results are `"Infinity"`, `"-Infinity"` and `"NaN"`, which `from_string` doesn't accept.
+- `to_string`: Write the fewest significant digits that read back as the same finite number. If several decimals are that short, choose the one nearest the stored value. On a tie, choose an even last significant digit.
 - `truncate`: Drop the fraction. NaN, infinities and results outside `Int` give `None`.
 - `value`: The number the key represents, including the sign of zero.
 
@@ -321,14 +321,20 @@ fun to_string(x : Float64) : String
 ```
 
 Write the fewest significant digits that read back as the same finite
-number. Use exponent notation for decimal exponents below -6 or above
-20. Otherwise keep a point even on whole numbers.
+number. If several decimals are that short, choose the one nearest
+the stored value. On a tie, choose an even last significant digit.
+
+Keep the sign of zero. For decimal exponents below -6 or above 20,
+write one digit before the point, omit the point if there's no
+fraction and follow with `e` and a signed exponent without leading
+zeros. Otherwise keep a point even on whole numbers.
 The other results are `"Infinity"`, `"-Infinity"` and `"NaN"`, which
 `from_string` doesn't accept.
 
 ```
 Float64.to_string(2.0f64) == "2.0"
 Float64.to_string(-0.0f64) == "-0.0"
+Float64.to_string(1_000_000_000_000_000.25f64) == "1000000000000000.2"
 Float64.to_string(1.0e21f64) == "1e+21"
 Float64.to_string(Float64.sqrt(-1.0f64)) == "NaN"
 ```
