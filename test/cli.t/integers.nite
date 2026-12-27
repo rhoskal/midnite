@@ -1,4 +1,5 @@
 import Bitwise
+import Rounding
 
 high = 0x7FFF_FFFF_FFFF_FFFF
 low = -high - 1
@@ -19,7 +20,14 @@ fun power(base : Int, exponent : Int) : Int = base ^ exponent
 
 fun negated_power() : Int = -2 ^ 63
 
+fun scale(n, times, over) =
+  Int.mul_div(n, ~times, ~over, ~rounding = Rounding.NearestEven)
+
 # Pass the functions themselves to the caller in JavaScript.
+checked_add = Int.checked_add
+checked_subtract = Int.checked_subtract
+checked_multiply = Int.checked_multiply
+product_parts = Int.product_parts
 band = Bitwise.band
 bor = Bitwise.bor
 bxor = Bitwise.bxor

@@ -92,6 +92,10 @@ await server(pure, [], async (port, { stop }) => {
   sender.end(Buffer.alloc(1048576));
   await once(sender, "close");
 
+  // The input fits in seconds but not in milliseconds. Refuse just this request.
+  assert.equal((await get(port, "/milliseconds/9223372036854776")).status, 422);
+  assert.equal((await get(port, "/milliseconds/9223372036854775")).body, "9223372036854775000");
+
   const inspect = "http://other.test:8080/inspect/%E2%98%83?x&x=&x=a+b";
   const read = await send(port, head("GET", inspect, "X-Note: first\r\nx-note: second\r\n"));
   assert.equal(read.body, "☃|a+b|other.test:8080|first|second");

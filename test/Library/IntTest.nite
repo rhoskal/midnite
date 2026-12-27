@@ -1,0 +1,191 @@
+module Library.IntTest exposing
+    ( arithmetic_limits
+    , division_and_remainder
+    , error_precedence
+    , final_sum
+    , halfway_cases
+    , nearest_without_ties
+    , power_limits
+    , rounding_at_the_limits
+    , signed_shares
+    , smallest_divisor
+    )
+
+import Rounding exposing (Mode(..))
+import Support.Table as Table
+import Test
+
+
+low = Int.min_value
+
+
+high = Int.max_value
+
+
+fun arithmetic_limits() =
+    [ Int.checked_add(low, high)
+    , Int.checked_subtract(-1, low)
+    , Int.checked_multiply(low div 2, 2)
+    , Int.checked_negate(high)
+    ]
+    |> Test.equal(~expected = [Ok(-1), Ok(high), Ok(low), Ok(low + 1)])
+
+
+fun division_and_remainder() =
+    let
+        fun both(input) =
+            let
+                Pair(n, d) = input
+            in
+            Pair(Int.checked_div(n, d), Int.checked_mod(n, d))
+    in
+    Table.examples(
+        [ Pair(Pair(-7, 2), Pair(Ok(-4), Ok(1)))
+        , Pair(Pair(7, -2), Pair(Ok(-4), Ok(-1)))
+        , Pair(Pair(-7, -2), Pair(Ok(3), Ok(-1)))
+        , Pair(Pair(low, -1), Pair(Err(Int.Overflow), Ok(0)))
+        , Pair(Pair(low, 0), Pair(Err(Int.DivisionByZero), Err(Int.DivisionByZero)))
+        ],
+        both
+    )
+
+
+fun power_limits() =
+    [ Int.checked_power(0, ~exponent = 0)
+    , Int.checked_power(0, ~exponent = low)
+    , Int.checked_power(-1, ~exponent = high)
+    , Int.checked_power(low, ~exponent = 1)
+    , Int.checked_power(2, ~exponent = high)
+    , Int.checked_power(-2, ~exponent = 63)
+    ]
+    |> Test.equal(
+        ~expected =
+            [ Ok(1)
+            , Err(Int.NegativeExponent)
+            , Ok(-1)
+            , Ok(low)
+            , Err(Int.Overflow)
+            , Ok(low)
+            ]
+    )
+
+
+fun final_sum() =
+    Table.examples(
+        [ Pair([], Ok(0))
+        , Pair([high, high, low, low], Ok(-2))
+        , Pair([low, low, high, high], Ok(-2))
+        , Pair([low, -1, 1], Ok(low))
+        , Pair([low, -1], Err(Int.Overflow))
+        , Pair([high, high, -1], Err(Int.Overflow))
+        ],
+        Int.checked_sum
+    )
+
+
+# A zero quotient alone can't tell a debit from a credit.
+fun signed_shares() =
+    [ Int.product_parts(1, ~times = 1, ~over = 3)
+    , Int.product_parts(1, ~times = -1, ~over = 3)
+    , Int.product_parts(1, ~times = 1, ~over = -3)
+    , Int.product_parts(-7, ~times = 2, ~over = -3)
+    , Int.product_parts(low, ~times = low, ~over = low)
+    , Int.product_parts(high, ~times = 2, ~over = 1)
+    , Int.product_parts(high, ~times = high, ~over = 0)
+    ]
+    |> Test.equal(
+        ~expected =
+            [ Ok(Int.Parts(quotient = 0, remainder = 1, divisor = 3))
+            , Ok(Int.Parts(quotient = 0, remainder = -1, divisor = 3))
+            , Ok(Int.Parts(quotient = 0, remainder = 1, divisor = -3))
+            , Ok(Int.Parts(quotient = 4, remainder = -2, divisor = -3))
+            , Ok(Int.Parts(quotient = low, remainder = 0, divisor = low))
+            , Err(Int.Overflow)
+            , Err(Int.DivisionByZero)
+            ]
+    )
+
+
+fun halfway_cases() =
+    let
+        fun halves(rounding) =
+            List.map(
+                [-5, -3, -1, 1, 3, 5],
+                fn (n) -> Int.mul_div(n, ~times = 1, ~over = 2, ~rounding)
+            )
+    in
+    Table.examples(
+        [ Pair(NearestEven, List.map([-2, -2, 0, 0, 2, 2], Ok))
+        , Pair(NearestAway, List.map([-3, -2, -1, 1, 2, 3], Ok))
+        , Pair(NearestTiesPositive, List.map([-2, -1, 0, 1, 2, 3], Ok))
+        , Pair(Floor, List.map([-3, -2, -1, 0, 1, 2], Ok))
+        , Pair(Ceiling, List.map([-2, -1, 0, 1, 2, 3], Ok))
+        , Pair(Truncate, List.map([-2, -1, 0, 0, 1, 2], Ok))
+        ],
+        halves
+    )
+
+
+# Rounding ties up doesn't round every fraction up.
+fun nearest_without_ties() =
+    Table.each(
+        [NearestEven, NearestAway, NearestTiesPositive],
+        fn (rounding) ->
+            [-2, -1, 1, 2]
+            |> List.map(fn (n) -> Int.mul_div(n, ~times = 1, ~over = -3, ~rounding))
+            |> Test.equal(~expected = [Ok(1), Ok(0), Ok(0), Ok(-1)])
+    )
+
+
+# (H - 1)^2 / (H - 2) is just above H. H^2 / (1 - H) is just below -H - 1.
+fun rounding_at_the_limits() =
+    let
+        fun above(rounding) =
+            Int.mul_div(high - 1, ~times = high - 1, ~over = high - 2, ~rounding)
+
+        fun below(rounding) =
+            Int.mul_div(high, ~times = high, ~over = 1 - high, ~rounding)
+    in
+    [above(Floor), above(Ceiling), below(Ceiling), below(Floor), below(NearestEven)]
+    |> Test.equal(
+        ~expected = [Ok(high), Err(Int.Overflow), Ok(low), Err(Int.Overflow), Ok(low)]
+    )
+
+
+# Neither the magnitude of the divisor nor twice the larger remainders fit.
+fun smallest_divisor() =
+    let
+        half = 2 ^ 62
+    in
+    Table.examples(
+        [ Pair(high, Ok(-1))
+        , Pair(half + 1, Ok(-1))
+        , Pair(half, Ok(0))
+        , Pair(half - 1, Ok(0))
+        , Pair(-high, Ok(1))
+        , Pair(low, Ok(1))
+        ],
+        fn (n) -> Int.mul_div(n, ~times = 1, ~over = low, ~rounding = NearestEven)
+    )
+
+
+fun error_precedence() =
+    let
+        fun scale(over, rounding) =
+            Int.mul_div(high, ~times = 3, ~over, ~rounding)
+    in
+    [ scale(0, Exact)
+    , scale(1, Exact)
+    , scale(2, Exact)
+    , scale(2, Truncate)
+    , scale(3, Exact)
+    ]
+    |> Test.equal(
+        ~expected =
+            [ Err(Int.DivisionByZero)
+            , Err(Int.Overflow)
+            , Err(Int.Inexact)
+            , Err(Int.Overflow)
+            , Ok(high)
+            ]
+    )

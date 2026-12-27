@@ -965,9 +965,9 @@ let test_examples_are_modules () =
      examples of each module that has some; the script is not among them"
     [
       "midnite/Option.mjs";
+      "midnite/Pair.mjs";
       "midnite/Function.mjs";
       "midnite/Order.mjs";
-      "midnite/Pair.mjs";
       "midnite/List.mjs";
       "Geometry/Shape.mjs";
       "Bare.mjs";
@@ -1900,6 +1900,9 @@ main = B.shift_right_logical(top(1), ~by = 63)|});
           test_case "check each Int operation in order" `Quick
             (compiles_to "$checked(1n - $checked(2n * $checked(-3n)))"
                "1 - 2 * -3");
+          test_case "a checked call still evaluates its argument first" `Quick
+            (compiles_to "$int_result($checked(2n * 3n) + 4n)"
+               "Int.checked_add(2 * 3, 4)");
           test_case "inequality on Bools" `Quick
             (compiles_to "true !== false" "True /= False");
           test_case "int division" `Quick
@@ -2049,17 +2052,21 @@ const main = $Int.to_char(97n);
 export { main };
 |}
                [ ("main.nite", "main = Int.to_char(97)") ]);
-          test_case "the module of Int" `Quick
-            (generates_module "midnite/Int.mjs"
-               {|import * as $Option from "./Option.mjs";
-
-function to_char(n) {
+          test_case "Int checks the code point before converting it" `Quick
+            (fun () ->
+              let source =
+                List.assoc "midnite/Int.mjs"
+                  (modules [ ("main.nite", "main = Int.to_char(97)") ])
+              in
+              check bool "import" true
+                (contains {|import * as $Option from "./Option.mjs";|} source);
+              check bool "to_char" true
+                (contains
+                   {|function to_char(n) {
   return n < 0n || n > 1114111n ? $Option.None : 55296n <= n && n <= 57343n ? $Option.None : $Option.Some(Number(n));
 }
-
-export { to_char };
 |}
-               [ ("main.nite", "main = Int.to_char(97)") ]);
+                   source));
           test_case "a program that only converts an Int has no module of Int"
             `Quick
             (is_written_as [ "entry" ]
@@ -5228,9 +5235,9 @@ export { main };
             (is_written_as
                [
                  "midnite/Option.mjs";
+                 "midnite/Pair.mjs";
                  "midnite/Function.mjs";
                  "midnite/Order.mjs";
-                 "midnite/Pair.mjs";
                  "midnite/List.mjs";
                  "entry";
                ]
@@ -5301,9 +5308,9 @@ export { both, main };
             (is_written_as
                [
                  "midnite/Option.mjs";
+                 "midnite/Pair.mjs";
                  "midnite/Function.mjs";
                  "midnite/Order.mjs";
-                 "midnite/Pair.mjs";
                  "midnite/List.mjs";
                  "midnite/String.mjs";
                  "entry";

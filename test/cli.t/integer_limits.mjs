@@ -1,11 +1,14 @@
 import assert from "node:assert/strict";
 import {
   high, low, add, subtract, multiply, negate, quotient, remainder, power,
+  checked_add, checked_subtract, checked_multiply, product_parts, scale,
   negated_power, nearest, down, up, whole_part, halved,
   band, bor, bxor, bnot, shift_left, shift_right, shift_right_logical,
   rotate_left, rotate_right,
   count_ones, count_zeros, leading_zeros, trailing_zeros, hamming_distance,
 } from "./integers.mjs";
+import { DivisionByZero, Overflow, Parts } from "./midnite/Int.mjs";
+import { Err, Ok } from "./midnite/Result.mjs";
 
 assert.equal(low, -(2n ** 63n));
 assert.equal(high, 2n ** 63n - 1n);
@@ -43,6 +46,37 @@ for (const attempt of [
   negated_power,
 ]) {
   assert.throws(attempt, { message: "integer overflow" });
+}
+
+// Work from the two neighbours of the exact fraction. This oracle can use
+// out-of-range values for either neighbour and for both distance products.
+const abs = x => x < 0n ? -x : x;
+const checked = x => x < low || x > high ? Err(Overflow) : Ok(x);
+const limits = [low, low + 1n, -7n, -3n, -2n, -1n, 0n, 1n, 2n, 3n, 7n, high - 1n, high];
+for (const a of limits) {
+  for (const b of limits) {
+    const product = a * b;
+    assert.deepEqual(checked_add(a, b), checked(a + b));
+    assert.deepEqual(checked_subtract(a, b), checked(a - b));
+    assert.deepEqual(checked_multiply(a, b), checked(product));
+    for (const d of limits) {
+      if (d === 0n) {
+        assert.deepEqual(product_parts(a, b, d), Err(DivisionByZero));
+        assert.deepEqual(scale(a, b, d), Err(DivisionByZero));
+        continue;
+      }
+      const mod = (product % d + d) % d;
+      const floor = (product - mod) / d;
+      const ceiling = mod === 0n ? floor : floor + 1n;
+      const q = floor < 0n ? ceiling : floor;
+      const parts = q < low || q > high ? Err(Overflow) : Ok(Parts(q, product - q * d, d));
+      assert.deepEqual(product_parts(a, b, d), parts);
+      const below = abs(product - floor * d);
+      const above = abs(ceiling * d - product);
+      const takeLower = below < above || (below === above && floor % 2n === 0n);
+      assert.deepEqual(scale(a, b, d), checked(takeLower ? floor : ceiling));
+    }
+  }
 }
 
 // A Number would lose the lowest bit of this mask. Set and clear the sign

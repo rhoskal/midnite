@@ -1,6 +1,9 @@
 type helper =
   | In_range
   | Checked
+  | Int_result
+  | Int_sum
+  | Divide_product
   | Div
   | Mod
   | Pow
@@ -65,7 +68,8 @@ type helper =
 
 let all =
   [
-    In_range; Checked; Div; Mod; Pow; Shift_count; To_int; Round; Float_to_string;
+    In_range; Checked; Int_result; Int_sum; Divide_product; Div; Mod; Pow;
+    Shift_count; To_int; Round; Float_to_string;
     Equal_scalar; Equal_bytes; Equal_list; Equal_tail;
     Empty; Cons; List; Append; Bytes;
     Length; Offset; Show; Difference; Take; Drop; Split; Unescape; Space; Trim_start; Trim_end;
@@ -82,6 +86,9 @@ let name helper =
   match helper with
   | In_range -> "$in_range"
   | Checked -> "$checked"
+  | Int_result -> "$int_result"
+  | Int_sum -> "$int_sum"
+  | Divide_product -> "$divide_product"
   | Div -> "$div"
   | Mod -> "$mod"
   | Pow -> "$pow"
@@ -146,7 +153,8 @@ let name helper =
 
 let requires helper =
   match helper with
-  | Checked | To_int | Is_int -> [ In_range ]
+  | Checked | Int_result | To_int | Is_int -> [ In_range ]
+  | Int_sum | Divide_product -> [ Int_result ]
   | Div | Pow -> [ Checked ]
   | Round -> [ To_int ]
   | List -> [ Empty; Cons ]
@@ -188,6 +196,27 @@ let source helper =
     throw new Error("integer overflow");
   }
   return value;
+}
+|}
+  | Int_result ->
+      {|function $int_result(value) {
+  return $in_range(value) ? { $: "Ok", $0: value } : { $: "Err", $0: { $: "Overflow" } };
+}
+|}
+  | Int_sum ->
+      {|function $int_sum(numbers) {
+  let total = 0n;
+  while (numbers.$ === "::") {
+    total += numbers.$0;
+    numbers = numbers.$1;
+  }
+  return $int_result(total);
+}
+|}
+  | Divide_product ->
+      {|function $divide_product(n, times, over) {
+  const product = n * times;
+  return { $: "Pair", $0: $int_result(product / over), $1: product % over };
 }
 |}
   | Div ->

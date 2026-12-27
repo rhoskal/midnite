@@ -1204,16 +1204,17 @@ let test_what_a_file_imports () =
     "the modules of the standard library"
     [
       Some "Option";
+      Some "Pair";
+      Some "Result";
+      Some "Rounding";
       Some "Int";
       Some "Float";
       Some "Char";
       Some "Function";
       Some "Order";
-      Some "Pair";
       Some "List";
       Some "String";
       Some "Bytes";
-      Some "Result";
       Some "Unit";
     ]
     (names true);
@@ -1310,11 +1311,21 @@ let all_printed files =
    file writes them. *)
 let standard_types =
   [
+    "Int.Error = Overflow as Int.Overflow | DivisionByZero as \
+     Int.DivisionByZero | NegativeExponent as Int.NegativeExponent | Inexact \
+     as Int.Inexact";
+    "Int.Parts = Parts as Int.Parts(quotient : Int, remainder : Int, divisor : \
+     Int)";
     "Option = Some as Some(a) | None as None";
     "Order.Order = Less as Order.Less | Equal as Order.Equal | Greater as \
      Order.Greater";
     "Pair = Pair as Pair(a, b)";
     "Result = Ok as Ok(value) | Err as Err(error)";
+    "Rounding.Mode = NearestEven as Rounding.NearestEven | NearestAway as \
+     Rounding.NearestAway | NearestTiesPositive as \
+     Rounding.NearestTiesPositive | Floor as Rounding.Floor | Ceiling as \
+     Rounding.Ceiling | Truncate as Rounding.Truncate | Exact as \
+     Rounding.Exact";
     "Unit = Unit as Unit";
   ]
 
@@ -13632,7 +13643,12 @@ main = f('a')|});
                "main = Int.max");
           test_case "a value that a standard module does not have gets a hint"
             `Quick
-            (hints "`Int` exposes `to_char`, `to_float` and `to_string`"
+            (hints
+               "`Int` exposes `checked_add`, `checked_div`, `checked_mod`, \
+                `checked_multiply`, `checked_negate`, `checked_power`, \
+                `checked_subtract`, `checked_sum`, `max_value`, `min_value`, \
+                `mul_div`, `product_parts`, `to_char`, `to_float` and \
+                `to_string`"
                "main = Int.max");
           test_case "a type of a standard module by its whole name" `Quick
             (accepts "Option<Int>" "main : Option.Option<Int> = Some(1)");

@@ -18,6 +18,14 @@ type helper =
       (** [$in_range(value)]: whether a [bigint] or a whole [number] is between
           the smallest and largest [Int], inclusive. *)
   | Checked  (** [$checked(value)]: a [bigint] result, failing on overflow. *)
+  | Int_result
+      (** [$int_result(value)]: an [Ok] with the [Int], or [Err(Overflow)]. *)
+  | Int_sum
+      (** [$int_sum(numbers)]: check the sum only after the last element. *)
+  | Divide_product
+      (** [$divide_product(n, times, over)]: for a nonzero divisor, the
+          truncated quotient as a [Result] and the signed remainder, even if the
+          quotient overflows. *)
   | Div
       (** [$div(a, b)]: [Int] division rounded down; fails on zero or overflow.
       *)
