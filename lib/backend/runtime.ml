@@ -1,5 +1,6 @@
 type helper =
   | In_range
+  | Arithmetic_error
   | Checked
   | Int_result
   | Int_sum
@@ -46,6 +47,7 @@ type helper =
   | Together
   | Map_jobs
   | Race
+  | Supervise
   | Pause
   | Delay
   | Ensure
@@ -69,7 +71,7 @@ type helper =
 
 let all =
   [
-    In_range; Checked; Int_result; Int_sum; Divide_product; Wide_result;
+    In_range; Arithmetic_error; Checked; Int_result; Int_sum; Divide_product; Wide_result;
     Power_of_ten; Div; Mod; Pow;
     Shift_count; Truncate; Float_to_string;
     Equal_scalar; Equal_bytes; Equal_list; Equal_tail;
@@ -77,7 +79,7 @@ let all =
     Length; Offset; Show; Difference; Take; Drop; Split; Unescape; Space; Trim_start; Trim_end;
     Case_map; To_upper; To_lower; Is_int; Read_float64; Compare; Order; Relation;
     Perform; Step; Serial; Together; Map_jobs;
-    Race; Pause; Delay; Ensure; Scheduler; Schedule; Sleep; Run;
+    Race; Supervise; Pause; Delay; Ensure; Scheduler; Schedule; Sleep; Run;
     Arguments; Now; Line_reader; Write_line;
     Host_request; Env_get; File_kind; File_list; File_read; File_write;
     File_create; File_publish; Listen;
@@ -87,6 +89,7 @@ let all =
 let name helper =
   match helper with
   | In_range -> "$in_range"
+  | Arithmetic_error -> "$arithmetic_error"
   | Checked -> "$checked"
   | Int_result -> "$int_result"
   | Int_sum -> "$int_sum"
@@ -133,6 +136,7 @@ let name helper =
   | Together -> "$together"
   | Map_jobs -> "$map_jobs"
   | Race -> "$race"
+  | Supervise -> "$supervise"
   | Pause -> "$pause_job"
   | Delay -> "$delay"
   | Ensure -> "$ensure"
@@ -156,9 +160,11 @@ let name helper =
 
 let requires helper =
   match helper with
-  | Checked | Int_result | Truncate | Is_int -> [ In_range ]
+  | Checked -> [ In_range; Arithmetic_error ]
+  | Int_result | Truncate | Is_int -> [ In_range ]
   | Int_sum | Divide_product -> [ Int_result ]
-  | Div | Pow -> [ Checked ]
+  | Div | Pow -> [ Checked; Arithmetic_error ]
+  | Mod | Shift_count -> [ Arithmetic_error ]
   | List -> [ Empty; Cons ]
   | Append -> [ Cons ]
   | Show -> [ Float_to_string ]
@@ -168,7 +174,8 @@ let requires helper =
   | Trim_start | Trim_end -> [ Space ]
   | To_upper | To_lower -> [ Case_map ]
   | Order -> [ Compare ]
-  | Serial | Ensure | Scheduler -> [ Step ]
+  | Serial -> [ Step ]
+  | Ensure | Scheduler -> [ Arithmetic_error; Step ]
   | Map_jobs | Arguments -> [ List ]
   | Schedule | Run -> [ Scheduler ]
   | Sleep -> [ Delay ]
@@ -177,11 +184,11 @@ let requires helper =
   | Listen -> [ Host_request; List; Step ]
   | Env_get | File_kind | File_read | File_write | File_create | File_publish ->
       [ Host_request ]
-  | Host_request | Now | In_range | Wide_result | Power_of_ten | Mod
-  | Shift_count | Float_to_string | Equal_scalar | Equal_bytes | Equal_list
+  | Host_request | Now | In_range | Arithmetic_error | Wide_result
+  | Power_of_ten | Float_to_string | Equal_scalar | Equal_bytes | Equal_list
   | Equal_tail | Empty | Cons | Bytes | Length | Offset | Unescape | Space
   | Case_map | Read_float64 | Compare | Perform | Step | Relation | Together
-  | Race | Pause | Delay | Line_reader ->
+  | Race | Supervise | Pause | Delay | Line_reader ->
       []
 
 let source helper =
@@ -193,10 +200,20 @@ let source helper =
   return -9223372036854775808n <= value && value <= 9223372036854775807n;
 }
 |}
+  | Arithmetic_error ->
+      (* The operator, scheduler and cleanup can each be in a different
+         module. A class local to one of them wouldn't identify the others'
+         failures. Never classify a host exception by its message. *)
+      {|function $arithmetic_error(message) {
+  const error = new Error(message);
+  error.$arithmetic = true;
+  return error;
+}
+|}
   | Checked ->
       {|function $checked(value) {
   if (!$in_range(value)) {
-    throw new Error("integer overflow");
+    throw $arithmetic_error("integer overflow");
   }
   return value;
 }
@@ -241,7 +258,7 @@ let source helper =
          with a fraction, rounding down takes one more step. *)
       {|function $div(a, b) {
   if (b === 0n) {
-    throw new Error("division by zero");
+    throw $arithmetic_error("division by zero");
   }
   const quotient = a / b;
   const down = (a < 0n) !== (b < 0n) && a % b !== 0n;
@@ -253,7 +270,7 @@ let source helper =
          JavaScript's remainder, which takes the sign of [a], to that of [b]. *)
       {|function $mod(a, b) {
   if (b === 0n) {
-    throw new Error("mod by zero");
+    throw $arithmetic_error("mod by zero");
   }
   const remainder = a % b;
   if (remainder !== 0n && (remainder < 0n) !== (b < 0n)) {
@@ -268,7 +285,7 @@ let source helper =
          not. *)
       {|function $pow(base, exponent) {
   if (exponent < 0n) {
-    throw new Error("negative exponent");
+    throw $arithmetic_error("negative exponent");
   }
   let result = 1n;
   while (exponent > 0n) {
@@ -288,7 +305,7 @@ let source helper =
          and a large left shift would try to build a huge [bigint]. *)
       {|function $shift_count(count) {
   if (count < 0n || count > 63n) {
-    throw new Error("shift count must be between 0 and 63");
+    throw $arithmetic_error("shift count must be between 0 and 63");
   }
   return count;
 }
@@ -971,6 +988,11 @@ function $order(a, b) {
   return { $wait: "race", left, right, handlers };
 }
 |}
+  | Supervise ->
+      {|function $supervise(job, failed, handlers) {
+  return { $wait: "supervise", job, failed, handlers };
+}
+|}
   | Pause ->
       {|function $pause_job(value) {
   return { $wait: "ready", value };
@@ -1001,7 +1023,9 @@ function $order(a, b) {
       // hide an earlier defect, or the failure of cleanup itself.
       if (!(failure instanceof Error)) throw error;
       if (!(error instanceof Error)) throw failure;
-      throw new Error(failure.message + "; during cleanup: " + error.message);
+      const message = failure.message + "; during cleanup: " + error.message;
+      if (failure.$arithmetic && error.$arithmetic) throw $arithmetic_error(message);
+      throw new Error(message);
     }
     if (failure) throw failure;
     return value;
@@ -1042,14 +1066,18 @@ function $order(a, b) {
     }
   }
 
-  // Close every enclosing group as soon as a defect is known, not after
-  // the failing job finishes cleanup. A cancelled loser can still have a
-  // defect, so cancellation alone does not end this walk. The error itself
-  // travels back on joining, along with any other cleanup errors.
+  // Close enclosing groups as soon as a defect is known, before cleanup.
+  // Arithmetic failures stop at the nearest supervisor. A host failure
+  // during that cleanup must still close groups all the way to the root.
+  // The errors themselves travel back on joining, not on cancellation.
   function stopPeers(task, error) {
     if (!error || error === stopped) return;
-    for (let owner = task.owner; owner && !owner.failing; owner = owner.owner) {
-      owner.failing = true;
+    const failure = error.$arithmetic ? "arithmetic" : "fatal";
+    for (let at = task; at.owner; at = at.owner) {
+      if (at.supervised && failure === "arithmetic") break;
+      const owner = at.owner;
+      if (owner.failing === failure || owner.failing === "fatal") break;
+      owner.failing = failure;
       cancel(owner);
     }
   }
@@ -1098,13 +1126,25 @@ function $order(a, b) {
         }));
       }
       if (active.size) return;
-      const failure = failures.length < 2 ? failures[0]?.error : new Error(
-        failures.map(({ slot, error }) => `job ${slot + 1}: ${error.message}`).join("; "));
+      let failure = failures[0]?.error;
+      if (failures.length > 1) {
+        const message = failures.map(({ slot, error }) =>
+          `job ${slot + 1}: ${error.message}`).join("; ");
+        const arithmetic = failures.every(({ error }) => error.$arithmetic);
+        failure = arithmetic ? $arithmetic_error(message) : new Error(message);
+      }
       enqueue(parent, closing ? winner : request.finish(answers), failure);
     }
 
     parent.interrupt = close;
     fill();
+  }
+
+  // No interrupt on the parent. A timeout within protected work still
+  // has its own, cancellable children.
+  function protect(task, run) {
+    task.interrupt = null;
+    start(task, run, (_, value, error) => enqueue(task, value, error));
   }
 
   function park(task, request) {
@@ -1116,12 +1156,20 @@ function $order(a, b) {
     switch (request.$wait) {
       case "both": case "map": case "race": return group(task, request);
       case "ready": return enqueue(task, request.value);
-      case "cleanup":
-        // No interrupt on the parent. A timeout within the cleanup still
-        // has its own, cancellable children.
-        stopPeers(task, request.failure);
-        start(task, () => request.end, (_, value, error) => enqueue(task, value, error));
+      case "supervise": {
+        const { job, failed, handlers } = request;
+        const child = start(task, () => job(handlers), (_, value, error) => {
+          if (!error?.$arithmetic) return enqueue(task, value, error);
+          // The whole subtree has joined. Report even if the client left.
+          protect(task, () => failed(error.message, handlers));
+        });
+        child.supervised = true;
+        task.interrupt = () => cancel(child);
         return;
+      }
+      case "cleanup":
+        stopPeers(task, request.failure);
+        return protect(task, () => request.end);
     }
     // A provider can wake immediately, when interrupted, or later. A
     // non-revocable operation retains ownership until acknowledgement.
@@ -1641,6 +1689,14 @@ function $listen(settings, listener, slot) {
       worker.active,
       () => io(done => worker.abandoned(() => done($Unit.Unit))),
       response => { worker.send(response); return $Unit.Unit; },
+      message => {
+        // Only operator diagnostics and job indices, never request data.
+        if (!process.stderr.writableNeedDrain) {
+          const detail = message.length > 512 ? message.slice(0, 509) + "..." : message;
+          console.error("HTTP request failed: " + detail);
+        }
+        return $Unit.Unit;
+      },
       () => io(done => worker.release(() => done($Unit.Unit))),
     );
   });

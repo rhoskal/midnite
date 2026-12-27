@@ -4,6 +4,7 @@ module Transport exposing
     ( main
     )
 
+import Bitwise
 import Cli
 import Http
 import Http.Server as Server
@@ -35,6 +36,9 @@ fun respond(request : Http.Request) =
     match request.path with
     | ["echo"] -> Http.ok(request.body)
     | ["milliseconds", seconds] -> milliseconds(seconds)
+    | ["overflow"] -> Http.ok(Int.to_string(Int.max_value + 1))
+    | ["power"] -> Http.ok(Int.to_string(2 ^ -1))
+    | ["shift"] -> Http.ok(Int.to_string(Bitwise.rotate_left(1, ~by = 64)))
     | ["headers"] ->
         Http.values(request.headers, ~name = "X-Note")
             ++ Http.values(request.headers, ~name = "Cookie")

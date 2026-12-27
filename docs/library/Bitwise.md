@@ -9,7 +9,7 @@ signed integer in two's complement: the leftmost bit is the sign, and
 A shift discards the bits that pass either end. A rotation brings them
 back at the other end. Both take a count `~by` from `0` through `63`.
 Zero leaves the number unchanged. A count outside that range stops the
-program.
+computation.
 
 - `band`: The bits set in both `n` and `mask` (bitwise AND).
 - `bnot`: Every bit of `n` inverted, including the sign bit (bitwise NOT).

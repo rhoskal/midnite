@@ -7,7 +7,7 @@
 ## A shift discards the bits that pass either end. A rotation brings them
 ## back at the other end. Both take a count `~by` from `0` through `63`.
 ## Zero leaves the number unchanged. A count outside that range stops the
-## program.
+## computation.
 module Bitwise exposing
     ( band
     , bnot

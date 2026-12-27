@@ -82,5 +82,8 @@ Check admission and lifetime separately from the host, then exercise the
 real CLI, protocol and interruption paths on ephemeral loopback listeners.
 
   $ node slots.mjs
+  $ midnite build test/Live.nite -o out/Live.mjs
+  Compiled test/Live.nite to out/Live.mjs
+  $ node --input-type=module < faults.mjs
   $ node requests.mjs
   $ node lifecycle.mjs

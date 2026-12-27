@@ -96,6 +96,15 @@ await server(pure, [], async (port, { stop }) => {
   assert.equal((await get(port, "/milliseconds/9223372036854776")).status, 422);
   assert.equal((await get(port, "/milliseconds/9223372036854775")).body, "9223372036854775000");
 
+  // An operator failure isn't a validation response. Don't leak the
+  // diagnostic to the client or lose the only worker on the first failure.
+  for (const path of ["/overflow", "/power", "/shift"]) {
+    const failed = await get(port, path);
+    assert.equal(failed.status, 500);
+    assert.equal(failed.body, "");
+    assert.doesNotMatch(failed.headers, /overflow|exponent|shift/i);
+  }
+
   const inspect = "http://other.test:8080/inspect/%E2%98%83?x&x=&x=a+b";
   const read = await send(port, head("GET", inspect, "X-Note: first\r\nx-note: second\r\n"));
   assert.equal(read.body, "☃|a+b|other.test:8080|first|second");
@@ -182,6 +191,9 @@ await server(pure, [], async (port, { stop }) => {
   for (let i = 0; i < 250; i++) assert.equal((await get(port, "/")).body, "hi");
   stop();
 }, { error: [
+  "HTTP request failed: integer overflow",
+  "HTTP request failed: negative exponent",
+  "HTTP request failed: shift count must be between 0 and 63",
   "HTTP 500: response body exceeds max_response_bytes (128)",
   "HTTP 500: invalid response headers",
   "HTTP 500: response headers exceed the size limit",

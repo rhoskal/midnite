@@ -384,7 +384,7 @@ Integers never wrap or silently lose precision: `2 ^ 53 + 1 == 2 ^ 53` is
 
 For arithmetic that can fail on input from a user or a request, use the
 [`Int.checked_` functions](library/Int.md). `Int.checked_add(Int.max_value, 1)`
-gives `Err(Int.Overflow)` instead of stopping the program. The arguments
+gives `Err(Int.Overflow)` instead of stopping the calculation. The arguments
 still run first: `Int.checked_add(n * price, fee)` won't catch an overflow
 in `n * price`. Use `Int.checked_multiply` for that step too.
 
@@ -614,8 +614,8 @@ bits; `Bitwise.shift_left(1, ~by = 63)` sets the sign bit without overflow.
 `Bitwise.rotate_left` and `Bitwise.rotate_right` wrap outgoing bits around
 to the other end. `Bitwise.rotate_right(1, ~by = 1)` sets the sign bit.
 Rotating the result left by one gives `1` again. Shifts and rotations
-both take `~by` from `0` through `63`. A count outside that range stops
-the program.
+both take `~by` from `0` through `63`. A count outside that range is a
+[run-time failure](#failures-at-run-time).
 
 `Bitwise.count_ones(n)` and `Bitwise.count_zeros(n)` count ones and zeros
 across all 64 bits, including the sign bit. `Bitwise.leading_zeros(n)`
@@ -1926,17 +1926,20 @@ is needed.
   server can drop connections or return 503. The host rejects oversized
   bodies before dispatch. It sends 413 and discards a bounded amount of
   incoming data to give the client a chance to read the reply.
-- **Return errors as responses.** An invalid or oversized response gets
-  a 500 and a diagnostic on standard error. A [runtime failure](#failures-at-run-time)
-  such as division by zero in a single request instead cancels the other
-  requests and stops the whole command after cleanup. It isn't a 500 or an
-  `Err` from `serve`. For a divisor from a request, use
-  [`Int.checked_div`](#recoverable-integer-arithmetic) and turn the `Err`
-  into a response.
+- **Return expected errors as responses.** For a divisor from a request,
+  use [`Int.checked_div`](#recoverable-integer-arithmetic) and turn the
+  `Err` into a response. An [arithmetic failure](#failures-at-run-time)
+  in `respond`, its child jobs or their cleanup stops just that request.
+  The server cancels the request's other jobs, waits for cleanup and sends
+  an empty 500 if it can still reply. It won't replace a timeout response.
+  This isn't an `Err` from `serve`. The host reports the failure on standard
+  error, not to the client. An invalid or oversized response also gets an
+  empty 500 and a diagnostic.
 - **Share state deliberately.** Install a [stateful handler](#handlers-in-jobs)
-  around `serve` to share it across requests. Keep each turn short. A lost
-  connection or application deadline cancels the job, not a completed change.
-  A write finishing doesn't prove the client received the reply.
+  around `serve` to share it across requests. Keep each turn short. Neither
+  cancellation nor a 500 undoes a completed change. If a request reserves
+  a seat and then fails, the seat is still taken. A write finishing doesn't
+  prove the client received the reply.
 - **Stop the server.** SIGTERM stops admission and drains active requests.
   If the grace period expires, the host cancels remaining requests and
   `serve` returns `Err(Server.DrainTimedOut)` after cleanup. If a command
@@ -1989,8 +1992,8 @@ in `Task.both(make_job(), other)` are evaluated before either job starts.
   one means one. `List.map` remains sequential.
 - `Task.race` takes the first answer, even `None` or `Err`, cancels the
   other job and waits for it to stop. Don't rely on tie order at the host.
-  A runtime failure instead stops the group and ends the program after
-  cleanup, even if the failure happened in cleanup.
+  An [arithmetic failure](#failures-at-run-time) stops the group even if
+  it happens in the losing job's cleanup. The winner can't hide it.
 - These calls need `Task.Concurrent` in addition to the jobs' requirements,
   even if the jobs are pure. It has no operations to handle yourself. The
   host supplies it to a command; `Task.simulate` supplies it in pure code.
@@ -2295,7 +2298,8 @@ before any examples.
 
 ## Failures at run time
 
-Unlike `None` or `Err`, these stop the program. A handler can't catch them:
+Unlike `None` or `Err`, these failures stop the computation. A handler
+can't catch them:
 
 - overflow in an integer operator, including negating the smallest `Int`;
 - `div` or `mod` by zero, or `^` with a negative exponent;
@@ -2306,9 +2310,14 @@ expression, even if its value is unused. `let unused = 1 div 0 in 2 ^ -1`
 fails at the division. The power never runs. This rule doesn't order
 separate jobs or skip [cleanup](#waiting-and-cancellation).
 
-[Float64 arithmetic](#approximate-numbers) doesn't trap. A program can
-also exhaust memory, the stack or the backend's maximum length for a
-`String` or `Bytes` value.
+An arithmetic failure normally stops the command after cleanup. During
+an [HTTP request](#http-servers) it stops at that request instead. Calling
+`respond` directly doesn't set up this boundary, and a failure in a job
+running alongside `serve` still stops the command.
+
+[Float64 arithmetic](#approximate-numbers) doesn't trap. Host faults and
+resource exhaustion aren't arithmetic failures. Running out of memory,
+stack or space for a `String` or `Bytes` value can still stop the server.
 
 ## JavaScript output
 

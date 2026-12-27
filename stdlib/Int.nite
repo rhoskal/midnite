@@ -1,7 +1,7 @@
 ## Arithmetic and conversions for signed 64-bit integers.
 ##
-## The operators `+`, `-`, `*`, `div`, `mod` and `^` stop the program on
-## failure. Use the `checked_` functions when you need a `Result` instead.
+## The operators `+`, `-`, `*`, `div`, `mod` and `^` stop the computation
+## on failure. Use the `checked_` functions when you need a `Result` instead.
 ## `checked_sum`, `mul_div` and `product_parts` let you ask for a result
 ## that fits even when a step along the way would overflow.
 ##

@@ -155,14 +155,89 @@ for (const mode of ["race", "interrupt", "draining", "force"]) {
   }
 }
 
-// Defects cancel peers, run cleanup and fail the command, not an HTTP 500.
-await server(live, [], async (port, { expect, out }) => {
+function failed(reply) {
+  assert.equal(reply.status, 500);
+  assert.equal(reply.body, "");
+}
+
+// The failed request runs cleanup without cancelling an admitted peer.
+// A claim committed in the shared store survives a later failure.
+await server(live, [], async (port, { expect, resume, stop, err }) => {
   const slow = await hold(port, "peer");
   await expect("waiting peer");
-  const broken = await peer(port, head("GET", "/fail"));
-  assert.equal(await broken.read(), "");
+  // A full map closes admission and joins 31 failing cleanups. Their
+  // diagnostics share a single bounded line, regardless of group size.
+  failed(await get(port, "/many"));
+  const line = await err();
+  assert.match(line, /^HTTP request failed: job \d+: mod by zero; .*\.\.\.$/);
+  assert.ok(line.length <= "HTTP request failed: ".length + 512);
+  failed(await get(port, "/fail"));
+  await expect("failed");
+  const claim = JSON.stringify({ seat: "A1", name: "Ada" });
+  failed(await send(port, post(claim, "/fail/reservations")));
+  await expect("released fail");
+  assert.equal((await get(port, "/reservations/A1")).body, claim);
+  resume();
+  await expect("released peer");
+  assert.equal(response(await slow.read()).body, "peer");
+
+  // The inner failure closes the outer group *before* its cleanup
+  // finishes. Both the child and its cancelled sibling have defects.
+  const nested = await peer(port, head("GET", "/nested"));
+  await expect("cleaning child");
+  await expect("released sibling");
+  assert.equal((await get(port, "/env")).status, 200);
+  resume();
+  failed(response(await nested.read()));
+
+  // Cleanup can fail after either a value or another failure. Even
+  // during a graceful drain, report both failures and join the worker.
+  for (const path of ["/cleanup", "/both"]) {
+    const client = await peer(port, head("GET", path));
+    await expect("cleaning");
+    if (path === "/both") {
+      const idle = await peer(port, "GET / HTTP/1.1\r\n");
+      stop();
+      assert.equal(await idle.read(), "");
+    }
+    resume();
+    failed(response(await client.read()));
+  }
+  await expect("joined");
+}, { error: [
+  "HTTP request failed: division by zero",
+  "HTTP request failed: mod by zero",
+  "HTTP request failed: job 1: mod by zero; job 2: division by zero",
+  "HTTP request failed: mod by zero",
+  "HTTP request failed: division by zero; during cleanup: mod by zero",
+].join("\n") });
+
+// Cancellation isn't a failure. A failure in protected cleanup is still
+// reported, but cannot replace a deadline response or revive a lost peer.
+for (const timeout of [false, true]) {
+  await server(live, timeout ? ["timeout"] : [], async (port, { expect, resume, stop }) => {
+    const client = await peer(port, head("GET", "/lost"));
+    await expect("waiting lost");
+    if (timeout) assert.equal(response(await client.read()).status, 503);
+    else client.socket.resetAndDestroy();
+    await expect("released lost");
+    await expect("cleaning");
+    if (timeout) assert.equal((await get(port, "/env")).status, 503);
+    else assert.equal(await client.read(), "");
+    resume();
+    stop();
+    await expect("joined");
+  }, { error: "HTTP request failed: mod by zero" });
+}
+
+// An arithmetic failure in a job *alongside* serve still stops the command.
+await server(live, ["outside"], async (port, { expect, resume }) => {
+  await expect("cancel gate");
+  const slow = await hold(port, "peer");
+  await expect("waiting peer");
+  resume();
   assert.equal(await slow.read(), "");
-  assert.deepEqual([await out(), await out()].sort(), ["failed", "released peer"]);
+  await expect("released peer");
 }, { status: 123, error: "runtime error: division by zero\nmidnite: the program exited with code 1" });
 
 // Cancel with authorization in flight. No late bind or readiness message.
