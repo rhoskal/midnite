@@ -2226,8 +2226,10 @@ even ignoring case. A build doesn't include the `run` launcher or its host
 handlers.
 
 A script exports its top-level declarations. A module exports the values,
-functions, constructors and operations its header makes public. An exported
-`empty?` is named `empty$q` in JavaScript. Argument labels aren't passed.
+functions, constructors and operations its header makes public. In both
+cases, functions with type constraints are for Midnite callers only. An
+exported `empty?` is named `empty$q` in JavaScript. Argument labels aren't
+passed.
 
 | Midnite | JavaScript caller |
 |---|---|
@@ -2239,12 +2241,13 @@ functions, constructors and operations its header makes public. An exported
 | List | Linked cells tagged `"::"` ending in `"[]"`, not a JavaScript array |
 
 For `fun next(n) = n + 1`, call `next(41n)` and expect `42n`, not `42`.
-For a generic function with only `Eq` and `Comparable` constraints, the
-JavaScript export assumes ordinary structural data for `Eq` and built-in
-orders for `Comparable`. For a type with its own comparison or a
-programmer-defined constraint, export a Midnite function with
-concrete types, such as `fun sort_dates(xs : List<Date.Date>) = List.sort(xs)`.
-Leave names starting with `$` to the compiler.
+A generic function like `fun first(xs) = List.first(xs)` works too. But
+`fun same?(x, y) = x == y` needs `Eq`, and JavaScript values don't identify
+the right comparison. For **any** type constraint, inferred or written,
+export a wrapper that settles the constrained types. For example, write
+`fun same_ints?(x : Int, y : Int) = same?(x, y)` or
+`fun sort_dates(xs : List<Date.Date>) = List.sort(xs)`. Leave names starting
+with `$` to the compiler.
 
 Rebuild modules together when changing compiler versions. A call that can
 need operations takes the caller's handlers after the ordinary arguments;

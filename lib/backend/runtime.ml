@@ -8,7 +8,6 @@ type helper =
   | To_int
   | Round
   | Float_to_string
-  | Equal
   | Equal_scalar
   | Equal_bytes
   | Equal_list
@@ -67,7 +66,7 @@ type helper =
 let all =
   [
     In_range; Checked; Div; Mod; Pow; Shift_count; To_int; Round; Float_to_string;
-    Equal; Equal_scalar; Equal_bytes; Equal_list; Equal_tail;
+    Equal_scalar; Equal_bytes; Equal_list; Equal_tail;
     Empty; Cons; List; Append; Bytes;
     Length; Offset; Show; Difference; Take; Drop; Split; Unescape; Space; Trim_start; Trim_end;
     Case_map; To_upper; To_lower; Is_int; Is_float; Compare; Order; Relation;
@@ -90,7 +89,6 @@ let name helper =
   | To_int -> "$int"
   | Round -> "$round"
   | Float_to_string -> "$float_to_string"
-  | Equal -> "$equal"
   | Equal_scalar -> "$equal_scalar"
   | Equal_bytes -> "$equal_bytes"
   | Equal_list -> "$equal_list"
@@ -169,7 +167,7 @@ let requires helper =
   | Listen -> [ Host_request; List; Step ]
   | Env_get | File_kind | File_read | File_write | File_create | File_publish ->
       [ Host_request ]
-  | Host_request | Now | In_range | Mod | Shift_count | Float_to_string | Equal
+  | Host_request | Now | In_range | Mod | Shift_count | Float_to_string
   | Equal_scalar | Equal_bytes | Equal_list | Equal_tail | Empty | Cons | Bytes
   | Length | Offset | Unescape | Space | Case_map | Is_float | Compare | Perform
   | Step | Relation | Together | Race | Pause | Delay | Line_reader ->
@@ -305,43 +303,6 @@ let source helper =
     equal = equal(turn.a, turn.b, turn);
   }
   return equal;
-}
-|}
-  | Equal ->
-      (* Only for plain values passed by untyped JavaScript callers. Midnite
-         selects its operations by type, not by walking a representation.
-         The two values have the same type, so they are both numbers, both
-         booleans, both strings, both byte sequences, or both built by
-         constructors of one type. A constructed value is still taken apart
-         when compared with itself: a [NaN] inside is not equal to itself,
-         and whether two values share an object must not show.
-
-         Every part but the last is compared by a call, and the last by going
-         round the loop again. A list holds the rest of itself in its last
-         part, so comparing two lists takes no more stack for a long one than
-         for a short one. *)
-      {|function $equal(a, b) {
-  while (typeof a === "object") {
-    if (a.$ !== b.$) {
-      return false;
-    }
-    if (a.$ === "$bytes") {
-      return a.equals(b);
-    }
-    let last = "$";
-    for (const key in a) {
-      if (last !== "$" && !$equal(a[last], b[last])) {
-        return false;
-      }
-      last = key;
-    }
-    if (last === "$") {
-      return true;
-    }
-    a = a[last];
-    b = b[last];
-  }
-  return a === b;
 }
 |}
   | Empty ->

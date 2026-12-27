@@ -19,6 +19,12 @@ fun contains(tree, value) =
       here == value or contains(left, value) or contains(right, value)
   end
 
+fun max_int(a : Int, b : Int) = max(a, b)
+fun max_float(a : Float, b : Float) = max(a, b)
+fun max_string(a : String, b : String) = max(a, b)
+fun insert_int(tree, value : Int) = insert(tree, value)
+fun contains_int(tree, value : Int) = contains(tree, value)
+
 main =
   let ints = insert(insert(insert(Leaf, 5), 3), 8)
       floats = insert(insert(Leaf, 2.5), 0.5)

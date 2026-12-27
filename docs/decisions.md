@@ -83,6 +83,13 @@ over the selected implementations, and a recursive call can pass different
 ones. This also makes an implementation a dependency during initialisation:
 a comparison can read a value the caller never names.
 
+**Why not supply defaults for JavaScript callers?** The same two empty
+[intervals](../test/equality.t/Interval.nite) compared equal in Midnite
+and unequal through a JavaScript export that guessed field equality. Even
+looking for a tag wouldn't identify the module or the order of the endpoints.
+Keep constrained entries internal. A [wrapper](language.md#javascript-output)
+that fixes the type lets Midnite choose the implementation as usual.
+
 **Why does equality depend on the module header?** When clients can both
 build and match every constructor, building with equal fields must give equal
 values and taking equal values apart must give equal fields. Neither tells

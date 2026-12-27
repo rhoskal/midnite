@@ -39,6 +39,34 @@ with the written one, including through a generic call after a suspension.
   Compiled client.nite to together/client.mjs
   $ for name in Interval Projection Filter; do cmp alone/$name.mjs together/$name.mjs || exit 1; done
 
+A JavaScript caller can't infer a comparison from the representation. Two
+reversed intervals have different fields but are equal, and an empty
+interval precedes a nonempty one. Only the wrappers know the type.
+
+  $ cat > bridge.nite <<'EOF'
+  > import Interval as I
+  > fun same?(x, y) = x == y
+  > fun earlier?(x, y) = x < y
+  > fun same_interval?(x : I.Interval<Int>, y : I.Interval<Int>) = same?(x, y)
+  > fun earlier_interval?(x : I.Interval<Int>, y : I.Interval<Int>) = earlier?(x, y)
+  > first = I.between(4, 3)
+  > second = I.between(7, 2)
+  > range = I.between(2, 3)
+  > main = Pair(same?(first, second), earlier?(first, range))
+  > EOF
+  $ midnite build bridge.nite -o js/bridge.mjs
+  Compiled bridge.nite to js/bridge.mjs
+  $ node --input-type=module -e '
+  > import * as api from "./js/bridge.mjs";
+  > const { first, second, range, main } = api;
+  > console.log("same$q" in api, "earlier$q" in api);
+  > console.log(main.$0, api.same_interval$q(first, second));
+  > console.log(main.$1, api.earlier_interval$q(first, range));
+  > '
+  false false
+  true true
+  true true
+
 Hide the same constructors and request field comparisons. The parameter
 names in the promise need not match the declaration. The client of this
 version never has to see either field or its prerequisites' providers.
@@ -129,6 +157,14 @@ both, while comparing keys alone works even on jobs containing functions.
   fun known?(x : a, y : a) : Bool where a : K.Numbered
   $ midnite run numbers.nite
   [True, False, True, False]
+  $ midnite build numbers.nite -o numbered/app.mjs
+  Compiled numbers.nite to numbered/app.mjs
+  $ node --input-type=module -e '
+  > import * as keys from "./numbered/Key.mjs";
+  > import * as app from "./numbered/app.mjs";
+  > console.log("number" in keys, "read" in keys, "key" in keys, app.main.$0);
+  > '
+  false false true true
   $ sed 's/same?(one, other)/unchanged?(one, other)/' numbers.nite > entry.nite
   $ midnite check entry.nite > log 2>&1
   [123]

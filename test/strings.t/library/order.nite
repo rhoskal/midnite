@@ -1,5 +1,8 @@
 fun first_of(a, b) = if a < b then a else b
 
+fun first_string(a : String, b : String) = first_of(a, b)
+fun first_int(a : Int, b : Int) = first_of(a, b)
+
 fun small?(c) = 'a' <= c and c <= 'z'
 
 fun snake_case?(name) =

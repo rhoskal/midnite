@@ -10,8 +10,6 @@ type context = {
   helpers : Runtime.helper list ref;
       (** The runtime helpers the program needs. *)
   own : string option;  (** The module that the file is, if it has a header. *)
-  defaults : (string option * string, Runtime.helper list) Hashtbl.t;
-      (** Comparison defaults for JavaScript callers only. *)
   use_provider : string -> unit;
       (** Schedule a generated implementation used by this file. *)
   core : Core.t;
@@ -143,51 +141,22 @@ let module_file (file : Type_checker.checked) =
       String.concat "/" (String.split_on_char '.' module_name) ^ ".mjs"
   | None -> invalid_arg "Codegen: only the entry can be without a header"
 
-(* JavaScript callers of [max(x, y)] can still give two numbers or strings.
-   Midnite callers use the generic entry, never a default implementation. *)
-let generic identifier = "$generic$" ^ exported identifier
+(* Only export a constrained function under its internal name, just like
+   its providers. Both ends of the import use the same checked binding. *)
+let entry parameters identifier =
+  match parameters with
+  | [] -> exported identifier
+  | _ -> "$generic$" ^ exported identifier
 
-let default_comparisons files =
-  let table = Hashtbl.create 16 in
-  List.iter
-    (fun (file : Type_checker.checked) ->
-      List.iter
-        (fun (identifier, needs) ->
-          let default (_, promise) =
-            let helper = function
-              | Types.Eq when promise = Types.Comparable -> Runtime.Equal_scalar
-              | Eq -> Equal
-              | Comparable -> Order
-              | Custom _ -> assert false
-            in
-            List.map helper (Types.operations promise)
-          in
-          let builtin = function _, Types.Custom _ -> false | _ -> true in
-          if needs <> [] && List.for_all builtin needs then
-            Hashtbl.add table (file.name, identifier)
-              (List.concat_map default needs))
-        file.constraints)
-    files;
-  table
-
-(* Something that [module_name] exports, by its Midnite name. *)
-let exported_by context module_name identifier =
-  Hashtbl.replace context.used module_name ();
-  let key =
-    if Hashtbl.mem context.defaults (Some module_name, identifier) then
-      generic identifier
-    else exported identifier
-  in
-  Js.Member (Js.Ident (namespace module_name), key)
-
-let resolved context owner identifier =
+let resolved ?(parameters = []) context owner identifier =
   match owner with
   | Some module_name when owner <> context.own ->
-      exported_by context module_name identifier
+      Hashtbl.replace context.used module_name ();
+      Js.Member (Js.Ident (namespace module_name), entry parameters identifier)
   | _ -> Js.Ident (name identifier)
 
 let reference context (binding : Core.binding) =
-  resolved context binding.id.owner binding.name
+  resolved ~parameters:binding.parameters context binding.id.owner binding.name
 
 let constructor_reference context (constructor : Core.constructor) =
   match constructor.name with
@@ -1124,8 +1093,7 @@ let member context (decl : Ast.capability) =
       ( Js.Ident (List.hd implicit),
         List.map (fun param -> Js.Ident param) params )
   in
-  ( identifier,
-    Js.Function (name identifier, implicit @ params, [ Js.Return call ]) )
+  Js.Function (name identifier, implicit @ params, [ Js.Return call ])
 
 (* Most [implement] declarations are aliases. When the function needs
    different evidence, adapt it here, not in every module that uses it. *)
@@ -1262,7 +1230,7 @@ let structural_providers (file : Type_checker.checked) =
    [others] includes the indirect imports that can supply evidence. [down]
    is how many directories the ES module is written below the one that holds
    the program, which is where its imports start from. *)
-let program ~(others : Type_checker.checked list) ~defaults ~down
+let program ~(others : Type_checker.checked list) ~down
     (checked : Type_checker.checked) : Js.stmt list * string list =
   let use_provider, emit, equality_exports = structural_providers checked in
   let context =
@@ -1270,7 +1238,6 @@ let program ~(others : Type_checker.checked list) ~defaults ~down
       helpers = ref [];
       own = checked.name;
       core = checked.core;
-      defaults;
       use_provider;
       handlers = None;
       suspends = ref false;
@@ -1368,32 +1335,24 @@ let program ~(others : Type_checker.checked list) ~defaults ~down
           exposed;
         Hashtbl.mem listed
   in
-  let defaults = ref [] in
+  let export ?(parameters = []) identifier =
+    if is_exposed identifier then
+      Some (name identifier, entry parameters identifier)
+    else None
+  in
+  let binding token =
+    let b = Core.binding context.core token in
+    export ~parameters:b.parameters b.name
+  in
   let exports =
-    List.concat_map
-      (fun identifier ->
-        if not (is_exposed identifier) then []
-        else
-          match
-            Hashtbl.find_opt context.defaults (checked.name, identifier)
-          with
-          | None -> [ (name identifier, exported identifier) ]
-          | Some comparisons ->
-              let alias = "$js$" ^ exported identifier in
-              let args = List.map (helper context) comparisons in
-              defaults :=
-                Js.Const (alias, bind_evidence (Js.Ident (name identifier)) args)
-                :: !defaults;
-              [
-                (alias, exported identifier);
-                (name identifier, generic identifier);
-              ])
-      (List.map
-         (fun (constructor : Type_checker.constructor_declaration) ->
-           constructor.name)
-         constructors
-      @ List.map fst operations @ List.map fst members
-      @ List.map (fun decl -> (Ast.decl_name decl).node) declarations)
+    List.filter_map
+      (fun (c : Type_checker.constructor_declaration) -> export c.name)
+      constructors
+    @ List.filter_map (fun (id, _) -> export id) operations
+    @ List.filter_map
+        (fun (c : Ast.capability) -> binding c.member.name)
+        checked.capabilities
+    @ List.filter_map (fun decl -> binding (Ast.decl_name decl)) declarations
   in
   let providers =
     List.filter_map
@@ -1416,8 +1375,8 @@ let program ~(others : Type_checker.checked list) ~defaults ~down
   ( [ Js.Comment "Generated by the Midnite compiler. Do not edit." ]
     @ imports @ helpers
     @ List.map constructor constructors
-    @ List.map snd operations @ List.map snd members @ bindings @ equalities
-    @ compiled @ List.rev !defaults @ exports,
+    @ List.map snd operations @ members @ bindings @ equalities @ compiled
+    @ exports,
     List.map
       (fun (other : Type_checker.checked) -> Option.get other.name)
       imported )
@@ -1439,13 +1398,10 @@ type compiled = {
    backwards meets every importer before what it imports. *)
 let sources ~roots ~(others : Type_checker.checked list) ~down
     (files : Type_checker.checked list) =
-  let defaults = default_comparisons files in
   let sources =
     List.map
       (fun (file : Type_checker.checked) ->
-        let statements, imported =
-          program ~others ~defaults ~down:(down file) file
-        in
+        let statements, imported = program ~others ~down:(down file) file in
         (file, Js.to_string statements, imported))
       files
   in

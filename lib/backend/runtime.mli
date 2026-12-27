@@ -35,9 +35,6 @@ type helper =
   | Float_to_string
       (** [$float_to_string(value)]: a [Float] as text, always with a decimal
           point or an exponent. *)
-  | Equal
-      (** Default structural comparison of plain data from JavaScript callers.
-          Not an implementation for Midnite callers. *)
   | Equal_scalar  (** Scalar equality passed as a value. *)
   | Equal_bytes  (** Byte sequence equality by content. *)
   | Equal_list  (** List comparison with the supplied element operation. *)

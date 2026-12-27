@@ -6,6 +6,8 @@ fun append(a, b) = a ++ b
 
 fun same(a, b) = a == b
 
+fun same_int_lists(a : List<Int>, b : List<Int>) = same(a, b)
+
 fun first(list, otherwise) =
   match list with
   | [] -> otherwise

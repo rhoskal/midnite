@@ -524,6 +524,11 @@ that type is a constraint, written in a `where` clause or inferred, and
   fun max(a : t, b : t) : t where t : Comparable
   fun insert(tree : Tree<a>, value : a) : Tree<a> where a : Comparable
   fun contains(tree : Tree<a>, value : a) : Bool where a : Eq
+  fun max_int(a : Int, b : Int) : Int
+  fun max_float(a : Float, b : Float) : Float
+  fun max_string(a : String, b : String) : String
+  fun insert_int(tree : Tree<Int>, value : Int) : Tree<Int>
+  fun contains_int(tree : Tree<Int>, value : Int) : Bool
   main : Int
 
 What a type is applied to stands between angle brackets, where it is declared
@@ -573,16 +578,19 @@ them, are an error that says what to write.
   midnite: could not compile names.nite
   [123]
 
-At an open type the caller supplies the order. Equality still compares
-part by part. The JavaScript exports keep their ordinary arity for numbers
-and strings.
+The caller supplies evidence even for numbers and strings. From JavaScript,
+call a Midnite wrapper that fixes the constrained types.
 
   $ midnite build constraints.nite
   Compiled constraints.nite to constraints.mjs
   $ node --input-type=module -e '
-  > import { max, insert, contains, Leaf } from "./constraints.mjs";
-  > console.log(max(1n, 2n), max(2.5, 1.5), max("b", "a"), contains(insert(insert(Leaf, 3n), 1n), 1n), contains(insert(Leaf, 3n), 4n));
+  > import * as api from "./constraints.mjs";
+  > console.log("max" in api, "insert" in api, "contains" in api);
+  > const { max_int, max_float, max_string, insert_int, contains_int, Leaf } = api;
+  > const tree = insert_int(Leaf, 3n);
+  > console.log(max_int(1n, 2n), max_float(2.5, 1.5), max_string("b", "a"), contains_int(insert_int(tree, 1n), 1n), contains_int(tree, 4n));
   > '
+  false false false
   2n 2.5 b true false
 
 A use that does not meet a constraint is a type error.
@@ -654,6 +662,7 @@ list.
   fun push(list : List<a>, element : a) : List<a>
   fun append(a : List<a>, b : List<a>) : List<a>
   fun same(a : a, b : a) : Bool where a : Eq
+  fun same_int_lists(a : List<Int>, b : List<Int>) : Bool
   fun first(list : List<a>, otherwise : a) : a
   fun describe(n : Int, x : Float) : String
   main : Summary
@@ -666,7 +675,7 @@ a loop, so a long list is no deeper than a short one.
   $ midnite build lists.nite
   Compiled lists.nite to lists.mjs
   $ node --input-type=module -e '
-  > import { push, append, same, first, describe } from "./lists.mjs";
+  > import { push, append, same_int_lists as same, first, describe } from "./lists.mjs";
   > const empty = { $: "[]" };
   > const digits = (_, value) => typeof value === "bigint" ? String(value) : value;
   > console.log(JSON.stringify(push(push(empty, 2n), 1n), digits), describe(3n, 4));

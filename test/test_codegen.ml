@@ -1090,8 +1090,6 @@ const $types2 = {};
 const $examples = [[$examples1.left$1, $examples1.right$1, $examples1.equal$1, "Int", $types1], [$examples1.example$2], [$examples1.left$3, $examples1.right$3, $examples1.equal$3, ["List", ["Option", ["Geometry.Shape.Shape"]]], $types1], [$examples2.left$1, $examples2.right$1, $examples2.equal$1, "Int", $types2]];
 |}
        runner);
-  check bool "no untyped comparison in the runner" false
-    (contains (Runtime.source Runtime.Equal) runner);
   check bool "only the values already compared reach the reporter" true
     (contains
        {|  const left = first();
@@ -4245,18 +4243,14 @@ main = left(|}
 
 const main = max($order, $equal_scalar, 3n, 7n);
 
-const $js$max = max.bind(null, $order, $equal_scalar);
-
-export { $js$max as max, max as $generic$max, main };
+export { max as $generic$max, main };
 |}
                )
                {|fun max(a : t, b : t) : t where t : Comparable = if a > b then a else b
 main = max(3, 7)|});
-          test_case "only JavaScript callers get the default equality" `Quick
+          test_case "no default equality for untyped callers" `Quick
             (generates
-               (Runtime.source Runtime.Equal
-               ^ "\n"
-               ^ Runtime.source Runtime.Equal_scalar
+               (Runtime.source Runtime.Equal_scalar
                ^ "\n"
                ^ {|function same($e1, a, b) {
   return $e1(a, b);
@@ -4268,11 +4262,7 @@ function differ($e2, a, b) {
 
 const main = same($equal_scalar, 1n, 1n) && differ($equal_scalar, true, false);
 
-const $js$same = same.bind(null, $equal);
-
-const $js$differ = differ.bind(null, $equal);
-
-export { $js$same as same, same as $generic$same, $js$differ as differ, differ as $generic$differ, main };
+export { same as $generic$same, differ as $generic$differ, main };
 |}
                )
                {|fun same(a, b) = a == b
@@ -4288,9 +4278,7 @@ main = same(1, 1) and differ(True, False)|});
 
 const main = f($order, $equal_scalar, 1.5, 0n);
 
-const $js$f = f.bind(null, $order, $equal_scalar);
-
-export { $js$f as f, f as $generic$f, main };
+export { f as $generic$f, main };
 |}
                )
                {|fun f(x, n) = x < x or n == 0
@@ -5264,13 +5252,11 @@ import * as $Pair from "./Pair.mjs";
               check bool "export" true
                 (String.ends_with
                    ~suffix:
-                     "export { empty$q, length, first, last, at, \
-                      $js$contains$q as contains$q, contains$q as \
+                     "export { empty$q, length, first, last, at, contains$q as \
                       $generic$contains$q, find, any$q, all$q, map, filter, \
-                      filter_map, partition, fold, $js$sort as sort, sort as \
-                      $generic$sort, $js$sort_by as sort_by, sort_by as \
-                      $generic$sort_by, reverse, take, drop, flatten, zip, \
-                      unzip, range, join, to_string };\n"
+                      filter_map, partition, fold, sort as $generic$sort, \
+                      sort_by as $generic$sort_by, reverse, take, drop, \
+                      flatten, zip, unzip, range, join, to_string };\n"
                    (List.assoc "midnite/List.mjs"
                       (modules [ ("main.nite", "main = List.length([1])") ]))));
           test_case "a search in a String is a method of JavaScript's" `Quick
