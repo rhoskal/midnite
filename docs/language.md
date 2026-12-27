@@ -899,7 +899,9 @@ that they're enough for the function, even if the function's own signature
 is inferred.
 
 Use the same equality everywhere. `left == right` on the two intervals
-inside `equal?` would call `equal?` again. A type exposed with `(..)` can't
+inside `equal?` would call `equal?` again. `midnite lint` warns about this
+direct comparison of the inputs, not about comparing smaller parts such as
+children in a tree. A type exposed with `(..)` can't
 replace structural equality. A private type or a type in a script gets
 structural equality when possible unless you supply its own.
 
