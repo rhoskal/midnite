@@ -9718,6 +9718,20 @@ main = 0|});
                "fun even(n, k) = if k == 0 then n == n else odd(n, k - 1)\n\
                 fun odd(n, k) = if k == 0 then False else even(n, k - 1)\n\
                 main = even(Some(1), 3)");
+          test_case "a recursive caller cannot supply a sibling's hidden Eq"
+            `Quick
+            (rejects
+               "1:40: Midnite can't tell which implementation of `Eq` to use \
+                in `ping`"
+               "fun ping(n) = if n == 0 then True else pong(n - 1, [])\n\
+                fun pong(n, xs) = if xs == xs then ping(n) else False\n\
+                main = ping(3)");
+          test_case "a recursive caller can fix the element type" `Quick
+            (accepts "Bool"
+               "fun ping(n) = if n == 0 then True else let xs : List<Int> = [] \
+                in pong(n - 1, xs)\n\
+                fun pong(n, xs) = if xs == xs then ping(n) else False\n\
+                main = ping(3)");
           test_case "a local fun is generic in what it compares" `Quick
             (has_signature "outer" "fun outer(n : Int) : Bool"
                "fun outer(n : Int) = let fun lt(a, b) = a < b in lt(n, 1) and \

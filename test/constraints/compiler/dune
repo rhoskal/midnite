@@ -1,0 +1,7 @@
+(executable
+ (name matrix)
+ (modules matrix)
+ (libraries common frontend semantics standard_library))
+
+(cram
+ (deps matrix.exe))
