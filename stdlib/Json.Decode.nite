@@ -12,6 +12,7 @@ module Json.Decode exposing
     , Fields
     , array
     , bool
+    , decimal
     , defaulted
     , describe
     , expected
@@ -25,6 +26,7 @@ module Json.Decode exposing
     )
 
 import Char
+import Decimal exposing (Decimal)
 import Int
 import Json
 import List
@@ -180,6 +182,44 @@ fun int(value : Json.Value) : Result<Int, Error> =
         | None -> invalid
         end
     | _ -> invalid
+    end
+
+
+## Read a JSON number exactly, including fractions and exponents. Reject
+## strings and numbers outside the limits of `Decimal.from_string`.
+##
+## ```
+## Json.Decode.parse("1.25e2", Json.Decode.decimal) == Ok(Decimal.from_int(125))
+## Json.Decode.parse("\"42\"", Json.Decode.decimal) == Json.Decode.expected("a number")
+## ```
+fun decimal(value : Json.Value) : Result<Decimal, Error> =
+    match value with
+    | Json.Number(n) ->
+        match
+            Json.spelling(n)
+            |> Decimal.from_string()
+        with
+        | Ok(number) -> Ok(number)
+        | Err(Decimal.InputTooLong) ->
+            expected(
+                "a number of at most "
+                    <> Int.to_string(Decimal.max_input_length)
+                    <> " characters"
+            )
+        | Err(Decimal.TooLarge) ->
+            expected(
+                "a number with magnitude below 1e"
+                    <> Int.to_string(Decimal.max_whole_digits)
+            )
+        | Err(Decimal.TooPrecise) ->
+            expected(
+                "a number needing at most "
+                    <> Int.to_string(Decimal.max_places)
+                    <> " decimal places"
+            )
+        | Err(_) -> expected("a number")
+        end
+    | _ -> expected("a number")
     end
 
 

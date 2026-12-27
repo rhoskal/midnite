@@ -7,6 +7,7 @@
 - [Clock](Clock.md): Read the wall clock.
 - [Console](Console.md): Lines of text on the console.
 - [Date](Date.md): Calendar dates without a time of day or a time zone.
+- [Decimal](Decimal.md): Exact decimal numbers with explicit rounding.
 - [Env](Env.md): Read individual environment variables.
 - [File](File.md): Directories and UTF-8 text files.
 - [Float64](Float64.md): Approximate binary arithmetic for measurements and numerical work.

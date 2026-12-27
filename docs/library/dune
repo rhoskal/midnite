@@ -55,6 +55,11 @@
 (rule
  (alias runtest)
  (action
+  (diff Decimal.md generated/Decimal.md)))
+
+(rule
+ (alias runtest)
+ (action
   (diff Env.md generated/Env.md)))
 
 (rule

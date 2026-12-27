@@ -10,6 +10,7 @@ module Json exposing
     ( Error(..)
     , Numeral
     , Value(..)
+    , decimal
     , describe
     , int
     , parse
@@ -19,6 +20,7 @@ module Json exposing
     )
 
 import Char
+import Decimal exposing (Decimal)
 import Int
 import List
 import Option exposing (Option(..))
@@ -79,6 +81,18 @@ fun spelling(numeral : Numeral) : String =
 ## ```
 fun int(n : Int) : Value =
     Number(Numeral(Int.to_string(n)))
+
+
+## Make a JSON number from a `Decimal` without rounding. This uses the
+## spelling from `Decimal.to_string`, not the spelling it was read from.
+##
+## ```
+## Decimal.from_string("9007199254740993.2500")
+##   |> Result.map(Json.decimal)
+##   |> Result.map(Json.to_string) == Ok("9007199254740993.25")
+## ```
+fun decimal(n : Decimal) : Value =
+    Number(Numeral(Decimal.to_string(n)))
 
 
 ## Where and why parsing failed. Lines and columns count from one.

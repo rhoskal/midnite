@@ -12,6 +12,7 @@ and a tree of the whole document. Limit the size of untrusted inputs.
 - `Error`: Where and why parsing failed. Lines and columns count from one. A column counts source characters, not bytes. CR, LF and CRLF each start one new line.
 - `Numeral`: The spelling of a valid JSON number, even one outside the range of `Int` or `Float64`. Equality compares spellings, not numeric values.
 - `Value`: A JSON value. An object keeps its members in order, including repeated names. Both order and repetition count for equality.
+- `decimal`: Make a JSON number from a `Decimal` without rounding. This uses the spelling from `Decimal.to_string`, not the spelling it was read from.
 - `describe`: The line, column and explanation. A caller can put a file name in front.
 - `int`: Make a JSON number from an `Int`. For other spellings use `parse`.
 - `parse`: Read exactly one JSON value, with at most 256 nested arrays and objects. Only space, tab, CR and LF count as white space. A surrogate escape must be part of a pair representing one Unicode character.
@@ -69,6 +70,21 @@ names. Both order and repetition count for equality.
 ```
 Json.parse("{\"a\":true,\"a\":null}") ==
   Ok(Json.Object([Pair("a", Json.Boolean(True)), Pair("a", Json.Null)]))
+```
+
+## `decimal`
+
+```midnite
+fun decimal(n : Decimal) : Value
+```
+
+Make a JSON number from a `Decimal` without rounding. This uses the
+spelling from `Decimal.to_string`, not the spelling it was read from.
+
+```
+Decimal.from_string("9007199254740993.2500")
+  |> Result.map(Json.decimal)
+  |> Result.map(Json.to_string) == Ok("9007199254740993.25")
 ```
 
 ## `describe`

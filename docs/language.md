@@ -32,8 +32,8 @@ In the compiler repository, use `just run` in place of `midnite`.
   [Declarations](#declarations) · [Named arguments](#named-arguments) ·
   [Expressions](#expressions) · [Functions as values](#functions-as-values) ·
   [Operators](#operators) · [Pipes](#the-pipe-operator)
-- **Data:** [Types and literals](#types-and-literals) · [Bytes](#bytes) ·
-  [Type declarations](#type-declarations) · [Fields](#fields) ·
+- **Data:** [Types and literals](#types-and-literals) · [Exact decimals](#exact-decimals) ·
+  [Bytes](#bytes) · [Type declarations](#type-declarations) · [Fields](#fields) ·
   [Pattern matching](#pattern-matching) · [Fallible bindings](#fallible-bindings) ·
   [Type inference](#type-inference) · [Constraints](#constraints)
 - **Organising a program:** [Modules](#modules) · [Standard library](#the-standard-library) ·
@@ -414,6 +414,45 @@ of your own, [leave room for intermediate results](library/Int.Wide.md#max_digit
 another rule to round to a whole number. `W.to_int` gives `None` if the
 result won't fit back into an `Int`.
 
+### Exact decimals
+
+Use [`Decimal`](library/Decimal.md) when a number such as a price per unit
+must keep its exact decimal value until you choose to round it. Read the
+original digits, not a `Float64` approximation:
+
+```midnite
+import Decimal as D
+import Rounding
+
+
+fun line_total(price, quantity) =
+    let
+        Ok(each) <- D.from_string(price)
+        Ok(total) <- D.multiply(each, D.from_int(quantity))
+    in
+    D.to_units(total, ~places = 2, ~rounding = Rounding.NearestEven)
+
+
+main = line_total("1.025", 3)
+```
+
+This gives `Ok(308)` cents. Rounding each item first would give 306 cents.
+For a posted amount, keep the currency and the integer count of its units.
+`D.from_units(308, ~places = 2)` gives the same result as `D.from_string("3.08")`.
+
+- `D.add`, `D.subtract` and `D.multiply` give an exact result or an error.
+  Each result must fit: up to 900 digits before the point and 1,100 places
+  after it, not counting redundant fractional zeros. `D.from_string` also
+  limits the input to 8,192 characters, including any sign and exponent.
+- `D.divide(x, y, ~places = 2, ~rounding = Rounding.Exact)` refuses even
+  one eighth: `0.125` needs three places. Choose another
+  [rule](library/Rounding.md) to round once to the final places. `D.round`
+  does the same for a number you already have.
+- Equality and order are numerical. `1.0` and `1.00` give the same map key,
+  and there is one zero. `D.to_string` writes the number without an exponent
+  or trailing fractional zeros. To pad to two places or refuse extra digits,
+  use `D.to_fixed(x, ~places = 2, ~rounding = Rounding.Exact)`.
+
 ### Approximate numbers
 
 Use [`Float64`](library/Float64.md) for measurements and numerical work
@@ -476,6 +515,10 @@ accepts `_` or `f64`. Unlike a source literal, a number in text can be
 `"Infinity"` and `"NaN"` give `None`. `Float64.from_string` rounds like a
 literal, to nearest with ties to even. `Float64.to_string` writes finite
 numbers so that reading them back preserves the value, including `"-0.0"`.
+
+[`Decimal.from_string`](#exact-decimals) accepts the same form of digits,
+point and exponent, but gives a `Result` and never rounds. For example,
+`"1e400"` fits in a `Decimal` but not in a `Float64`.
 
 ### Strings
 
@@ -1396,6 +1439,11 @@ member order and repeated names. In `Json.Number(n)`, `n` is a `Json.Numeral`.
 range of `Int` or `Float64`. Equality compares spellings, so `1`, `1.0`
 and `1e0` are distinct. Write compact JSON with `Json.to_string` or indent
 it with `Json.pretty(value, ~indent = 2)`.
+
+For [decimal arithmetic](#exact-decimals), `Json.Decode.decimal` reads a
+number directly from its digits. `Json.decimal` writes a number, not a
+quoted string. The value survives the round trip but its spelling can
+change: `1.00e2` becomes `100`.
 
 For a known shape, pass a reader to `Json.Decode.parse`. A reader is a
 pure function that takes a `Json.Value` and returns a `Result`. If you

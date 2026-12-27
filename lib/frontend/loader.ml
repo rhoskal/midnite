@@ -50,6 +50,7 @@ let reserved =
     "Clock";
     "Console";
     "Date";
+    "Decimal";
     "Env";
     "File";
     "Function";

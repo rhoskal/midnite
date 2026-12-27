@@ -2284,6 +2284,76 @@ let () =
                "import Int.Wide as W\n\
                 main = W.divide(W.from_int(2), W.from_int(2), Exact)");
         ] );
+      ( "Decimal",
+        [
+          test_case "Decimal needs an import" `Quick
+            (rejects "1:8: the module `Decimal` is not imported"
+               "main = Decimal.from_int(0)");
+          test_case "the limits, conversions and arithmetic" `Quick
+            (library_functions "Decimal"
+               ~constructors:
+                 [
+                   "InputTooLong";
+                   "InvalidFormat";
+                   "TooPrecise";
+                   "TooLarge";
+                   "InvalidPlaces";
+                   "DivisionByZero";
+                   "Inexact";
+                   "IntOverflow";
+                 ]
+               [
+                 ("max_input_length", "Int");
+                 ("max_places", "Int");
+                 ("max_whole_digits", "Int");
+                 ("from_int", "(Int) -> Decimal.Decimal");
+                 ( "from_units",
+                   "(Int, Int) -> Result<Decimal.Decimal, Decimal.Error>" );
+                 ( "from_string",
+                   "(String) -> Result<Decimal.Decimal, Decimal.Error>" );
+                 ( "to_int",
+                   "(Decimal.Decimal, Rounding.Mode) -> Result<Int, \
+                    Decimal.Error>" );
+                 ( "to_units",
+                   "(Decimal.Decimal, Int, Rounding.Mode) -> Result<Int, \
+                    Decimal.Error>" );
+                 ("to_string", "(Decimal.Decimal) -> String");
+                 ( "to_fixed",
+                   "(Decimal.Decimal, Int, Rounding.Mode) -> Result<String, \
+                    Decimal.Error>" );
+                 ("abs", "(Decimal.Decimal) -> Decimal.Decimal");
+                 ("negate", "(Decimal.Decimal) -> Decimal.Decimal");
+                 ( "add",
+                   "(Decimal.Decimal, Decimal.Decimal) -> \
+                    Result<Decimal.Decimal, Decimal.Error>" );
+                 ( "subtract",
+                   "(Decimal.Decimal, Decimal.Decimal) -> \
+                    Result<Decimal.Decimal, Decimal.Error>" );
+                 ( "multiply",
+                   "(Decimal.Decimal, Decimal.Decimal) -> \
+                    Result<Decimal.Decimal, Decimal.Error>" );
+                 ( "divide",
+                   "(Decimal.Decimal, Decimal.Decimal, Int, Rounding.Mode) -> \
+                    Result<Decimal.Decimal, Decimal.Error>" );
+                 ( "round",
+                   "(Decimal.Decimal, Int, Rounding.Mode) -> \
+                    Result<Decimal.Decimal, Decimal.Error>" );
+               ]);
+          test_case "only the library can build a coefficient and scale" `Quick
+            (rejects "2:10: the constructor `Decimal` is private to `Decimal`"
+               "import Decimal as D\nmain = D.Decimal(1, -1)");
+          test_case "the scale of a division is named" `Quick
+            (hints "write `~places = …`"
+               "import Decimal as D\n\
+                import Rounding\n\
+                main = D.divide(D.from_int(1), D.from_int(8), 2, ~rounding = \
+                Rounding.Exact)");
+          test_case "the rounding rule is named too" `Quick
+            (hints "write `~rounding = …`"
+               "import Decimal as D\n\
+                import Rounding\n\
+                main = D.round(D.from_int(1), Rounding.Exact, ~places = 2)");
+        ] );
       ( "Bitwise",
         [
           test_case "Bitwise needs an import" `Quick
@@ -2506,6 +2576,7 @@ let () =
                [
                  ("spelling", "(Json.Numeral) -> String");
                  ("int", "(Int) -> Json.Value");
+                 ("decimal", "(Decimal.Decimal) -> Json.Value");
                  ("describe", "(Json.Error) -> String");
                  ("parse", "(String) -> Result<Json.Value, Json.Error>");
                  ("to_string", "(Json.Value) -> String");
@@ -2538,6 +2609,9 @@ main = Json.Numeral("0,true")|});
                  ("text", "(Json.Value) -> Result<String, Json.Decode.Error>");
                  ("bool", "(Json.Value) -> Result<Bool, Json.Decode.Error>");
                  ("int", "(Json.Value) -> Result<Int, Json.Decode.Error>");
+                 ( "decimal",
+                   "(Json.Value) -> Result<Decimal.Decimal, Json.Decode.Error>"
+                 );
                  ( "nullable",
                    "(Json.Value, (Json.Value) -> Result<a, Json.Decode.Error>) \
                     -> Result<Option<a>, Json.Decode.Error>" );

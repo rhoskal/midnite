@@ -14,6 +14,7 @@ failure with `<-`.
 - `Fields`: The members of one object. Only requested keys are checked for duplicates. Each lookup can walk all the members. As with `Json.Object`, both order and repetition count for equality.
 - `array`: Read an array in order. Stop at the first failing element.
 - `bool`: Read only `true` or `false`, not strings or numeric flags.
+- `decimal`: Read a JSON number exactly, including fractions and exponents. Reject strings and numbers outside the limits of `Decimal.from_string`.
 - `defaulted`: Use `fallback` only when the key is absent, never when reading failed.
 - `describe`: Show a source position for a syntax error or a path from `$` for a reader error. Quote keys that could look like paths.
 - `expected`: Fail a custom reader. Give the words after "expected". The enclosing readers supply the path.
@@ -92,6 +93,20 @@ Read only `true` or `false`, not strings or numeric flags.
 ```
 Json.Decode.parse("false", Json.Decode.bool) == Ok(False)
 Json.Decode.parse("1", Json.Decode.bool) == Json.Decode.expected("a boolean")
+```
+
+## `decimal`
+
+```midnite
+fun decimal(value : Json.Value) : Result<Decimal, Error>
+```
+
+Read a JSON number exactly, including fractions and exponents. Reject
+strings and numbers outside the limits of `Decimal.from_string`.
+
+```
+Json.Decode.parse("1.25e2", Json.Decode.decimal) == Ok(Decimal.from_int(125))
+Json.Decode.parse("\"42\"", Json.Decode.decimal) == Json.Decode.expected("a number")
 ```
 
 ## `defaulted`

@@ -4,6 +4,8 @@ How to turn a fraction into a whole number.
 
 Write `import Rounding` and pass the rule where the rounding happens,
 as in `Int.mul_div(n, ~times = 3, ~over = 4, ~rounding = Rounding.NearestEven)`.
+For a `Decimal`, the rule applies to a count of units at the requested
+places. Rounding 1.245 to two places means rounding 124.5 hundredths.
 
 - `Mode`: A whole number stays as it is under every rule.
 
