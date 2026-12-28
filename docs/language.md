@@ -210,9 +210,11 @@ A file without a header is a **script**. It must define `main` as a value,
 not a function. `midnite run` prints that value unless it's a [command-line
 program](#command-line-programs). A `String` prints as plain text. Inside
 another value it keeps its quotes and escapes, as in `["a", "two\nlines"]`.
+Numbers print as their module's `to_string` writes them. For example,
+`Rational.fraction(6, ~over = -8)` prints `Ok(-3/4)`.
 [Binary data](#bytes) prints as a byte count and a short hexadecimal preview,
-not raw output. Constructors print with their data, including field names.
-A function inside a value prints as `<function>`.
+not raw output. Other constructors print with their data, including field
+names. A function inside a value prints as `<function>`.
 
 ### Predicates
 
@@ -2238,9 +2240,10 @@ omitted text or parts of a value. The search is bounded, so a very large or
 deep value may show only its outer shape. Long failure messages are
 shortened too.
 
-Tests show a wide integer as decimal digits. A value with private
-constructors appears by type, not by constructor. To see why two durations
-differ, for instance, compare their public millisecond counts.
+Tests show wide integers, decimals and fractions as numbers, just as
+`midnite run` does. Other values with private constructors appear by type,
+not by constructor. To see why two durations differ, for instance, compare
+their public millisecond counts.
 `Test.equal_by(actual, Float64.key, ~expected)` compares the
 [keys](#comparing) but shows the original numbers on failure. For a
 tolerance test, check a predicate instead.

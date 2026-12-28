@@ -49,8 +49,9 @@ fun equal(actual : a, ~expected : a) : Check<a> where a : Eq
 
 Check that `actual` equals `expected`, with the same comparison as `==`.
 
-For large values, the runner looks for a differing part to show. It
-shows opaque values by type, so compare public observations for more detail.
+For large values, the runner looks for a differing part to show. It prints
+wide integers, decimals and fractions as numbers. For other opaque values
+it shows the type, so compare public observations for more detail.
 
 ```
 Test.equal(Some(2), ~expected = Some(2)) == Test.Pass

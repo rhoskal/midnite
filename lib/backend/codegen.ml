@@ -1638,10 +1638,11 @@ let rec described ?(example = false) ~parameters (ty : Type_checker.ty) :
           Js.String "Unknown"
       | None -> invalid_arg "Codegen: a type variable that is not a parameter")
 
-(* The declared types that a value of one of [types] can hold, as [$show]
-   reads them, by the names that [printed] writes them with. *)
+(* The standard modules whose printers the runner needs and the table that
+   [$show] reads, using the names in [printed]. Follow the types of fields,
+   not function signatures: a function always prints as [<function>]. *)
 let shown_types ?(for_test = false) (printed : Type_checker.printed_type list)
-    (types : Type_checker.ty list) : Js.expr =
+    (types : Type_checker.ty list) : string list * Js.expr =
   let visible (ty : Type_checker.printed_type) =
     match ty.form with
     | Constructors (By_name, _) when for_test -> None
@@ -1650,10 +1651,7 @@ let shown_types ?(for_test = false) (printed : Type_checker.printed_type list)
   let reached = Hashtbl.create 16 in
   let rec reach (ty : Type_checker.ty) =
     match ty with
-    | Int | Float64 _ | String | Char | Bytes | Variable _ -> ()
-    | Function (parameters, _, result) ->
-        List.iter reach parameters;
-        reach result
+    | Int | Float64 _ | String | Char | Bytes | Variable _ | Function _ -> ()
     | Named (identifier, arguments) ->
         List.iter reach arguments;
         if not (Hashtbl.mem reached identifier) then begin
@@ -1667,7 +1665,7 @@ let shown_types ?(for_test = false) (printed : Type_checker.printed_type list)
                       (fun (constructor : Type_checker.printed_constructor) ->
                         List.iter reach constructor.arguments)
                       constructors
-                | Some (Foreign_type _) | None -> ())
+                | Some (Foreign_type _ | Standard_text _) | None -> ())
             printed
         end
   in
@@ -1681,6 +1679,7 @@ let shown_types ?(for_test = false) (printed : Type_checker.printed_type list)
     in
     (c.carried, Js.Array (Js.String c.written :: parts :: names))
   in
+  let printers = ref [] in
   let describe (ty : Type_checker.printed_type) =
     if not (Hashtbl.mem reached ty.written) then None
     else
@@ -1694,12 +1693,16 @@ let shown_types ?(for_test = false) (printed : Type_checker.printed_type list)
             in
             Js.Object
               (flags @ List.map (constructor ty.type_parameters) constructors)
+        | Some (Standard_text owner) ->
+            printers := owner :: !printers;
+            Js.Member (Js.Ident (namespace owner), "to_string")
         | Some (Foreign_type "Int.Wide.Wide") -> Js.Ident "String"
         | Some (Foreign_type _) | None -> Js.String ("<" ^ ty.written ^ ">")
       in
       Some (ty.written, description)
   in
-  Js.Object (List.filter_map describe printed)
+  let table = Js.Object (List.filter_map describe printed) in
+  (!printers, table)
 
 (* The requested helpers and their dependencies, in definition order. *)
 let helpers_for needs =
@@ -1714,6 +1717,14 @@ let helpers_for needs =
 let helper_sources helpers =
   List.map (fun helper -> Js.Raw (Runtime.source helper)) helpers
 
+(* A runner can be the only caller of a library function. Import each such
+   module once and give [sources] the same roots so it emits their files. *)
+let make_runner ~roots ~imports comment body =
+  let roots = List.sort_uniq String.compare roots in
+  let library name = (namespace name, "./" ^ standard_file name) in
+  let imports = Js.Import (imports @ List.map library roots) in
+  (roots, Js.to_string (Js.Comment comment :: imports :: body))
+
 (* What the runner calls the ES module of the entry. *)
 let entry_namespace = "$entry"
 
@@ -1725,11 +1736,10 @@ let print_main ~entry (checked : Type_checker.program) =
   in
   let main = Js.Member (Js.Ident entry_namespace, "main") in
   let float_to_string = Js.Ident (Runtime.name Runtime.Float_to_string) in
-  (* A [main] that is a [String] is what the program has to say, so the text
-     itself is printed. Anything else is printed the way it is written, a
-     string inside it included, and a [Char] on its own as well. Printing a
-     [Float64], on its own or inside another value, goes through the helper
-     that [Float64.to_string] compiles to. *)
+  let roots, types = shown_types checked.printed [ main_type ] in
+  (* A [String] on its own is the text the program has to say. Inside a
+     value it keeps its quotes. A [Float64] goes through the helper that
+     [Float64.to_string] compiles to in either position. *)
   let printed, needs =
     match main_type with
     | Int -> (Js.Call (Js.Ident "String", [ main ]), [])
@@ -1741,22 +1751,15 @@ let print_main ~entry (checked : Type_checker.program) =
     | (Named _ | Char | Bytes) as ty ->
         ( Js.Call
             ( Js.Ident (Runtime.name Runtime.Show),
-              [
-                main;
-                described ~parameters:[] ty;
-                shown_types checked.printed [ ty ];
-              ] ),
+              [ main; described ~parameters:[] ty; types ] ),
           [ Runtime.Show ] )
     | Function _ -> invalid_arg "Codegen: main cannot be a function"
     | Variable _ -> invalid_arg "Codegen: the type of main is not known"
   in
-  Js.to_string
-    ([
-       Js.Comment
-         "Prints the `main` of a program that the Midnite compiler made.";
-       Js.Import [ (entry_namespace, "./" ^ entry) ];
-     ]
-    @ helper_sources (helpers_for needs)
+  make_runner ~roots
+    ~imports:[ (entry_namespace, "./" ^ entry) ]
+    "Prints the `main` of a program that the Midnite compiler made."
+    (helper_sources (helpers_for needs)
     @ [
         Js.Evaluate
           (Js.Call (Js.Member (Js.Ident "console", "log"), [ printed ]));
@@ -1847,9 +1850,7 @@ let run_main ~entry (action : Type_checker.action) =
   in
   let selected = List.map supply action.requires in
   let roots =
-    "Cli"
-    :: (List.concat_map (fun (_, provider) -> provider.library) selected
-       |> List.sort_uniq String.compare)
+    "Cli" :: List.concat_map (fun (_, provider) -> provider.library) selected
   in
   (* Listen exposes no operations. Its one host slot can only be called by
      the library's [prepare], which receives no application callback. *)
@@ -1864,11 +1865,13 @@ let run_main ~entry (action : Type_checker.action) =
   let imports =
     let needs helper = List.mem helper helpers in
     let input = needs Runtime.Line_reader in
-    (if input || needs Runtime.Write_line then [ ("$fs", "node:fs") ] else [])
-    @ (if input then [ ("$tty", "node:tty") ] else [])
-    @ (if input || needs Runtime.Host_request then [ ("$net", "node:net") ]
-       else [])
-    @ List.map (fun name -> (namespace name, "./" ^ standard_file name)) roots
+    let node name used =
+      if used then [ ("$" ^ name, "node:" ^ name) ] else []
+    in
+    [ (entry_namespace, "./" ^ entry); ("$worker", "node:worker_threads") ]
+    @ node "fs" (input || needs Runtime.Write_line)
+    @ node "tty" input
+    @ node "net" (input || needs Runtime.Host_request)
   in
   let frame =
     let group (name, provider) =
@@ -1903,31 +1906,21 @@ let run_main ~entry (action : Type_checker.action) =
   let exit = Js.Ident "$exit" in
   let port = Js.Member (Js.Ident "$worker", "parentPort") in
   let report = Js.Member (port, "postMessage") in
-  ( roots,
-    Js.to_string
-      ([
-         Js.Comment "Runs the command-line program in `main`.";
-         Js.Import
-           ((entry_namespace, "./" ^ entry)
-           :: ("$worker", "node:worker_threads")
-           :: imports);
-       ]
-      @ helper_sources helpers
-      @ [
-          Js.Const ("$exit", answer);
-          Js.If
-            ( built_by exit "Failure",
-              [
-                Js.Evaluate (Js.Call (report, [ Js.Member (exit, field_at 0) ]));
-              ],
-              [] );
-        ]) )
+  make_runner ~roots ~imports "Runs the command-line program in `main`."
+    (helper_sources helpers
+    @ [
+        Js.Const ("$exit", answer);
+        Js.If
+          ( built_by exit "Failure",
+            [ Js.Evaluate (Js.Call (report, [ Js.Member (exit, field_at 0) ])) ],
+            [] );
+      ])
 
 let generate_run ~entry (checked : Type_checker.program) =
   Diagnostics.catch (fun () ->
       let roots, runner =
         match checked.action with
-        | None -> ([], print_main ~entry checked)
+        | None -> print_main ~entry checked
         | Some action -> run_main ~entry action
       in
       (compile ~entry_in_place:false ~roots checked, runner))
@@ -2037,9 +2030,11 @@ let generate_tests (checked : Type_checker.program)
     (tests : Type_checker.test list) =
   Diagnostics.catch (fun () ->
       let entry = module_file (List.hd (List.rev checked.modules)) in
-      let compiled = compile ~entry_in_place:true ~roots:[] checked in
       let payloads =
         List.map (fun (test : Type_checker.test) -> test.payload) tests
+      in
+      let printers, types =
+        shown_types ~for_test:true checked.printed payloads
       in
       let case (test : Type_checker.test) =
         Js.Array
@@ -2048,21 +2043,19 @@ let generate_tests (checked : Type_checker.program)
             described ~parameters:[] test.payload;
           ]
       in
-      let runner =
-        Js.to_string
-          ([
-             Js.Comment "Runs a test suite that the Midnite compiler made.";
-             Js.Import [ (entry_namespace, "./" ^ entry) ];
-           ]
-          @ helper_sources (helpers_for [ Runtime.Difference ])
+      let roots, runner =
+        make_runner ~roots:printers
+          ~imports:[ (entry_namespace, "./" ^ entry) ]
+          "Runs a test suite that the Midnite compiler made."
+          (helper_sources (helpers_for [ Runtime.Difference ])
           @ [
               Js.Raw run_checks;
-              Js.Const
-                ("$types", shown_types ~for_test:true checked.printed payloads);
+              Js.Const ("$types", types);
               Js.Const ("$tests", Js.Array (List.map case tests));
               Js.Raw run_tests;
             ])
       in
+      let compiled = compile ~entry_in_place:true ~roots checked in
       { runner; modules = (entry, compiled.entry) :: compiled.modules })
 
 let run_examples =
@@ -2095,29 +2088,31 @@ let examples_runner (examples : Type_checker.examples list) =
         | Are_equal { compared; _ } -> Some compared)
       examples.each
   in
-  Js.to_string
-    ([
-       Js.Comment
-         "Runs the examples of a program that the Midnite compiler made.";
-       Js.Import
-         (List.map
-            (fun (namespace, _, (examples : Type_checker.examples)) ->
-              (namespace, "./" ^ examples_file examples.of_module))
-            numbered);
-     ]
-    @ helper_sources (helpers_for [ Runtime.Difference ])
-    @ [ Js.Raw run_checks ]
-    (* The types that the sides of the examples of a module are made of, by
-       the names that those examples write them with. *)
-    @ List.filter_map
-        (fun (_, types, (examples : Type_checker.examples)) ->
-          match compared examples with
-          | [] -> None
-          | compared ->
-              Some
-                (Js.Const
-                   (types, shown_types ~for_test:true examples.printed compared)))
-        numbered
+  (* Each module's examples have their own names for types, but the
+     printers belong to the same runner. *)
+  let printers, tables =
+    List.filter_map
+      (fun (_, types, (examples : Type_checker.examples)) ->
+        match compared examples with
+        | [] -> None
+        | compared ->
+            let printers, table =
+              shown_types ~for_test:true examples.printed compared
+            in
+            Some (printers, Js.Const (types, table)))
+      numbered
+    |> List.split
+  in
+  let imports =
+    List.map
+      (fun (namespace, _, (examples : Type_checker.examples)) ->
+        (namespace, "./" ^ examples_file examples.of_module))
+      numbered
+  in
+  make_runner ~roots:(List.concat printers) ~imports
+    "Runs the examples of a program that the Midnite compiler made."
+    (helper_sources (helpers_for [ Runtime.Difference ])
+    @ [ Js.Raw run_checks ] @ tables
     @ [
         Js.Const
           ( "$examples",
@@ -2162,8 +2157,9 @@ let generate_examples (checked : Type_checker.program)
           (fun (examples : Type_checker.examples) -> examples.file)
           examples
       in
+      let roots, runner = examples_runner examples in
       {
-        runner = examples_runner examples;
+        runner;
         modules =
           List.map
             (fun ((file : Type_checker.checked), source) ->
@@ -2175,5 +2171,5 @@ let generate_examples (checked : Type_checker.program)
               with
               | Some examples -> (examples_file examples.of_module, source)
               | None -> (module_file file, source))
-            (sources ~roots:[] ~others:modules ~down (modules @ files));
+            (sources ~roots ~others:modules ~down (modules @ files));
       })

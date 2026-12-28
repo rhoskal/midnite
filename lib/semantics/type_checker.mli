@@ -400,6 +400,9 @@ type printed_form =
   | Foreign_type of string
       (** A backend-supplied type without constructors. The fully qualified name
           identifies it even when the entry calls it something else. *)
+  | Standard_text of string
+      (** Use the named standard module's [to_string] for a number's bounded
+          public spelling, including in test failures. *)
 
 type printed_type = {
   written : string;  (** The type, as the entry writes it. *)

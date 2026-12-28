@@ -660,7 +660,7 @@ function $show(value, type, types, limit = Infinity) {
     }
     const constructors = types[type[0]];
     if (typeof constructors === "string") return write(constructors);
-    // A foreign type can supply a bounded public spelling instead of tags.
+    // An exact number has a bounded public spelling instead of tags.
     if (typeof constructors === "function") return write(constructors(value));
     const [written, parts, names] = constructors[value.$];
     if (!write(written)) return false;

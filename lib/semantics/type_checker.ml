@@ -8047,6 +8047,7 @@ type test_display = By_name | As_a_whole | By_parts
 type printed_form =
   | Constructors of test_display * printed_constructor list
   | Foreign_type of string
+  | Standard_text of string
 
 type printed_type = {
   written : string;
@@ -8256,7 +8257,17 @@ let printed_types ~known_as ~(interfaces : interface Names.t) (env : env)
                 By_parts
               else By_name
             in
-            let written = view (module_name ^ "." ^ name) in
+            let known = module_name ^ "." ^ name in
+            let written = view known in
+            (* These standard numbers have bounded public spellings. Don't
+               call an arbitrary module's [to_string] to report a failure. *)
+            let representation constructors =
+              match known with
+              | ("Decimal.Decimal" | "Rational.Rational")
+                when interface.standard ->
+                  Standard_text module_name
+              | _ -> form written display constructors
+            in
             {
               written;
               type_parameters = declared.parameters;
@@ -8290,7 +8301,7 @@ let printed_types ~known_as ~(interfaces : interface Names.t) (env : env)
                                a function");
                     })
                   declared.constructors
-                |> form written display;
+                |> representation;
             })
           (Names.bindings interface.types))
       (Names.bindings interfaces)

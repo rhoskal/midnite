@@ -231,12 +231,10 @@ val generate_run :
     A [main] that is a [String] is printed as the text it is. Any other value is
     printed the way the entry would write it, such as [Some(Shape.Circle(1))] or
     [["a", "b"]]: a [String] inside it has its quotes and escapes, a [Char] has
-    them wherever it is, a [Float64] is written the way [Float64.to_string]
-    writes it, a [Wide] uses the digits of [Int.Wide.to_string], and a function
-    is printed as [<function>]. A [Bytes] value shows its length and a short
-    hexadecimal preview. A value of a type whose constructors the entry cannot
-    name is printed all the same, with the module of each constructor in front
-    of it.
+    them wherever it is, and a function is printed as [<function>]. A [Bytes]
+    value shows its length and a short hexadecimal preview. Numbers use their
+    public [to_string] spelling. For other declared types even constructors the
+    entry can't name are printed, with their module in front.
 
     The runner is a module of its own. It shares no scope with the program, so a
     program is free to define [console] or [process]. *)
@@ -285,7 +283,8 @@ type checks = {
     as described below. A missing record is a runner error, not a pass. A
     [different] record includes two values and optionally the path to the
     differing parts shown. Values use the client's spelling. Private
-    constructors stay hidden; a [Wide] shows its public decimal digits. *)
+    constructors stay hidden; numbers show the same public spelling as in
+    {!generate_run}. *)
 
 val sequence : checks list -> runnable
 (** [sequence batches] runs independent batches from {!generate_tests} and
