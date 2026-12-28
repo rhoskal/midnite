@@ -12,6 +12,9 @@
 ##  in Decimal.to_units(total, ~places = 2, ~rounding = Rounding.NearestEven))
 ##   == Ok(308)
 ## ```
+##
+## Use `Float64.Convert` to convert to or from `Float64`. Reading a finite
+## `Float64` this way gives its exact stored value, not its shortest spelling.
 module Decimal exposing
     ( Decimal
     , Error(..)

@@ -14,6 +14,9 @@ sixth to 0.17 cents first would change the posting.
  in Rational.to_int(total, ~rounding = Rounding.NearestEven)) == Ok(0)
 ```
 
+`Float64.Convert.to_rational` gives the exact fraction stored in a finite
+`Float64`. `Float64.Convert.from_rational` rounds the fraction once.
+
 - `Error`: `InputTooLong` means the whole text or either integer is too long. `InvalidFormat` means the text isn't an integer or a fraction. `TooManyDigits` means a reduced numerator or denominator exceeds `max_digits`. `DivisionByZero` also covers a zero denominator.
 - `Rational`: A fraction in lowest terms, with a positive denominator. Equality and order are numerical. Zero is always zero over one.
 - `abs`: The magnitude of the fraction.
@@ -304,6 +307,22 @@ decimal. `Inexact` comes before `DecimalOverflow`.
 (let Ok(x) <- Rational.fraction(1, ~over = 3)
  in Rational.to_decimal(x, ~places = 2, ~rounding = Rounding.NearestEven)
     |> Result.map(Decimal.to_string)) == Ok("0.33")
+```
+
+Only round between steps if the next step should use the saved value.
+A meter that saves its running total to two places gets 0.99 rather
+than 1 after adding a third three times.
+
+```
+(let
+   Ok(third) <- Rational.fraction(1, ~over = 3)
+   fun record(total) =
+     let Ok(next) <- Rational.add(total, third)
+     in Rational.to_decimal(next, ~places = 2, ~rounding = Rounding.NearestEven)
+        |> Result.map(Rational.from_decimal)
+   Ok(first) <- record(Rational.from_int(0))
+   Ok(second) <- record(first)
+ in record(second)) == Rational.fraction(99, ~over = 100)
 ```
 
 ## `to_int`

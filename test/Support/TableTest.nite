@@ -2,6 +2,7 @@ module Support.TableTest exposing
     ( empty
     , example_difference
     , first_difference
+    , key_difference
     , message
     )
 
@@ -44,6 +45,22 @@ fun example_difference() =
             )
     in
     Table.examples([Pair("", 0), Pair("a😀b", 4)], String.length)
+    |> Test.equal(~expected = mismatch)
+
+
+fun key_difference() =
+    let
+        mismatch =
+            Test.Different(
+                actual = Table.Row(index = 1, input = "red", output = "RED"),
+                expected = Table.Row(index = 1, input = "red", output = "Green")
+            )
+    in
+    Table.examples_by(
+        [Pair("blue", "Blue"), Pair("red", "Green")],
+        String.to_upper,
+        ~key = String.to_lower
+    )
     |> Test.equal(~expected = mismatch)
 
 

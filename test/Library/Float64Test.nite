@@ -3,6 +3,7 @@ module Library.Float64Test exposing
     , finite
     , integer_range
     , invalid_text
+    , long_midpoints
     , round_trip
     , rounding
     , spellings
@@ -94,6 +95,24 @@ fun spellings() =
         fn (text) ->
             F.from_string(text)
             |> Option.map(F.to_string)
+    )
+
+
+# The first two midpoints above one tie in opposite directions. A change
+# in the 53rd decimal place is enough to break each tie the other way.
+fun long_midpoints() =
+    let
+        first = "1.0000000000000001110223024625156540423631668090820312"
+        second = "1.0000000000000003330669073875469621270895004272460937"
+    in
+    Table.examples_by(
+        [ Pair(first <> "5", Some(1.0f64))
+        , Pair(first <> "6", Some(1.0000000000000002f64))
+        , Pair(second <> "4", Some(1.0000000000000002f64))
+        , Pair(second <> "5", Some(1.0000000000000004f64))
+        ],
+        F.from_string,
+        ~key = fn (x) -> Option.map(x, F.key)
     )
 
 
