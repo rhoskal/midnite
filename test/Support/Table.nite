@@ -2,9 +2,11 @@ module Support.Table exposing
     ( Row(..)
     , each
     , examples
+    , examples_by
     , row
     )
 
+import Function
 import Test
 
 
@@ -49,11 +51,16 @@ fun each(inputs, check) =
 
 # For a table of input/expected pairs, report just the input alongside the outputs.
 fun examples(cases, run) =
+    examples_by(cases, run, ~key = Function.identity)
+
+
+# Compare keys but keep the original outputs in the failing row.
+fun examples_by(cases, run, ~key) =
     let
         fun check(example, index) =
             let
                 Pair(input, expected) = example
             in
-            row(input, fn (x) -> Test.equal(run(x), ~expected), ~index)
+            row(input, fn (x) -> Test.equal_by(run(x), key, ~expected), ~index)
     in
     indexed(cases, check)

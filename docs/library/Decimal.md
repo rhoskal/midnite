@@ -15,6 +15,9 @@ to keep and what to do with the rest.
   == Ok(308)
 ```
 
+Use `Float64.Convert` to convert to or from `Float64`. Reading a finite
+`Float64` this way gives its exact stored value, not its shortest spelling.
+
 - `Decimal`: A finite number. Equality and order are numerical. Trailing fractional zeros don't count and there is just one zero. To keep a JSON number exactly as written, use `Json.Numeral` instead.
 - `Error`: `InputTooLong` and `InvalidFormat` concern the input text. `TooPrecise` and `TooLarge` concern the number after removing redundant zeros. If both limits are exceeded, `TooPrecise` comes first.
 - `abs`: The magnitude of a number.

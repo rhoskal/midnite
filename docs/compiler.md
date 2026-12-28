@@ -356,8 +356,17 @@ changes. The same applies to generated provider names.
   payload. Don't reassociate, replace a division with multiplication by a
   rounded reciprocal or contract a multiply and an addition into one rounding.
   Check the destination range **before** a native conversion to `Int`.
-  Test [text and integer boundaries](../test/Library/Float64Test.nite)
-  independently of arithmetic.
+  Test [integer conversions](../test/Library/Float64Test.nite) independently
+  of arithmetic.
+- Round [an exact fraction](../test/Library/Float64/ConvertTest.nite) to
+  binary64 once. For `1 / (2^53 + 1)` the nearest value is one step below
+  `2^-53`. Converting the denominator first loses that step.
+- Test [reading and writing numbers](language.md#reading-a-number) separately.
+  The JavaScript backend relies on `Number` and `String` for more than a
+  round trip. ECMAScript leaves a choice when [reading more than 20 significant
+  digits](https://tc39.es/ecma262/2025/multipage/abstract-operations.html#sec-roundmvresult)
+  and only recommends [choosing the nearest shortest decimal, ties to even](https://tc39.es/ecma262/2025/multipage/ecmascript-data-types-and-values.html#sec-numeric-types-number-tostring).
+  Midnite requires nearest with ties to even in both directions.
 - [Numerical predicates and data keys](language.md#comparing) make
   different choices about zeros and NaN. Don't infer an implementation
   of `Eq` from the representation, or skip a [selected comparison](../test/Language/BytesTest.nite)

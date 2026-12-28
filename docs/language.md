@@ -498,6 +498,14 @@ put the cut two samples late.
   `Q.to_string` writes `"-1/3"` for that value. Equality and order are
   numerical, so both spellings give the same map key.
 
+Suppose a meter must round its running total to two places after **each**
+reading. Save the decimal from
+`Q.to_decimal(total, ~places = 2, ~rounding = Rounding.NearestEven)` and
+start the next step with `Q.from_decimal(saved)`. Its denominator is at
+most 100, but [adding a third three times](library/Rational.md#to_decimal)
+now gives 0.99, not 1. If only the final total may be rounded, handle
+`Q.TooManyDigits` rather than changing the calculation.
+
 ### Approximate numbers
 
 Use [`Float64`](library/Float64.md) for measurements and numerical work

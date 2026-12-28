@@ -11,6 +11,9 @@
 ##    Ok(total) <- Rational.multiply(sixth, Rational.from_int(3))
 ##  in Rational.to_int(total, ~rounding = Rounding.NearestEven)) == Ok(0)
 ## ```
+##
+## `Float64.Convert.to_rational` gives the exact fraction stored in a finite
+## `Float64`. `Float64.Convert.from_rational` rounds the fraction once.
 module Rational exposing
     ( Error(..)
     , Rational
@@ -463,6 +466,22 @@ fun to_int(number : Rational, ~rounding : Rounding.Mode) : Result<Int, Error> =
 ## (let Ok(x) <- Rational.fraction(1, ~over = 3)
 ##  in Rational.to_decimal(x, ~places = 2, ~rounding = Rounding.NearestEven)
 ##     |> Result.map(Decimal.to_string)) == Ok("0.33")
+## ```
+##
+## Only round between steps if the next step should use the saved value.
+## A meter that saves its running total to two places gets 0.99 rather
+## than 1 after adding a third three times.
+##
+## ```
+## (let
+##    Ok(third) <- Rational.fraction(1, ~over = 3)
+##    fun record(total) =
+##      let Ok(next) <- Rational.add(total, third)
+##      in Rational.to_decimal(next, ~places = 2, ~rounding = Rounding.NearestEven)
+##         |> Result.map(Rational.from_decimal)
+##    Ok(first) <- record(Rational.from_int(0))
+##    Ok(second) <- record(first)
+##  in record(second)) == Rational.fraction(99, ~over = 100)
 ## ```
 fun to_decimal(
     number : Rational,
