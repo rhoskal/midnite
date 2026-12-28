@@ -2136,7 +2136,7 @@ type rule =
 let rule_of modules (op : Ast.binary_op) =
   match op with
   | Add | Sub | Mul | Div | Mod | Pow -> Fixed Int
-  | AddFloat64 | SubFloat64 | MulFloat64 | DivFloat64 ->
+  | AddFloat64 | SubFloat64 | MulFloat64 | DivFloat64 | PowFloat64 ->
       Fixed (Float64 modules.float64)
   | And | Or -> Fixed Types.bool
   | Concat -> Fixed String
@@ -2285,10 +2285,17 @@ let conversion_hint env (expr : Ast.expr) ~expected ~actual =
 let differ_hint =
   "`<>` joins two Strings; to test that two values differ, write `/=`"
 
-(* What to say about [operand] of [op], which is not of the type that [op]
-   works on. [beside] is the type of the other operand when [operand] is the
-   left one, the first to be checked, and the type can be found. *)
-let operand_hint env (op : Ast.binary_op) (operand : Ast.expr) ~beside ~expected
+(* Rounding an odd exponent to binary64 can even change the sign. *)
+let power_int_hint modules =
+  float64_hint modules (fun f ->
+      Printf.sprintf "for an Int exponent, use `%s.power_int(x, ~exponent = n)`"
+        f)
+
+(* On the left we can look ahead to the other operand's type if known.
+   An error on the right means the left has the expected type. *)
+type operand_side = Left of Types.t option | Right
+
+let operand_hint env (op : Ast.binary_op) (operand : Ast.expr) ~side ~expected
     ~actual =
   let symbol = Ast.binary_op_symbol op in
   match (resolve expected, resolve actual) with
@@ -2302,20 +2309,30 @@ let operand_hint env (op : Ast.binary_op) (operand : Ast.expr) ~beside ~expected
   | String, Named ("List", _) ->
       Some "`<>` joins Strings; use `++` to append lists"
   | String, other -> (
-      match (other, Option.map resolve beside) with
-      | Bytes, Some Bytes ->
+      match (other, side) with
+      | Bytes, Left (Some Bytes) ->
           Some
             "`<>` joins Strings; use `Bytes.concat([left, right])` to join \
              bytes"
-      | Float64 _, Some (Float64 _) ->
+      | Float64 _, Left (Some (Float64 _)) ->
           Some (float64_comparison env.modules ~op:NotEq Eq)
-      | _, (Some String | None) ->
+      | _, (Right | Left (Some String | None)) ->
           conversion_hint env operand ~expected ~actual:other
-      | _, Some _ ->
+      | _, Left (Some _) ->
           (* [a <> b], as SQL and OCaml write "not equal": neither side is a
              String, so nothing was meant to be joined. *)
           Some differ_hint)
+  | Float64 _, Int when op = PowFloat64 && side = Right ->
+      Some (power_int_hint env.modules)
+  | Float64 _, Int when op = PowFloat64 && side = Left (Some Int) ->
+      Some
+        "use `^` for two Ints, or `Int.checked_power(x, ~exponent = n)` to \
+         handle failure"
   | Float64 _, (Int | String) -> conversion_hint env operand ~expected ~actual
+  | Int, Float64 _ when op = Pow && side = Left (Some Int) ->
+      Some (power_int_hint env.modules)
+  | Int, Float64 _ when op = Pow && side = Right ->
+      Some "`^` takes an Int exponent; use `^.` for two Float64 values"
   | Int, Float64 _ ->
       Option.map
         (fun dotted ->
@@ -2327,6 +2344,7 @@ let operand_hint env (op : Ast.binary_op) (operand : Ast.expr) ~beside ~expected
         | Sub -> Some SubFloat64
         | Mul -> Some MulFloat64
         | Div -> Some DivFloat64
+        | Pow -> Some PowFloat64
         | _ -> None)
   | _ -> None
 
@@ -4879,22 +4897,26 @@ and infer_binary env (whole : Ast.expr) op (left : Ast.expr) (right : Ast.expr)
   in
   match rule_of env.modules op with
   | Fixed expected ->
-      let check_operand ~beside (operand : Ast.expr) =
+      let check_operand ?next (operand : Ast.expr) =
         let actual = infer env operand in
         unify_at env operand.location ~expected ~actual ~otherwise:(fun unmet ->
+            let side =
+              match next with
+              | Some expr -> Left (Option.map resolve (type_of expr))
+              | None -> Right
+            in
             Diagnostics.fail operand.location
               ?hint:
                 (first_hint
                    [
-                     operand_hint env op operand ~beside:(beside ()) ~expected
-                       ~actual;
+                     operand_hint env op operand ~side ~expected ~actual;
                      mismatch_hint env operand unmet ~expected ~actual;
                    ])
               (Printf.sprintf "`%s` needs %s on each side, but this is %s"
                  symbol (a expected) (a actual)))
       in
-      check_operand ~beside:(fun () -> type_of right) left;
-      check_operand ~beside:(fun () -> None) right;
+      check_operand ~next:right left;
+      check_operand right;
       expected
   | In_front ->
       let element = joined env left.location (infer env left) in
@@ -5296,6 +5318,10 @@ and infer_call ?expected ?(piped : Ast.expr option) env (at : Location.t)
           (* The function that does the same for what is given. *)
           let twin =
             match (imported_function, resolve argument_type) with
+            | Some ("Float64", "power", _), Int when index = 1 ->
+                Some (power_int_hint env.modules)
+            | Some ("Float64", "power_int", _), Float64 _ when index = 1 ->
+                Some "for a Float64 exponent, use `x ^. y`"
             | ( Some (("Int" | "Float64" | "Char"), "to_string", written),
                 ((Int | Float64 _ | Char) as given) ) ->
                 let write owner =

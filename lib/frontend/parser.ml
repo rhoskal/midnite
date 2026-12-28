@@ -204,12 +204,6 @@ let peek parser =
   | Token.Dot ->
       Diagnostics.fail parser.current.location "unexpected character `.`"
   | Token.DotDot -> Diagnostics.fail parser.current.location not_a_range
-  | PowerDot ->
-      Diagnostics.fail parser.current.location
-        ~hint:
-          "`^` is for Ints; Float64 has a `sqrt` function but no general power \
-           operation"
-        "`^.` is reserved, not an arithmetic operator"
   | _ -> parser.current
 
 (* Only after a prefix minus, in an expression or a pattern, can the
@@ -516,6 +510,7 @@ let infix_operator (kind : Token.token_kind) =
   | Div -> Some (Ast.Div, 19, 20)
   | Mod -> Some (Ast.Mod, 19, 20)
   | Power -> Some (Ast.Pow, 24, 23)
+  | PowerDot -> Some (Ast.PowFloat64, 24, 23)
   | _ -> None
 
 let not_power = 7
@@ -1466,11 +1461,14 @@ and parse_prefix parser : Ast.expr =
                       to use the smallest Int as the base"
                      next.lexeme)
                 message
-          | LParen | Dot -> Diagnostics.fail next.location message
+          | PowerDot | LParen | Dot -> Diagnostics.fail next.location message
           | _ -> ());
           Ast.mk
             (Location.merge tok.location next.location)
             (Ast.Int Int64.min_int)
+      | Float64 _ when (peek_second parser).kind = PowerDot ->
+          (* Like [-2 ^ 2], [-2.0f64 ^. 2.0f64] negates the whole power. *)
+          prefix Ast.NegateFloat64 negate_power
       | Float64 value ->
           read parser;
           Ast.mk

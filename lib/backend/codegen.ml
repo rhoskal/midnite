@@ -253,6 +253,7 @@ let binary context (op : Ast.binary_op) left right =
   | SubFloat64 -> operator Subtract
   | MulFloat64 -> operator Multiply
   | DivFloat64 -> operator Divide
+  | PowFloat64 -> call Float_power
   | Eq -> operator StrictEqual
   | NotEq -> operator StrictNotEqual
   | Lt -> operator Less
@@ -412,6 +413,8 @@ let foreign_calls : (string * (context -> Js.expr list -> Js.expr)) list =
       fun context -> function
         | [ x ] -> unary context NegateFloat64 x
         | _ -> invalid_arg "Codegen: Float64.negate takes one argument" );
+    ("Float64.power", infix PowFloat64);
+    ("Float64.power_int", runtime Float_power);
     ("Float64.sqrt", math "sqrt");
     ("Float64.abs", math "abs");
     ("Float64.equal?", js_binary StrictEqual);

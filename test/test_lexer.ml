@@ -1725,7 +1725,8 @@ let test_division_and_power_spellings () =
      start a comment"
     (error_message "//");
   check string "double star"
-    "`**` is not an operator in Midnite; write `^` for Int powers"
+    "`**` is not an operator in Midnite; write `^` for Int powers or `^.` for \
+     Float64 powers"
     (error_message "**");
   (* The operators that start the same way are unaffected. *)
   check (list string) "kinds"

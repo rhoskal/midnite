@@ -15,6 +15,7 @@ type binary_op =
   | SubFloat64
   | MulFloat64
   | DivFloat64
+  | PowFloat64
   | Eq
   | NotEq
   | Lt
@@ -258,6 +259,7 @@ let binary_op_symbol op =
   | SubFloat64 -> "-."
   | MulFloat64 -> "*."
   | DivFloat64 -> "/."
+  | PowFloat64 -> "^."
   | Eq -> "=="
   | NotEq -> "/="
   | Lt -> "<"

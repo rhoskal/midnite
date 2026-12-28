@@ -376,6 +376,46 @@ changes. The same applies to generated provider names.
   every append in [`Json.quoted`](../stdlib/Json.nite) would copy about 20 GB
   for the CLI test's 100,000 moons, just 400 KB of text.
 
+### Rounding a power
+
+[`^.` and `Float64.power`](library/Float64.md#power) take the exact values
+of two binary64 operands. `Float64.power_int` takes the exact signed count
+instead. Handle zeros, infinities, NaN and the domain and sign of a negative
+base **before** approximating a magnitude. For example, replacing a half
+power by a square root changes the answer on negative zero and negative
+infinity. Check [powers](../test/Language/PowerTest.nite) independently of
+other arithmetic and of the host's `pow`.
+
+One way to get a portable result needs only integer arithmetic:
+
+1. For finite nonzero magnitudes `x` other than one, `|ln x|` is at least
+   `2^-53` (consider the two neighbours of one). At `|y| >= 2^63` the
+   exponent is even and `|y ln x| >= 1024`: the magnitude rounds to zero or
+   infinity. At `0 < |y| < 2^-64`, `|y ln x| <= 1074 ln(2) * 2^-64`, so
+   the answer rounds to one. This doesn't make a fractional power of a
+   negative finite base valid.
+2. Write the remaining exponent as `±k / 2^r` in lowest terms. Then
+   `k < 2^63` and `r <= 116`. Invert for a negative exponent, take `r`
+   square roots and raise to `k` by squaring. Keep the binary exponent
+   separate from the significand: it can exceed 64 bits but never needs
+   to make a shift or an allocation that large.
+3. Compute a lower and an upper bound, rounding outwards at every step.
+   A division remainder, an exact integer square root and the discarded
+   bits of a product suffice. Round both bounds directly to the final
+   binary64 spacing, including subnormals. If they disagree, start again
+   from the inputs with twice as many bits. Don't return a guess if the
+   runtime runs out of work space.
+
+Away from a midpoint the bounds converge into one rounding interval.
+At a midpoint, including half the least subnormal and the overflow boundary,
+the exact magnitude is an integer of at most 54 bits times a power of two.
+For a positive exponent this requires every prime exponent of the base to
+be divisible by `2^r`, since `k` is odd when `r > 0`. The roots are exact
+and no intermediate odd part is wider than the final one. For a negative
+exponent the base must itself be a power of two. So the initial 128 bits
+already resolve exact ties. That isn't a bound on the precision needed
+**near** a tie.
+
 ## Predictable space
 
 Strict evaluation tells us **when work happens**. For memory, ask **what

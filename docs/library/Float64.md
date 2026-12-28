@@ -19,7 +19,7 @@ and `Int.Wide`.
 - `Float64`: An IEEE 754 binary64 number. The nearest representable number to a decimal literal needn't be exactly the number you wrote.
 - `Key`: A key with `Eq` and `Comparable`. Negative zero comes immediately before positive zero. All NaNs share one key after positive infinity.
 - `abs`: The absolute value. Either zero gives positive zero.
-- `add`: Add two numbers, as in `left +. right`. Like subtraction, multiplication, division and square root, this rounds to the nearest representable result, breaking ties towards the one with an even last bit.
+- `add`: Add two numbers, as in `left +. right`. Like subtraction, multiplication, division, powers and square root, this rounds to the nearest representable result, breaking ties towards the one with an even last bit.
 - `at_most?`: Whether `left` is less than or equal to `right`. False if either is NaN.
 - `compare`: Compare two numbers. The two zeros tie. NaN is unordered.
 - `divide`: Divide `left` by `right`, as in `left /. right`. A nonzero finite number divided by zero gives an infinity whose sign depends on both operands, including the zero.
@@ -32,7 +32,9 @@ and `Int.Wide`.
 - `multiply`: Multiply two numbers, as in `left *. right`.
 - `nan?`: Whether `x` is NaN.
 - `negate`: Change the sign, even of zero, as in `-.x`.
-- `sqrt`: The square root. Negative zero stays negative zero. Numbers below zero give NaN.
+- `power`: Raise `base` to `exponent`, as in `base ^. exponent`. Round the power of the stored numbers once, to nearest with ties to even. For an `Int` exponent, use `power_int` instead.
+- `power_int`: Raise `base` to an `Int` power. The same rules as `power` apply, but the exponent stays exact even when `from_int` would round it. For a negative exponent, round only after taking the reciprocal.
+- `sqrt`: The square root. Negative zero stays negative zero, unlike raising it to the power `0.5f64`. Numbers below zero give NaN.
 - `subtract`: Subtract `right` from `left`, as in `left -. right`.
 - `to_int`: Round to an `Int` using the given rule. Like `truncate`, this gives `None` for a non-finite or out-of-range result. `Rounding.Exact` also gives `None` if the number has a fraction. It checks the number you have, not the digits it was read from.
 - `to_string`: Write the fewest significant digits that read back as the same finite number. If several decimals are that short, choose the one nearest the stored value. On a tie, choose an even last significant digit.
@@ -86,7 +88,7 @@ fun add(left : Float64, right : Float64) : Float64
 ```
 
 Add two numbers, as in `left +. right`. Like subtraction, multiplication,
-division and square root, this rounds to the nearest representable
+division, powers and square root, this rounds to the nearest representable
 result, breaking ties towards the one with an even last bit.
 
 ```
@@ -271,14 +273,63 @@ Change the sign, even of zero, as in `-.x`.
 Float64.to_string(Float64.negate(0.0f64)) == "-0.0"
 ```
 
+## `power`
+
+```midnite
+fun power(base : Float64, ~exponent : Float64) : Float64
+```
+
+Raise `base` to `exponent`, as in `base ^. exponent`. Round the power
+of the stored numbers once, to nearest with ties to even. For an `Int`
+exponent, use `power_int` instead.
+
+Apply these rules in order:
+
+- A zero exponent (of either sign) or a base of positive one gives
+  one. Otherwise a NaN input gives NaN.
+- For an infinite exponent, a base of magnitude one gives one. Positive
+  infinity as exponent gives positive infinity for magnitudes above one
+  and positive zero below one. Negative infinity reverses those results.
+- For a finite nonzero exponent, a zero base gives zero for a positive
+  exponent and infinity for a negative one. An infinite base does the
+  reverse. The result is negative only for a negative base (including
+  negative zero) and an odd integer exponent.
+- A finite base below zero needs an integer exponent or the result
+  is NaN. An odd exponent keeps the minus sign even when the answer
+  rounds to zero or infinity.
+
+One third isn't a binary fraction. Raising a negative number to the
+rounded value of a third doesn't take its cube root.
+
+```
+Float64.equal?(Float64.power(16.0f64, ~exponent = 0.25f64), 2.0f64)
+Float64.nan?((-8.0f64) ^. (1.0f64 /. 3.0f64))
+Float64.to_string((-0.0f64) ^. -3.0f64) == "-Infinity"
+```
+
+## `power_int`
+
+```midnite
+fun power_int(base : Float64, ~exponent : Int) : Float64
+```
+
+Raise `base` to an `Int` power. The same rules as `power` apply, but
+the exponent stays exact even when `from_int` would round it. For a
+negative exponent, round only after taking the reciprocal.
+
+```
+Float64.equal?(Float64.power_int(-1.0f64, ~exponent = 9_007_199_254_740_993), -1.0f64)
+Float64.equal?(Float64.power_int(2.0f64, ~exponent = -1074), 5.0e-324f64)
+```
+
 ## `sqrt`
 
 ```midnite
 fun sqrt(x : Float64) : Float64
 ```
 
-The square root. Negative zero stays negative zero. Numbers below
-zero give NaN.
+The square root. Negative zero stays negative zero, unlike raising it
+to the power `0.5f64`. Numbers below zero give NaN.
 
 ```
 Float64.equal?(Float64.sqrt(2.25f64), 1.5f64)

@@ -1189,6 +1189,12 @@ let () =
                 `(-0x8000_0000_0000_0000) ^ …` to use the smallest Int as the \
                 base"
                "main = -0x8000_0000_0000_0000 ^ 0");
+          test_case "dotted power would need the positive magnitude first"
+            `Quick
+            (fails_with
+               "1:9: the integer `9223372036854775808` is too large; the \
+                largest Int is 9223372036854775807"
+               "main = -9223372036854775808 ^. 0.0f64");
           test_case "one below the minimum" `Quick
             (fails_with
                "1:9: the integer `9223372036854775809` is too large; the \
@@ -1238,9 +1244,16 @@ let () =
             (parses_as "(*. (+. a b) (/. c d))" "(a +. b) *. (c /. d)");
           test_case "power is right-associative" `Quick
             (parses_as "(^ a (^ b c))" "a ^ b ^ c");
-          test_case "dotted power has no portable replacement" `Quick
-            (fails_with "1:10: `^.` is reserved, not an arithmetic operator"
-               "main = a ^. b");
+          test_case "dotted power groups to the right" `Quick
+            (parses_as "(^. a (^. b c))" "a ^. b ^. c");
+          test_case "dotted power precedes dotted negation" `Quick
+            (parses_as "(-. (^. a b))" "-.a ^. b");
+          test_case "power precedes a minus before a float" `Quick
+            (parses_as "(-. (^. 2. 2.))" "-2.0f64 ^. 2.0f64");
+          test_case "a minus in a chain of powers" `Quick
+            (parses_as "(^. 2. (-. (^. 3. 2.)))" "2.0f64 ^. -3.0f64 ^. 2.0f64");
+          test_case "a negative base and a negative exponent" `Quick
+            (parses_as "(^. -2. -3.)" "(-2.0f64) ^. -3.0f64");
           test_case "power binds tighter than negation" `Quick
             (parses_as "(- (^ a b))" "-a ^ b");
           test_case "dotted negation binds tighter than multiplication" `Quick
@@ -1961,7 +1974,7 @@ let () =
           test_case "double-star power" `Quick
             (fails_with
                "1:15: `**` is not an operator in Midnite; write `^` for Int \
-                powers"
+                powers or `^.` for Float64 powers"
                "main = 2.0f64 ** 3.0f64");
           test_case "missing operator gets a hint" `Quick
             test_hint_for_missing_operator;

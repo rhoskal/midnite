@@ -342,6 +342,8 @@ let test_library_declares_foreign_functions () =
       "subtract";
       "multiply";
       "divide";
+      "power";
+      "power_int";
       "negate";
       "abs";
       "sqrt";

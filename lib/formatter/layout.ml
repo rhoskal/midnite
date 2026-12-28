@@ -341,7 +341,7 @@ let precedence = function
   | Concat -> 5
   | Add | Sub | AddFloat64 | SubFloat64 -> 6
   | Mul | Div | Mod | MulFloat64 | DivFloat64 -> 7
-  | Pow -> 8
+  | Pow | PowFloat64 -> 8
 
 let frame c opening condition closing =
   let opening = take c opening in

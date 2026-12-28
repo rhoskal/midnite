@@ -9,6 +9,7 @@ module Library.Float64.ConvertTest exposing
     , non_finite
     , one_rounding
     , overflow_boundary
+    , power_rounding
     , subnormal_boundary
     , wide_ratio
     , wide_rounding
@@ -100,6 +101,28 @@ fun decimal_posting() =
         )
     | _ -> Test.Fail("both decimals must fit")
     end
+
+
+# Cube the stored value or its reciprocal, rounding only at the end.
+fun power_rounding() =
+    let
+        x = 1.01f64
+
+        fun via_fraction(exponent) =
+            let
+                Some(q) <- C.to_rational(x)
+            in
+            match Q.power(q, ~exponent) with
+            | Ok(y) -> C.from_rational(y)
+            | Err(_) -> None
+            end
+    in
+    Table.each(
+        [-3, 3],
+        fn (exponent) ->
+            via_fraction(exponent)
+            |> Test.equal_by(key, ~expected = Some(F.power_int(x, ~exponent)))
+    )
 
 
 fun every_exponent() =

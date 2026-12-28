@@ -215,10 +215,20 @@ which intermediates fit, never turn an exact sum into a rounded one.
 **Why binary64 for approximation?** Repeated updates can grow the exact
 fraction for a running estimate indefinitely. Binary64 bounds the stored
 precision and gives basic operations, including square root, a portable
-rounding rule. A backend's power function doesn't give the same guarantee.
-Conversely, converting an exact price to binary64 can lose which side of a
-half-cent it was on. Keep exact inputs exact and [round once](language.md#recoverable-integer-arithmetic)
-where the application calls for it.
+rounding rule. Conversely, converting an exact price to binary64 can lose
+which side of a half-cent it was on. Keep exact inputs exact and
+[round once](language.md#recoverable-integer-arithmetic) where the application
+calls for it.
+
+**Why two floating power functions?** The difference is in the exponent,
+not the precision of the result. `^.` takes two `Float64` values, like the
+other dotted operators. `Float64.power_int` keeps an `Int` count. Converting
+a large odd count to binary64 first could even change the sign. Both round
+[the power itself](compiler.md#rounding-a-power), not a succession of
+multiplications. Otherwise the answer would depend on the multiplication
+order. Neither a host `pow` nor agreement between two hosts is enough:
+for `x = 1 - 2^-53`, both can give one for `x` to the power `-1`, even
+though the exact reciprocal lies just above the midpoint `1 + 2^-53`.
 
 **Why scalar values?** Code units expose the backend: JavaScript orders
 `"\u{1F600}"` before `"\u{FF5E}"`, UTF-8 the other way round. Allowing half
