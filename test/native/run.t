@@ -147,6 +147,15 @@ built one reply at a time.
   loop: 64 schedules, 50001 immediate or waiting turns
   50000 callers: drained, waited again, cancelled
 
+Check powers against binary64 words, including the sign of zero. Start
+without scratch space and fill it with unrelated data before each retry.
+Some near-midpoints must ask the caller for more than the initial 128 bits.
+
+  $ fixture=power
+  $ both
+  ./power: powers: 16 direct, 13 at 128 bits, 3 refined
+  ./power_opt: powers: 16 direct, 13 at 128 bits, 3 refined
+
 Nesting the rest of the let under each successful step made even the
 indentation quadratic. So did nesting a long chain of choices in the then
 arm. With fixed-size payloads, four times as many steps should produce

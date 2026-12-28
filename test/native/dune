@@ -183,8 +183,22 @@
  (action
   (run %{cc} -std=c11 -O2 %{dep:storage.c} -o %{target})))
 
+(rule
+ (target power)
+ (deps power.h)
+ (action
+  (run %{cc} -std=c11 -O0 %{dep:power.c} -o %{target})))
+
+(rule
+ (target power_opt)
+ (deps power.h)
+ (action
+  (run %{cc} -std=c11 -O2 %{dep:power.c} -o %{target})))
+
 (cram
  (deps
+  power
+  power_opt
   storage
   storage_opt
   sum_to

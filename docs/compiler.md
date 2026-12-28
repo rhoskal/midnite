@@ -416,6 +416,14 @@ exponent the base must itself be a power of two. So the initial 128 bits
 already resolve exact ties. That isn't a bound on the precision needed
 **near** a tie.
 
+The [native reference](../test/native/power.h) uses 64-bit words and the
+Clang/GCC 128-bit integer types. It takes one root bit at a time and reads
+the count from the high end. The [driver](../test/native/power.c) starts
+with no scratch space, then supplies the requested number of words on
+each retry. The kernel never allocates. Exceeding the host's address range
+is a resource failure, not a numerical answer. This is a test of the
+rounding rule, not a choice of native runtime or fast path.
+
 ## Predictable space
 
 Strict evaluation tells us **when work happens**. For memory, ask **what
@@ -502,6 +510,7 @@ _build/default/test/native/sample_opt overflow    # no call to observe
 _build/default/test/native/piped_values
 _build/default/test/native/paths | uniq -c        # schedules per trace and answer
 _build/default/test/native/storage                # long chains and deep waits
+_build/default/test/native/power                  # standalone arithmetic reference
 ```
 
 In [`sum_to`](../test/cli.t/loop.nite) both arguments read the **old** `n`.
