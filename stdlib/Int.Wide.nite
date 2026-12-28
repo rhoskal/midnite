@@ -31,6 +31,7 @@ module Int.Wide exposing
     , max_digits
     , multiply
     , negate
+    , power
     , power_of_ten
     , subtract
     , to_int
@@ -74,9 +75,9 @@ max_digits : Int = 4096
 
 
 ## `InvalidFormat` means the text isn't an integer. `TooManyDigits` means
-## the input or the result is too long. `NegativeExponent` would require a
-## fraction. Division by zero gives `DivisionByZero`; `Rounding.Exact`
-## refuses a nonzero remainder with `Inexact`.
+## the input or the result is too long. A negative exponent gives
+## `NegativeExponent`. Division by zero gives `DivisionByZero`;
+## `Rounding.Exact` refuses a nonzero remainder with `Inexact`.
 ##
 ## ```
 ## Int.Wide.from_string("1.2") == Err(Int.Wide.InvalidFormat)
@@ -244,7 +245,7 @@ fun digit_count(n : Wide) : Int =
 
 
 # Share the bound, not a precision or a rounding policy. Only this module
-# can ask the backend for a power, and only with a bounded exponent.
+# can ask the backend for a power of ten, and only with a bounded exponent.
 maximum = nines(max_digits)
 
 
@@ -266,10 +267,10 @@ fun power_of_ten(exponent : Int) : Result<Wide, Error> =
     else if exponent >= max_digits then
         Err(TooManyDigits)
     else
-        Ok(power(exponent))
+        Ok(ten_to(exponent))
 
 
-foreign fun power(exponent : Int) : Wide
+foreign fun ten_to(exponent : Int) : Wide
 
 
 ## The exact sum, or `TooManyDigits` if the sum doesn't fit.
@@ -306,6 +307,36 @@ fun multiply(left : Wide, right : Wide) : Result<Wide, Error> =
 
 
 foreign fun product(left : Wide, right : Wide, ~limit : Wide) : Result<Wide, Error>
+
+
+## Raise `base` to a nonnegative integer power. As with `Int.checked_power`,
+## every base to the power zero gives one, including zero itself.
+## A negative exponent gives `NegativeExponent` even for a base of one.
+##
+## ```
+## Int.Wide.power(Int.Wide.from_int(6), ~exponent = 25)
+##   == Int.Wide.from_string("28430288029929701376")
+## Int.Wide.power(Int.Wide.from_int(2), ~exponent = Int.max_value) == Err(Int.Wide.TooManyDigits)
+## ```
+fun power(base : Wide, ~exponent : Int) : Result<Wide, Error> =
+    if exponent < 0 then
+        Err(NegativeExponent)
+    else if exponent == 0 then
+        Ok(one)
+    else if exponent == 1 or base == zero or base == one then
+        Ok(base)
+    else if exponent >= 4 * max_digits and abs(base) > one then
+        # Even 2^4 exceeds ten. Reject a huge count before any squaring.
+        Err(TooManyDigits)
+    else
+        let
+            Ok(square) <- multiply(base, base)
+            Ok(rest) <- power(square, ~exponent = exponent div 2)
+        in
+        if exponent mod 2 == 0 then
+            Ok(rest)
+        else
+            multiply(base, rest)
 
 
 # A nonzero divisor. The quotient truncates towards zero and a nonzero

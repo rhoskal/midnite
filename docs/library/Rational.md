@@ -33,6 +33,7 @@ sixth to 0.17 cents first would change the posting.
 - `multiply`: Multiply exactly, cancelling common factors before checking the limit.
 - `negate`: The opposite fraction. Both signs have the same limits.
 - `numerator`: The signed numerator in lowest terms.
+- `power`: Raise `base` to an integer power exactly. Power zero gives one, even for zero. A negative exponent takes the reciprocal, so a zero base gives `DivisionByZero`. Both parts must still fit in `max_digits`.
 - `subtract`: Subtract `right` from `left` exactly.
 - `to_decimal`: Round once to `places` decimal places. `Exact` refuses a nonzero remainder at those places, even if more places would suffice. Use `Decimal.max_places` with `Exact` to accept any exactly representable decimal. `Inexact` comes before `DecimalOverflow`.
 - `to_int`: Round to a signed 64-bit integer. Use `Exact` to refuse fractions.
@@ -277,6 +278,22 @@ The signed numerator in lowest terms.
 
 ```
 Rational.from_string("6/-8") |> Result.map(Rational.numerator) == Ok(Int.Wide.from_int(-3))
+```
+
+## `power`
+
+```midnite
+fun power(base : Rational, ~exponent : Int) : Result<Rational, Error>
+```
+
+Raise `base` to an integer power exactly. Power zero gives one, even
+for zero. A negative exponent takes the reciprocal, so a zero base
+gives `DivisionByZero`. Both parts must still fit in `max_digits`.
+
+```
+(let Ok(x) <- Rational.fraction(-2, ~over = 3)
+ in Rational.power(x, ~exponent = -3)) == Rational.fraction(-27, ~over = 8)
+Rational.power(Rational.from_int(3), ~exponent = -1) == Rational.fraction(1, ~over = 3)
 ```
 
 ## `subtract`

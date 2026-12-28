@@ -31,6 +31,7 @@ module Rational exposing
     , multiply
     , negate
     , numerator
+    , power
     , subtract
     , to_decimal
     , to_int
@@ -42,6 +43,7 @@ module Rational exposing
     )
 
 import Decimal as D exposing (Decimal)
+import Int
 import Int.Wide as W exposing (Wide)
 import Option exposing (Option(..))
 import Order
@@ -382,6 +384,45 @@ fun divide(left : Rational, right : Rational) : Result<Rational, Error> =
         Err(DivisionByZero)
     else
         times(left, ~by = right.denominator, ~over = right.numerator)
+
+
+## Raise `base` to an integer power exactly. Power zero gives one, even
+## for zero. A negative exponent takes the reciprocal, so a zero base
+## gives `DivisionByZero`. Both parts must still fit in `max_digits`.
+##
+## ```
+## (let Ok(x) <- Rational.fraction(-2, ~over = 3)
+##  in Rational.power(x, ~exponent = -3)) == Rational.fraction(-27, ~over = 8)
+## Rational.power(Rational.from_int(3), ~exponent = -1) == Rational.fraction(1, ~over = 3)
+## ```
+fun power(base : Rational, ~exponent : Int) : Result<Rational, Error> =
+    if exponent < 0 and base.numerator == zero then
+        Err(DivisionByZero)
+    else if exponent == Int.min_value then
+        # Only ±1 can fit. Don't negate the smallest Int.
+        if W.abs(base.numerator) == base.denominator then
+            Ok(from_int(1))
+        else
+            Err(TooManyDigits)
+    else
+        let
+            count =
+                if exponent < 0 then
+                    -exponent
+                else
+                    exponent
+            Ok(top) <-
+                W.power(base.numerator, ~exponent = count)
+                |> wide()
+            Ok(bottom) <-
+                W.power(base.denominator, ~exponent = count)
+                |> wide()
+        in
+        # A power of coprime parts is already reduced in either order.
+        if exponent < 0 then
+            reduced(bottom, ~bottom = top)
+        else
+            reduced(top, ~bottom)
 
 
 ## Round to a wide integer. `Exact` refuses non-whole numbers.

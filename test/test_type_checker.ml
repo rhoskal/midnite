@@ -2301,6 +2301,9 @@ let () =
                  ("digit_count", "(Int.Wide.Wide) -> Int");
                  ("abs", "(Int.Wide.Wide) -> Int.Wide.Wide");
                  ("negate", "(Int.Wide.Wide) -> Int.Wide.Wide");
+                 ( "power",
+                   "(Int.Wide.Wide, Int) -> Result<Int.Wide.Wide, \
+                    Int.Wide.Error>" );
                  ( "power_of_ten",
                    "(Int) -> Result<Int.Wide.Wide, Int.Wide.Error>" );
                  ( "add",
@@ -2390,6 +2393,9 @@ let () =
                     Decimal.Error>" );
                  ("abs", "(Decimal.Decimal) -> Decimal.Decimal");
                  ("negate", "(Decimal.Decimal) -> Decimal.Decimal");
+                 ( "power",
+                   "(Decimal.Decimal, Int) -> Result<Decimal.Decimal, \
+                    Decimal.Error>" );
                  ( "add",
                    "(Decimal.Decimal, Decimal.Decimal) -> \
                     Result<Decimal.Decimal, Decimal.Error>" );
@@ -2474,6 +2480,9 @@ let () =
                  ("to_string", "(Rational.Rational) -> String");
                  ("negate", "(Rational.Rational) -> Rational.Rational");
                  ("abs", "(Rational.Rational) -> Rational.Rational");
+                 ( "power",
+                   "(Rational.Rational, Int) -> Result<Rational.Rational, \
+                    Rational.Error>" );
                  ( "add",
                    "(Rational.Rational, Rational.Rational) -> \
                     Result<Rational.Rational, Rational.Error>" );

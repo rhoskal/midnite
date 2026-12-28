@@ -406,10 +406,15 @@ gives `Ok(9223372036854775808)`. Widen the inputs before doing the work:
 `W.from_int(Int.max_value + 1)` still stops at `+`.
 
 A `W.Wide` can hold up to `W.max_digits` decimal digits (4,096), plus a
-sign. Each sum, difference and product must fit or it gives `Err(W.TooManyDigits)`.
-If you total a list with `W.add`, every running total must fit, unlike
-`Int.checked_sum`, which checks only the final sum. When building a type
-of your own, [leave room for intermediate results](library/Int.Wide.md#max_digits).
+sign. Each sum, difference, product or power must fit or it gives
+`Err(W.TooManyDigits)`. If you total a list with `W.add`, every running
+total must fit, unlike `Int.checked_sum`, which checks only the final sum.
+When building a type of your own,
+[leave room for intermediate results](library/Int.Wide.md#max_digits).
+
+`W.power(x, ~exponent = n)` takes a nonnegative `Int` exponent, just like
+`Int.checked_power`. Both give one for zero to the power zero and
+`NegativeExponent` for a negative exponent.
 
 `W.from_string` counts leading zeros towards the input limit too.
 `W.divide(x, y, ~rounding = Rounding.Exact)` refuses a fraction; choose
@@ -446,6 +451,11 @@ For a posted amount, keep the currency and the integer count of its units.
   Each result must fit: up to 900 digits before the point and 1,100 places
   after it, not counting redundant fractional zeros. `D.from_string` also
   limits the input to 8,192 characters, including any sign and exponent.
+- `D.power(x, ~exponent = n)` takes an `Int` exponent and never rounds.
+  A negative exponent takes the reciprocal: two to the power `-3` gives
+  `Ok(0.125)`. Three to the power `-1` gives `Err(D.Inexact)` because a
+  third never terminates. A finite expansion that needs more than 1,100
+  places gives `Err(D.TooPrecise)` instead.
 - `D.divide(x, y, ~places = 2, ~rounding = Rounding.Exact)` refuses even
   one eighth: `0.125` needs three places. Choose another
   [rule](library/Rounding.md) to round once to the final places. `D.round`
@@ -489,6 +499,12 @@ put the cut two samples late.
   divisor gives `Err(Q.DivisionByZero)`. Each result in lowest terms can
   have up to 2,047 digits in each part, or you get `Err(Q.TooManyDigits)`.
   Even a small value can outgrow this limit as denominators accumulate.
+- `Q.power(x, ~exponent = n)` keeps an exact fraction for either sign of
+  the `Int` exponent. For example, with a monthly growth factor `x`, use
+  `360` to compound for 30 years or `-360` to discount a future amount.
+  Round once at the end if that's when the contract says to post. Both
+  `D.power` and `Q.power` give one for any base to the power zero and
+  `DivisionByZero` for zero to a negative power.
 - `Q.from_decimal` converts **every** `Decimal` exactly. In the other
   direction, choose places and a rule, just as for decimal division.
   `Q.to_decimal(x, ~places = D.max_places, ~rounding = Rounding.Exact)`

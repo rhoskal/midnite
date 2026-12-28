@@ -1,9 +1,9 @@
 ## Exact decimal numbers with explicit rounding.
 ##
 ## Write `import Decimal` and `import Rounding`. Read the digits directly
-## with `Decimal.from_string`. Addition, subtraction and multiplication
-## give the exact answer or an error. For division, choose how many places
-## to keep and what to do with the rest.
+## with `Decimal.from_string`. Addition, subtraction, multiplication and
+## integer powers give the exact answer or an error. For division, choose
+## how many places to keep and what to do with the rest.
 ##
 ## ```
 ## (let
@@ -31,6 +31,7 @@ module Decimal exposing
     , max_whole_digits
     , multiply
     , negate
+    , power
     , round
     , subtract
     , to_fixed
@@ -41,6 +42,7 @@ module Decimal exposing
     )
 
 import Char
+import Int
 import Int.Wide as W exposing (Wide)
 import List
 import Option exposing (Option(..))
@@ -106,8 +108,8 @@ max_input_length : Int = 8192
 ##
 ## `InvalidPlaces` means a requested number of places is outside the
 ## allowed range. `Inexact` means `Rounding.Exact` would have to discard
-## a nonzero fraction. `IntOverflow` means the resulting count of units
-## won't fit in an `Int`.
+## a nonzero fraction, or a power has no finite decimal expansion.
+## `IntOverflow` means the resulting count of units won't fit in an `Int`.
 ##
 ## ```
 ## Decimal.divide(Decimal.from_int(1), Decimal.from_int(0), ~places = 2, ~rounding = Rounding.Exact)
@@ -266,7 +268,7 @@ fun as_ratio(number : Decimal) : Pair<Wide, Wide> =
 
 # Once an exponent is this large, even moving the point across the entire
 # input can't bring a nonzero number back in range. Still check every digit.
-fun exponent(text : String) : Result<Int, Error> =
+fun read_exponent(text : String) : Result<Int, Error> =
     let
         Pair(sign, unsigned) =
             match text with
@@ -350,19 +352,19 @@ fun parse(text : String, ~negative : Bool) : Result<Decimal, Error> =
             text
             |> String.replace(~each = "E", ~by = "e")
             |> String.split(~separator = "e")
-        Ok(Pair(base, power)) <-
+        Ok(Pair(base, shift_by)) <-
             match parts with
             | [base] -> Ok(Pair(base, 0))
             | [base, suffix] ->
                 let
-                    Ok(n) <- exponent(suffix)
+                    Ok(n) <- read_exponent(suffix)
                 in
                 Ok(Pair(base, n))
             | _ -> Err(InvalidFormat)
             end
     in
     match String.split(base, ~separator = ".") with
-    | [whole] -> coefficient(whole, ~negative, ~places = -power)
+    | [whole] -> coefficient(whole, ~negative, ~places = -shift_by)
     | [whole, fraction] ->
         if whole == "" or fraction == "" then
             Err(InvalidFormat)
@@ -370,7 +372,7 @@ fun parse(text : String, ~negative : Bool) : Result<Decimal, Error> =
             coefficient(
                 whole <> fraction,
                 ~negative,
-                ~places = String.length(fraction) - power
+                ~places = String.length(fraction) - shift_by
             )
     | _ -> Err(InvalidFormat)
     end
@@ -533,6 +535,75 @@ fun divide(
         Ok(units) <- quotient(left, right, ~places, ~rounding)
     in
     normalise(units, ~places)
+
+
+fun reciprocal(base : Decimal) : Result<Decimal, Error> =
+    match divide(one, base, ~places = max_places, ~rounding = Rounding.Exact) with
+    | Err(Inexact) ->
+        # A remainder at max_places could still terminate later. Cancel
+        # factors of two and five in batches until only other primes remain.
+        let
+            Ok(batch) <-
+                W.power_of_ten(max_places)
+                |> wide()
+
+            fun refusal(n) =
+                let
+                    Pair(rest, _) = W.cancel_common(n, batch)
+                in
+                if rest == W.from_int(1) then
+                    Err(TooPrecise)
+                else if rest == n then
+                    Err(Inexact)
+                else
+                    refusal(rest)
+        in
+        W.abs(base.units)
+        |> refusal()
+    | answer -> answer
+    end
+
+
+## Raise `base` to an integer power without rounding. Power zero gives one,
+## even for zero. A negative exponent takes the reciprocal, so a zero base
+## gives `DivisionByZero`.
+##
+## Three to the power -1 gives `Inexact`: no number of decimal places
+## can hold a third. Use `Rational.power` to keep the fraction. A finite
+## expansion that needs more than `max_places` gives `TooPrecise` instead.
+##
+## ```
+## Decimal.power(Decimal.from_int(2), ~exponent = -3) == Decimal.from_string("0.125")
+## Decimal.power(Decimal.from_int(3), ~exponent = -1) == Err(Decimal.Inexact)
+## Decimal.power(Decimal.from_int(2), ~exponent = -1101) == Err(Decimal.TooPrecise)
+## ```
+fun power(base : Decimal, ~exponent : Int) : Result<Decimal, Error> =
+    if exponent == 0 then
+        Ok(one)
+    else if exponent == 1 then
+        Ok(base)
+    else if exponent == Int.min_value then
+        # The smallest Int is even and can't be negated.
+        let
+            Ok(half) <- power(base, ~exponent = exponent div 2)
+        in
+        multiply(half, half)
+    else if exponent < 0 then
+        let
+            Ok(inverse) <- reciprocal(base)
+        in
+        power(inverse, ~exponent = -exponent)
+    else if base.places > 0 and exponent > max_places div base.places then
+        # No power of this coefficient can introduce a trailing zero.
+        # Check the scale before multiplying it or testing the magnitude.
+        Err(TooPrecise)
+    else
+        let
+            Ok(units) <-
+                W.power(base.units, ~exponent)
+                |> wide()
+        in
+        from_wide_units(units, ~places = base.places * exponent)
 
 
 ## Round to `places` digits after the point. This doesn't add zeros to

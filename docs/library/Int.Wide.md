@@ -19,7 +19,7 @@ Write `import Int.Wide` and `import Rounding` to try this example:
   == Int.Wide.from_string("9223372036854775808")
 ```
 
-- `Error`: `InvalidFormat` means the text isn't an integer. `TooManyDigits` means the input or the result is too long. `NegativeExponent` would require a fraction. Division by zero gives `DivisionByZero`; `Rounding.Exact` refuses a nonzero remainder with `Inexact`.
+- `Error`: `InvalidFormat` means the text isn't an integer. `TooManyDigits` means the input or the result is too long. A negative exponent gives `NegativeExponent`. Division by zero gives `DivisionByZero`; `Rounding.Exact` refuses a nonzero remainder with `Inexact`.
 - `Wide`: A signed integer. Equality and order are numerical. There is one zero.
 - `abs`: The magnitude of `n`.
 - `add`: The exact sum, or `TooManyDigits` if the sum doesn't fit.
@@ -33,6 +33,7 @@ Write `import Int.Wide` and `import Rounding` to try this example:
 - `max_digits`: The maximum number of decimal digits in a value, excluding the sign. The limit applies to every result, even if the next operation would make it smaller.
 - `multiply`: The exact product, or `TooManyDigits` if it doesn't fit.
 - `negate`: The opposite of `n`. The limit is the same for either sign.
+- `power`: Raise `base` to a nonnegative integer power. As with `Int.checked_power`, every base to the power zero gives one, including zero itself. A negative exponent gives `NegativeExponent` even for a base of one.
 - `power_of_ten`: Ten raised to a nonnegative integer power. The result has `exponent + 1` digits. An exponent of `max_digits` or more gives `TooManyDigits` without constructing the power.
 - `subtract`: The exact difference `left - right`, or `TooManyDigits` if it doesn't fit.
 - `to_int`: Narrow the number, or give `None` if it doesn't fit in an `Int`.
@@ -51,9 +52,9 @@ type Error =
 ```
 
 `InvalidFormat` means the text isn't an integer. `TooManyDigits` means
-the input or the result is too long. `NegativeExponent` would require a
-fraction. Division by zero gives `DivisionByZero`; `Rounding.Exact`
-refuses a nonzero remainder with `Inexact`.
+the input or the result is too long. A negative exponent gives
+`NegativeExponent`. Division by zero gives `DivisionByZero`;
+`Rounding.Exact` refuses a nonzero remainder with `Inexact`.
 
 ```
 Int.Wide.from_string("1.2") == Err(Int.Wide.InvalidFormat)
@@ -252,6 +253,22 @@ The opposite of `n`. The limit is the same for either sign.
 
 ```
 Int.Wide.from_int(-7) |> Int.Wide.negate() == Int.Wide.from_int(7)
+```
+
+## `power`
+
+```midnite
+fun power(base : Wide, ~exponent : Int) : Result<Wide, Error>
+```
+
+Raise `base` to a nonnegative integer power. As with `Int.checked_power`,
+every base to the power zero gives one, including zero itself.
+A negative exponent gives `NegativeExponent` even for a base of one.
+
+```
+Int.Wide.power(Int.Wide.from_int(6), ~exponent = 25)
+  == Int.Wide.from_string("28430288029929701376")
+Int.Wide.power(Int.Wide.from_int(2), ~exponent = Int.max_value) == Err(Int.Wide.TooManyDigits)
 ```
 
 ## `power_of_ten`

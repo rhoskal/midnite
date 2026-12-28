@@ -390,7 +390,7 @@ let foreign_calls : (string * (context -> Js.expr list -> Js.expr)) list =
       fun context args ->
         Js.Binary (Subtract, runtime Power_of_ten context args, Js.BigInt "1")
     );
-    ("Int.Wide.power", runtime Power_of_ten);
+    ("Int.Wide.ten_to", runtime Power_of_ten);
     ("Int.Wide.sum", wide Add);
     ("Int.Wide.product", wide Multiply);
     ("Int.Wide.quotient", js_binary Divide);
