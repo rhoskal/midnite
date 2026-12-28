@@ -480,6 +480,29 @@ let test_runner_imports_library () =
   check (list string) "the runner needs Cli" [ "midnite/Cli.mjs" ]
     (List.map fst compiled.modules)
 
+(* The entry uses no library values. The runner has to import the printer
+   for a possible field, but never inspects a function's arguments. *)
+let test_runner_number_printers () =
+  let files =
+    [
+      ( "test.nite",
+        "import Decimal as D exposing (Decimal)\n\
+         import Rational as Q\n\
+         type Sample = Sample(Decimal, (Q.Rational) -> Int)\n\
+         main : List<Sample> = []" );
+    ]
+  in
+  is_written_as [ "entry" ] files ();
+  let compiled, script = for_run files in
+  check bool "the runner imports Decimal" true
+    (contains {|import * as $Decimal from "./midnite/Decimal.mjs";|} script);
+  check bool "the type table uses the public function" true
+    (contains "Decimal: $Decimal.to_string" script);
+  check bool "the printer's module is emitted" true
+    (List.mem_assoc "midnite/Decimal.mjs" compiled.modules);
+  check bool "no printer for the function parameter" false
+    (List.mem_assoc "midnite/Rational.mjs" compiled.modules)
+
 let test_host_frame () =
   let source =
     {|import Console as Terminal exposing (Write(..))
@@ -5757,6 +5780,8 @@ export { main };
             test_listen_frame;
           test_case "includes the modules the runner needs" `Quick
             test_runner_imports_library;
+          test_case "only the runner needs the number printer" `Quick
+            test_runner_number_printers;
           test_case "is an import and a line" `Quick
             test_runner_is_an_import_and_a_line;
           test_case "leaves `console` and `process` to the program" `Quick

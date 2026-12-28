@@ -112,6 +112,24 @@ that doesn't import `Int.Wide` and has its own type called `Wide`.
   $ midnite run balance_list.nite
   Pair(Local, [-9223372036854775808, 9223372036854775808])
 
+Decimals and fractions print as numbers, including inside another module's
+result. A local type with the same name still prints its constructor.
+
+  $ cat > Quote.nite <<'EOF'
+  > module Quote exposing (amount, share)
+  > import Decimal as D
+  > import Rational as Q
+  > amount = D.from_string("-0.050")
+  > share = Q.fraction(6, ~over = -8)
+  > EOF
+  $ cat > quote_values.nite <<'EOF'
+  > import Quote
+  > type Decimal = Local(Int)
+  > main = Pair(Local(1), Pair(Quote.amount, Quote.share))
+  > EOF
+  $ midnite run quote_values.nite
+  Pair(Local(1), Pair(Ok(-0.05), Ok(-3/4)))
+
 The smallest Int is the same in every base, in a pattern too. Parentheses
 around the whole number put the minus inside a power.
 

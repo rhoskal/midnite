@@ -442,6 +442,35 @@ exact decimal values on both sides of the comparison.
   midnite: 2 of the 2 examples of Limits.nite are not `True`
   [1]
 
+Examples in two modules can show the same exact types, even when the
+second module gets both numbers through the first.
+
+  $ mkdir prices
+  $ cat > prices/Price.nite <<'EOF'
+  > module Price exposing (quote)
+  > import Decimal as D
+  > import Rational as Q
+  > ## ```
+  > ## Price.quote(2) == Price.quote(3)
+  > ## ```
+  > fun quote(n) = Pair(D.from_int(n), Q.fraction(1, ~over = n))
+  > EOF
+  $ cat > prices/Receipt.nite <<'EOF'
+  > module Receipt exposing (line)
+  > import Price
+  > ## ```
+  > ## Receipt.line(-2) == Receipt.line(1)
+  > ## ```
+  > fun line(n) = Some(Price.quote(n))
+  > EOF
+  $ midnite test prices/Receipt.nite > details 2>&1
+  [1]
+  $ grep -E '^(left:|right:)' details
+  left:  Pair(2, Ok(1/2))
+  right: Pair(3, Ok(1/3))
+  left:  Some(Pair(-2, Ok(-1/2)))
+  right: Some(Pair(1, Ok(1)))
+
 The examples have to pass the type checker first, as they do for
 `midnite docs`, and then none is run.
 

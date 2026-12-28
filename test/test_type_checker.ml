@@ -1299,6 +1299,7 @@ let all_printed files =
     (fun (printed : Type_checker.printed_type) ->
       match printed.form with
       | Foreign_type name -> printed.written ^ " = foreign " ^ name
+      | Standard_text owner -> printed.written ^ " via " ^ owner ^ ".to_string"
       | Constructors (_, constructors) ->
           Printf.sprintf "%s = %s" printed.written
             (String.concat " | "
@@ -1359,6 +1360,17 @@ let printed files =
   ours
 
 let test_printed_types () =
+  check (list string) "an application's to_string isn't a standard printer"
+    [ "Decimal = Local as M.Local(Int)" ]
+    (printed
+       [
+         ( "Money.nite",
+           "module Money exposing (Decimal, one, to_string)\n\
+            type Decimal = Local(Int)\n\
+            one = Local(1)\n\
+            fun to_string(_) = \"not a number\"" );
+         ("main.nite", "import Money as M exposing (Decimal)\nmain = M.one");
+       ]);
   check (list string) "the declaration behind an exposed foreign type"
     [
       "W.Error = InvalidFormat as W.InvalidFormat | TooManyDigits as \

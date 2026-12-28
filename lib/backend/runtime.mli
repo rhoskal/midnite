@@ -78,10 +78,10 @@ type helper =
           than that. *)
   | Show
       (** [$show(value, type, types, limit)]: a Midnite value, with constructors
-          and fields as described by [types]. A foreign type can provide a
-          function for its bounded public spelling instead of constructors.
-          Bytes have a short hexadecimal preview. The optional limit stops the
-          traversal and returns [null] if the complete value would not fit. *)
+          and fields as described by [types]. For an exact number, [types] gives
+          a function for its bounded public spelling instead of tags. Bytes have
+          a short hexadecimal preview. The optional limit stops the traversal
+          and returns [null] if the complete value would not fit. *)
   | Difference
       (** [$difference(left, right, type, types)]: two short displays of unequal
           values, with a path when showing just the differing parts. For tests

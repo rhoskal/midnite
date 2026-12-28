@@ -315,3 +315,36 @@ order of the tests still comes from the header.
   FAIL  ModelTest.code
   expected: Item(code = 1)
   actual:   Item(code = 0)
+
+Show the numbers themselves, not private fields or two identical type
+names. A difference late in a long denominator is still visible.
+
+  $ mkdir -p exact/test
+  $ cat > exact/test/NumberTest.nite <<'EOF'
+  > module NumberTest exposing (decimal, fraction, long)
+  > import Decimal as D exposing (Decimal)
+  > import Rational as Q
+  > import Test
+  > fun decimal() : Test.Check<Result<Decimal, D.Error>> =
+  >   Test.equal(D.from_string("-0.050"), ~expected = Ok(D.from_int(0)))
+  > fun fraction() =
+  >   Test.equal(Q.fraction(1, ~over = 3), ~expected = Q.fraction(2, ~over = 3))
+  > fun long() =
+  >   let prefix = "1/9" <> String.repeat("0", ~times = Q.max_digits - 2)
+  >   in Test.equal(Q.from_string(prefix <> "1"), ~expected = Q.from_string(prefix <> "3"))
+  > EOF
+  $ midnite test exact 2> details
+  0 tests passed
+  3 tests failed
+  [1]
+  $ grep -E '^(FAIL|expected:|actual:|difference at)' details
+  FAIL  NumberTest.decimal
+  expected: Ok(0)
+  actual:   Ok(-0.05)
+  FAIL  NumberTest.fraction
+  expected: Ok(2/3)
+  actual:   Ok(1/3)
+  FAIL  NumberTest.long
+  difference at Ok argument 1 → character index 2048
+  expected: …"3"
+  actual:   …"1"
