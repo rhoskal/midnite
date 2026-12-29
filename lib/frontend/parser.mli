@@ -130,8 +130,8 @@
     else.
 
     A [-] directly before a [Float64] literal belongs to the literal, as in
-    [-0.0f64], unless [^.] follows it: [-2.0f64 ^. x] negates the power, not the
-    base. Prefix [-.] always negates an expression.
+    [-0.0f64], unless [^] or [^.] follows it: [-2.0f64 ^. x] negates the power,
+    not the base. Prefix [-.] always negates an expression.
 
     The digits of 2^63 are only allowed as the whole operand of a prefix [-], or
     after [-] in a pattern. The two tokens together give the smallest [Int]. A

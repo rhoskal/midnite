@@ -1934,6 +1934,28 @@ let () =
                "for an Int exponent, use `Float64.power_int(x, ~exponent = n)` \
                 after `import Float64`"
                "main = 2.0f64 ^ 3");
+          test_case "a mixed power's base excludes the leading minus" `Quick
+            (rejects
+               "1:9: `^` needs an Int on each side, but this is a \
+                Float64.Float64"
+               "main = -2.0f64 ^ 2");
+          test_case "keep negation outside the suggested power" `Quick
+            (fun () ->
+              List.iter
+                (fun expr ->
+                  hints
+                    "the minus negates the power, not the base; for an Int \
+                     exponent, use `-.F.power_int(x, ~exponent = n)`"
+                    ("import Float64 as F\nmain = " ^ expr)
+                    ())
+                [ "-2.0f64 ^ 2"; "-2.0f64 ^. 2"; "-.(2.0f64 ^ 2)" ]);
+          test_case "a converted negative base needs parentheses" `Quick
+            (hints "write this number as `(-2.0f64)`" "main = (-2) ^. 2.0f64");
+          test_case "a minus outside the power stays outside" `Quick
+            (hints "write this number as `2.0f64`" "main = -2 ^. 2.0f64");
+          test_case "a negative base in quotes" `Quick
+            (hints "write `(-2.0f64)` without quotes"
+               {|main = "-2.0" ^. 2.0f64|});
           test_case "an Int base and a Float64 exponent" `Quick
             (hints "`^` takes an Int exponent; use `^.` for two Float64 values"
                "main = 2 ^ 3.0f64");
@@ -1950,14 +1972,20 @@ let () =
                     ("import Float64 as F\nn = 9007199254740993\nmain = " ^ expr)
                     ())
                 [
+                  "(-1.0f64) ^ n";
                   "(-1.0f64) ^. n";
                   "F.power(-1.0f64, ~exponent = n)";
                   "-1.0f64 |> F.power(~exponent = n)";
                 ]);
           test_case "don't truncate a fractional exponent" `Quick
-            (hints "for a Float64 exponent, use `x ^. y`"
+            (hints
+               "for a Float64 exponent, use `Float64.power(x, ~exponent = y)`"
                "import Float64 exposing (power_int)\n\
                 main = power_int(2.0f64, ~exponent = 0.5f64)");
+          test_case "keep a negative base inside the suggested call" `Quick
+            (hints "for a Float64 exponent, use `F.power(x, ~exponent = y)`"
+               "import Float64 as F\n\
+                main = F.power_int(-2.0f64, ~exponent = 2.0f64)");
           test_case "an Int base isn't an Int exponent" `Quick
             (hints "write this number as `2.0f64`"
                "import Float64 as F\nmain = F.power(2, ~exponent = 0.5f64)");

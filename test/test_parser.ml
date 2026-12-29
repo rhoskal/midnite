@@ -1250,6 +1250,8 @@ let () =
             (parses_as "(-. (^. a b))" "-.a ^. b");
           test_case "power precedes a minus before a float" `Quick
             (parses_as "(-. (^. 2. 2.))" "-2.0f64 ^. 2.0f64");
+          test_case "a missing dot doesn't move the minus into the base" `Quick
+            (parses_as "(-. (^ 2. 2))" "-2.0f64 ^ 2");
           test_case "a minus in a chain of powers" `Quick
             (parses_as "(^. 2. (-. (^. 3. 2.)))" "2.0f64 ^. -3.0f64 ^. 2.0f64");
           test_case "a negative base and a negative exponent" `Quick

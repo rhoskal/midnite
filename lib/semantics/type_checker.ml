@@ -2209,7 +2209,15 @@ let rec exact_float64_integer n =
   || (Int64.logand n 1L = 0L && exact_float64_integer (Int64.shift_right n 1))
 
 (* How to convert [expr] explicitly when a related type is needed. *)
-let conversion_hint env (expr : Ast.expr) ~expected ~actual =
+let conversion_hint ?(power_base = false) env (expr : Ast.expr) ~expected
+    ~actual =
+  (* Replacing the entire operand must keep a negative base grouped. *)
+  let float_literal digits =
+    let literal = digits ^ "f64" in
+    if power_base && String.starts_with ~prefix:"-" digits then
+      "(" ^ literal ^ ")"
+    else literal
+  in
   match (resolve expected, resolve actual) with
   | String, Char when Option.is_some (quotes_hint expr ~expected ~actual) ->
       quotes_hint expr ~expected ~actual
@@ -2233,7 +2241,8 @@ let conversion_hint env (expr : Ast.expr) ~expected ~actual =
   | Float64 _, Int ->
       let literal n =
         if exact_float64_integer n then
-          Printf.sprintf "write this number as `%Ld.0f64`" n
+          Printf.sprintf "write this number as `%s`"
+            (float_literal (Int64.to_string n ^ ".0"))
         else
           float64_hint env.modules (fun f ->
               Printf.sprintf
@@ -2276,7 +2285,7 @@ let conversion_hint env (expr : Ast.expr) ~expected ~actual =
         when match String.split_on_char '.' (unsigned text) with
              | [ whole; fraction ] -> digits whole && digits fraction
              | _ -> false ->
-          Some (Printf.sprintf "write `%sf64` without quotes" text)
+          Some (Printf.sprintf "write `%s` without quotes" (float_literal text))
       | _ -> None)
   | _ -> None
 
@@ -2286,17 +2295,22 @@ let differ_hint =
   "`<>` joins two Strings; to test that two values differ, write `/=`"
 
 (* Rounding an odd exponent to binary64 can even change the sign. *)
-let power_int_hint modules =
+let power_int_hint ?(negated = false) modules =
   float64_hint modules (fun f ->
-      Printf.sprintf "for an Int exponent, use `%s.power_int(x, ~exponent = n)`"
-        f)
+      let call = f ^ ".power_int(x, ~exponent = n)" in
+      if negated then
+        Printf.sprintf
+          "the minus negates the power, not the base; for an Int exponent, use \
+           `-.%s`"
+          call
+      else Printf.sprintf "for an Int exponent, use `%s`" call)
 
 (* On the left we can look ahead to the other operand's type if known.
    An error on the right means the left has the expected type. *)
 type operand_side = Left of Types.t option | Right
 
-let operand_hint env (op : Ast.binary_op) (operand : Ast.expr) ~side ~expected
-    ~actual =
+let operand_hint env (op : Ast.binary_op) (operand : Ast.expr) ~side ~negated
+    ~expected ~actual =
   let symbol = Ast.binary_op_symbol op in
   match (resolve expected, resolve actual) with
   | Int, String when op = Add || op = Pow ->
@@ -2323,14 +2337,17 @@ let operand_hint env (op : Ast.binary_op) (operand : Ast.expr) ~side ~expected
              String, so nothing was meant to be joined. *)
           Some differ_hint)
   | Float64 _, Int when op = PowFloat64 && side = Right ->
-      Some (power_int_hint env.modules)
+      Some (power_int_hint ~negated env.modules)
   | Float64 _, Int when op = PowFloat64 && side = Left (Some Int) ->
       Some
         "use `^` for two Ints, or `Int.checked_power(x, ~exponent = n)` to \
          handle failure"
-  | Float64 _, (Int | String) -> conversion_hint env operand ~expected ~actual
+  | Float64 _, (Int | String) ->
+      conversion_hint
+        ~power_base:(op = PowFloat64 && side <> Right)
+        env operand ~expected ~actual
   | Int, Float64 _ when op = Pow && side = Left (Some Int) ->
-      Some (power_int_hint env.modules)
+      Some (power_int_hint ~negated env.modules)
   | Int, Float64 _ when op = Pow && side = Right ->
       Some "`^` takes an Int exponent; use `^.` for two Float64 values"
   | Int, Float64 _ ->
@@ -4594,6 +4611,11 @@ let use_value env (expr : Ast.expr) (name : string Ast.located) (entry : entry)
   end;
   typ
 
+(* The immediate context a hint must preserve. A minus on a power belongs
+   outside a suggested call. A field error can show the arguments of a call
+   before they have been checked. *)
+type expression_use = Ordinary | Negated | Called_with of Ast.argument list
+
 (* The type of [expr]. Anything not known yet is a variable that later uses
    solve.
 
@@ -4601,18 +4623,16 @@ let use_value env (expr : Ast.expr) (name : string Ast.located) (entry : entry)
    never decides whether a program is accepted: whoever passes [expected] still
    unifies it with the result, and words the mismatch. It is here for the
    messages, so that an [fn] with the wrong number of parameters, or one
-   written where no function belongs, is reported as that. [called_with]
-   lets a field error show a corrected call before its arguments are checked. *)
-let rec infer ?expected env expr =
-  infer_resolved ?expected ~called_with:[] env expr (unqualified env expr)
+   written where no function belongs, is reported as that. *)
+let rec infer ?expected ?(use = Ordinary) env expr =
+  infer_resolved ?expected ~use env expr (unqualified env expr)
 
-and infer_resolved ?expected ~called_with (env : env) original expr =
-  let typ = infer_node ?expected ~called_with env original expr in
+and infer_resolved ?expected ~use (env : env) original expr =
+  let typ = infer_node ?expected ~use env original expr in
   Core.record env.core original typ;
   typ
 
-and infer_node ?expected ~called_with (env : env) original (expr : Ast.expr) :
-    Types.t =
+and infer_node ?expected ~use (env : env) original (expr : Ast.expr) : Types.t =
   match expr.node with
   | Int _ -> Int
   | Float64 _ -> Float64 env.modules.float64
@@ -4672,7 +4692,8 @@ and infer_node ?expected ~called_with (env : env) original (expr : Ast.expr) :
         | NegateFloat64 -> Float64 env.modules.float64
         | Not -> Types.bool
       in
-      let actual = infer env operand in
+      let use = if op = Not then Ordinary else Negated in
+      let actual = infer ~use env operand in
       unify_at env operand.location ~expected ~actual ~otherwise:(fun unmet ->
           Diagnostics.fail operand.location
             ?hint:
@@ -4683,12 +4704,16 @@ and infer_node ?expected ~called_with (env : env) original (expr : Ast.expr) :
             (Printf.sprintf "`%s` needs %s, but this is %s"
                (Ast.unary_op_symbol op) (a expected) (a actual)));
       expected
-  | Binary (op, left, right) -> infer_binary env expr op left right
+  | Binary (op, left, right) ->
+      infer_binary env expr op left right ~negated:(use = Negated)
   | Call (callee, arguments) ->
       infer_call ?expected env expr.location callee arguments
   | Pipe { value; callee; arguments; call } ->
       infer_call ?expected ~piped:value env call callee arguments
   | Access (value, field) -> (
+      let called_with =
+        match use with Called_with args -> args | Ordinary | Negated -> []
+      in
       let value_type = infer env value in
       match resolve value_type with
       | Variable { contents = Unsolved (own, _) } ->
@@ -4885,7 +4910,7 @@ and infer_lambda ?expected env (lambda : Ast.expr) (params : Ast.param list)
   Function (List.rev param_types, invocation, result)
 
 and infer_binary env (whole : Ast.expr) op (left : Ast.expr) (right : Ast.expr)
-    : Types.t =
+    ~negated : Types.t =
   let symbol = Ast.binary_op_symbol op in
   (* The left operand is checked before the right one is looked at. What the
      left one says about a name is then known on the right, and a mistake is
@@ -4909,7 +4934,8 @@ and infer_binary env (whole : Ast.expr) op (left : Ast.expr) (right : Ast.expr)
               ?hint:
                 (first_hint
                    [
-                     operand_hint env op operand ~side ~expected ~actual;
+                     operand_hint env op operand ~side ~negated ~expected
+                       ~actual;
                      mismatch_hint env operand unmet ~expected ~actual;
                    ])
               (Printf.sprintf "`%s` needs %s on each side, but this is %s"
@@ -5096,7 +5122,7 @@ and infer_call ?expected ?(piped : Ast.expr option) env (at : Location.t)
         (* What the call is expected to build says which constructors there
            are to choose from. *)
         unknown_constructor env (Ast.mk callee.location name) ~matched:expected
-    | _ -> infer_resolved ~called_with:supplied env original callee
+    | _ -> infer_resolved ~use:(Called_with supplied) env original callee
   in
   let not_a_function () =
     Diagnostics.fail callee.location
@@ -5321,7 +5347,13 @@ and infer_call ?expected ?(piped : Ast.expr option) env (at : Location.t)
             | Some ("Float64", "power", _), Int when index = 1 ->
                 Some (power_int_hint env.modules)
             | Some ("Float64", "power_int", _), Float64 _ when index = 1 ->
-                Some "for a Float64 exponent, use `x ^. y`"
+                (* Keep the call's grouping, especially for a negative base. *)
+                Some
+                  (float64_hint env.modules (fun f ->
+                       Printf.sprintf
+                         "for a Float64 exponent, use `%s.power(x, ~exponent = \
+                          y)`"
+                         f))
             | ( Some (("Int" | "Float64" | "Char"), "to_string", written),
                 ((Int | Float64 _ | Char) as given) ) ->
                 let write owner =

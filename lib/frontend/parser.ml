@@ -1466,14 +1466,17 @@ and parse_prefix parser : Ast.expr =
           Ast.mk
             (Location.merge tok.location next.location)
             (Ast.Int Int64.min_int)
-      | Float64 _ when (peek_second parser).kind = PowerDot ->
-          (* Like [-2 ^ 2], [-2.0f64 ^. 2.0f64] negates the whole power. *)
-          prefix Ast.NegateFloat64 negate_power
-      | Float64 value ->
-          read parser;
-          Ast.mk
-            (Location.merge tok.location next.location)
-            (Ast.Float64 (-.value))
+      | Float64 value -> (
+          match (peek_second parser).kind with
+          | Power | PowerDot ->
+              (* The minus negates the whole power. Even a mistyped [^]
+                 mustn't make the diagnostic put it on the base. *)
+              prefix Ast.NegateFloat64 negate_power
+          | _ ->
+              read parser;
+              Ast.mk
+                (Location.merge tok.location next.location)
+                (Ast.Float64 (-.value)))
       | _ -> prefix Ast.Negate negate_power)
   | MinusDot ->
       ignore (advance parser);
