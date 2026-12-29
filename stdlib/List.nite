@@ -5,9 +5,10 @@
 ## both ends: `List.range(~from = 1, ~through = 5)`. No function here is
 ## bounded by the stack, so each can work on a list of any length.
 ##
-## A function applied to the elements is called once per element, from
-## first to last. `List.find` and `List.any?` stop at the first `True`,
-## and `List.all?` at the first `False`.
+## A function applied to the elements is called once per visited element,
+## from first to last. `List.find` and `List.any?` stop at the first `True`,
+## `List.all?` at the first `False`, and `List.try_fold` and `List.try_map`
+## at the first `Err`.
 module List exposing
     ( all?
     , any?
@@ -32,6 +33,8 @@ module List exposing
     , sort_by
     , take
     , to_string
+    , try_fold
+    , try_map
     , unzip
     , zip
     )
@@ -41,6 +44,7 @@ import Function
 import Option exposing (Option(..))
 import Order
 import Pair exposing (Pair(..))
+import Result exposing (Result(..))
 
 
 # Every function here that walks a list calls itself as the last thing it
@@ -197,6 +201,30 @@ fun map_onto(list : List<a>, f : (a) uses e -> b, ~mapped : List<b>) uses e : Li
     end
 
 
+## Apply `f` from first to last. Return `Ok` with the values in input
+## order, or stop at the first `Err` and return it unchanged. An empty
+## list gives `Ok([])`.
+##
+## ```
+## List.try_map([1, -2], Int.checked_negate) == Ok([-1, 2])
+## List.try_map([1, Int.min_value, 2], Int.checked_negate) == Err(Int.Overflow)
+## ```
+fun try_map(
+    list : List<a>,
+    f : (a) uses e -> Result<b, error>
+) uses e : Result<List<b>, error> =
+    let
+        fun add(mapped, element) =
+            let
+                Ok(value) <- f(element)
+            in
+            Ok(value :: mapped)
+    in
+    list
+    |> try_fold(add, ~initial = [])
+    |> Result.map(reverse)
+
+
 ## The elements that `f` is `True` for, in the same order.
 ##
 ## ```
@@ -282,6 +310,35 @@ fun fold(list : List<a>, f : (b, a) uses e -> b, ~initial : b) uses e : b =
     match list with
     | [] -> initial
     | head :: tail -> fold(tail, f, ~initial = f(initial, head))
+    end
+
+
+## Like `fold`, but stop at the first `Err` and return it unchanged.
+##
+## Pass `f` the value so far and the next element. Each `Ok` supplies the
+## next value. Return `Ok` with the final value, or `Ok(initial)` for an
+## empty list.
+##
+## With `Int.checked_add`, every running total must fit in an `Int`.
+## `Int.checked_sum` checks only the final total.
+##
+## ```
+## List.try_fold([1, 2], Int.checked_add, ~initial = 10) == Ok(13)
+## List.try_fold([Int.max_value, 1, -1], Int.checked_add, ~initial = 0)
+##   == Err(Int.Overflow)
+## ```
+fun try_fold(
+    list : List<a>,
+    f : (b, a) uses e -> Result<b, error>,
+    ~initial : b
+) uses e : Result<b, error> =
+    match list with
+    | [] -> Ok(initial)
+    | head :: tail ->
+        let
+            Ok(next) <- f(initial, head)
+        in
+        try_fold(tail, f, ~initial = next)
     end
 
 

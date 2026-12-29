@@ -3032,6 +3032,9 @@ main = Http.parse_target(~method = Http.Get, ~path = "/health")|});
                  ("any?", "(List<a>, (a) uses e -> Bool) uses e -> Bool");
                  ("all?", "(List<a>, (a) uses e -> Bool) uses e -> Bool");
                  ("map", "(List<a>, (a) uses e -> b) uses e -> List<b>");
+                 ( "try_map",
+                   "(List<a>, (a) uses e -> Result<b, c>) uses e -> \
+                    Result<List<b>, c>" );
                  ("filter", "(List<a>, (a) uses e -> Bool) uses e -> List<a>");
                  ( "filter_map",
                    "(List<a>, (a) uses e -> Option<b>) uses e -> List<b>" );
@@ -3039,6 +3042,9 @@ main = Http.parse_target(~method = Http.Get, ~path = "/health")|});
                    "(List<a>, (a) uses e -> Bool) uses e -> Pair<List<a>, \
                     List<a>>" );
                  ("fold", "(List<a>, (b, a) uses e -> b, b) uses e -> b");
+                 ( "try_fold",
+                   "(List<a>, (b, a) uses e -> Result<b, c>, b) uses e -> \
+                    Result<b, c>" );
                  ("sort", "(List<a>) -> List<a> where a : Comparable");
                  ( "sort_by",
                    "(List<a>, (a) uses e -> b) uses e -> List<a> where b : \

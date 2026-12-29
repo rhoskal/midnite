@@ -232,6 +232,7 @@ let test_library_files_import_what_they_say () =
                 "Option (Option(..))";
                 "Order";
                 "Pair (Pair(..))";
+                "Result (Result(..))";
               ]
           | Some "String" -> [ "Char"; "List"; "Option (Option(..))" ]
           | Some "Int" ->

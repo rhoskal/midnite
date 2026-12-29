@@ -7,9 +7,10 @@ Pass the list first, as in `List.map(numbers, double)` or
 both ends: `List.range(~from = 1, ~through = 5)`. No function here is
 bounded by the stack, so each can work on a list of any length.
 
-A function applied to the elements is called once per element, from
-first to last. `List.find` and `List.any?` stop at the first `True`,
-and `List.all?` at the first `False`.
+A function applied to the elements is called once per visited element,
+from first to last. `List.find` and `List.any?` stop at the first `True`,
+`List.all?` at the first `False`, and `List.try_fold` and `List.try_map`
+at the first `Err`.
 
 - `all?`: Whether `f` is `True` for every element of the list.
 - `any?`: Whether `f` is `True` for an element of the list.
@@ -34,6 +35,8 @@ and `List.all?` at the first `False`.
 - `sort_by`: The elements in ascending order of the keys that `f` gives them. Call `f` once per element, from first to last. Keep the original order among keys that tie.
 - `take`: The first `count` elements, or the whole list when it has no more.
 - `to_string`: The `String` of the characters of a list, in order.
+- `try_fold`: Like `fold`, but stop at the first `Err` and return it unchanged.
+- `try_map`: Apply `f` from first to last. Return `Ok` with the values in input order, or stop at the first `Err` and return it unchanged. An empty list gives `Ok([])`.
 - `unzip`: The first parts of the pairs and their second parts, as a pair of lists, each in the same order.
 - `zip`: The first elements of the two lists as a pair, then the second ones, and so on to the end of the shorter list.
 
@@ -344,6 +347,42 @@ The `String` of the characters of a list, in order.
 ```
 List.to_string(['h', 'i']) == "hi"
 List.to_string([]) == ""
+```
+
+## `try_fold`
+
+```midnite
+fun try_fold(list : List<a>, f : (b, a) uses e -> Result<b, error>, ~initial : b) uses e : Result<b, error>
+```
+
+Like `fold`, but stop at the first `Err` and return it unchanged.
+
+Pass `f` the value so far and the next element. Each `Ok` supplies the
+next value. Return `Ok` with the final value, or `Ok(initial)` for an
+empty list.
+
+With `Int.checked_add`, every running total must fit in an `Int`.
+`Int.checked_sum` checks only the final total.
+
+```
+List.try_fold([1, 2], Int.checked_add, ~initial = 10) == Ok(13)
+List.try_fold([Int.max_value, 1, -1], Int.checked_add, ~initial = 0)
+  == Err(Int.Overflow)
+```
+
+## `try_map`
+
+```midnite
+fun try_map(list : List<a>, f : (a) uses e -> Result<b, error>) uses e : Result<List<b>, error>
+```
+
+Apply `f` from first to last. Return `Ok` with the values in input
+order, or stop at the first `Err` and return it unchanged. An empty
+list gives `Ok([])`.
+
+```
+List.try_map([1, -2], Int.checked_negate) == Ok([-1, 2])
+List.try_map([1, Int.min_value, 2], Int.checked_negate) == Err(Int.Overflow)
 ```
 
 ## `unzip`
