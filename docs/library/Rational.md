@@ -296,6 +296,19 @@ gives `DivisionByZero`. Both parts must still fit in `max_digits`.
 Rational.power(Rational.from_int(3), ~exponent = -1) == Rational.fraction(1, ~over = 3)
 ```
 
+At 0.25% a month the growth factor is 1.0025, or 401/400. Its 360th
+power needs 1,440 decimal places, but the fraction fits. Here a balance
+of 10,000 dollars compounds for 30 years before rounding once to cents.
+
+```
+(let
+   Ok(month) <- Rational.fraction(401, ~over = 400)
+   Ok(growth) <- Rational.power(month, ~exponent = 360)
+   Ok(total) <- Rational.multiply(Rational.from_int(10_000), growth)
+ in Rational.to_units(total, ~places = 2, ~rounding = Rounding.NearestEven))
+  == Ok(2_456_842)
+```
+
 ## `subtract`
 
 ```midnite

@@ -455,7 +455,9 @@ For a posted amount, keep the currency and the integer count of its units.
   A negative exponent takes the reciprocal: two to the power `-3` gives
   `Ok(0.125)`. Three to the power `-1` gives `Err(D.Inexact)` because a
   third never terminates. A finite expansion that needs more than 1,100
-  places gives `Err(D.TooPrecise)` instead.
+  places gives `Err(D.TooPrecise)` instead. In either case,
+  [`Rational.power`](library/Rational.md#power) can keep the exact result
+  if its reduced numerator and denominator fit.
 - `D.divide(x, y, ~places = 2, ~rounding = Rounding.Exact)` refuses even
   one eighth: `0.125` needs three places. Choose another
   [rule](library/Rounding.md) to round once to the final places. `D.round`
@@ -581,6 +583,10 @@ for two `Float64` values. A power rounds **once**. For `x = 1.01f64`,
 one, even for a base of zero or NaN. A finite base below zero with a
 finite fractional exponent gives NaN: raising it to `1.0f64 /. 3.0f64`
 isn't a cube root.
+
+On the JavaScript backend, a fractional power can be much slower than
+multiplication. For a square root, use `F.sqrt(x)`. Unlike `x ^. 0.5f64`,
+it preserves negative zero and gives NaN for negative infinity.
 
 For an `Int` exponent, use `F.power_int(x, ~exponent = n)`. It accepts
 negative counts and keeps every bit. For `n = 9_007_199_254_740_993`,

@@ -221,9 +221,10 @@ which side of a half-cent it was on. Keep exact inputs exact and
 calls for it.
 
 **Why two floating power functions?** The difference is in the exponent,
-not the precision of the result. `^.` takes two `Float64` values, like the
-other dotted operators. `Float64.power_int` keeps an `Int` count. Converting
-a large odd count to binary64 first could even change the sign. Both round
+not the precision of the result. Like `Float64.add` for `+.`,
+`Float64.power` is the named form of `^.` and takes two `Float64` values.
+`Float64.power_int` keeps an `Int` count. Converting a large odd count
+to binary64 first could even change the sign. Both functions round
 [the power itself](compiler.md#rounding-a-power), not a succession of
 multiplications. Otherwise the answer would depend on the multiplication
 order. Neither a host `pow` nor agreement between two hosts is enough:

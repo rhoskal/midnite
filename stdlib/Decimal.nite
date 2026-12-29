@@ -569,8 +569,10 @@ fun reciprocal(base : Decimal) : Result<Decimal, Error> =
 ## gives `DivisionByZero`.
 ##
 ## Three to the power -1 gives `Inexact`: no number of decimal places
-## can hold a third. Use `Rational.power` to keep the fraction. A finite
-## expansion that needs more than `max_places` gives `TooPrecise` instead.
+## can hold a third. A finite expansion that needs more than `max_places`
+## gives `TooPrecise` instead. In either case, try `Rational.from_decimal`
+## on the base, then `Rational.power`. If the fraction fits, you can round
+## once at the end with `Rational.to_decimal` or `Rational.to_units`.
 ##
 ## ```
 ## Decimal.power(Decimal.from_int(2), ~exponent = -3) == Decimal.from_string("0.125")
