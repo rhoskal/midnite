@@ -128,6 +128,7 @@ A character counts as one even when JavaScript stores it in two units.
   counting/midnite/Option.mjs
   counting/midnite/Order.mjs
   counting/midnite/Pair.mjs
+  counting/midnite/Result.mjs
   counting/midnite/String.mjs
 
 A `String` is not a list, and neither has methods.

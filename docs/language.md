@@ -714,9 +714,20 @@ Use [`List.at`](library/List.md) for a zero-based position and `List.range`
 for a range including both ends. There is no indexing syntax.
 
 `List.filter_map(["2", "?", "1"], String.to_int)` gives `[2, 1]`, skipping
-`None`s. `List.sort` puts elements in ascending order and `List.sort_by`
-sorts by a key computed once per element, from first to last. Both keep
-input order on ties. For distinct elements, use a [set](#sets-and-maps).
+`None`s. To stop at the first error instead, use
+[`List.try_map`](library/List.md#try_map). With `import Decimal`,
+`List.try_map(["2", "?", "1"], Decimal.from_string)` gives
+`Err(Decimal.InvalidFormat)` without parsing `"1"`. Use `List.map` with
+the same function to keep a `Result` for every element.
+
+[`List.try_fold`](library/List.md#try_fold) passes each successful value to
+the next step and returns the first `Err` unchanged. For example,
+`List.try_fold(changes, Int.checked_add, ~initial = balance)` stops as
+soon as the balance would overflow.
+
+`List.sort` puts elements in ascending order and `List.sort_by` sorts by a
+key computed once per element, from first to last. Both keep input order on
+ties. For distinct elements, use a [set](#sets-and-maps).
 
 ## Operators
 

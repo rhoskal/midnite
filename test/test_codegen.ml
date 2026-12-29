@@ -1004,6 +1004,7 @@ let test_examples_are_modules () =
     [
       "midnite/Option.mjs";
       "midnite/Pair.mjs";
+      "midnite/Result.mjs";
       "midnite/Function.mjs";
       "midnite/Order.mjs";
       "midnite/List.mjs";
@@ -5342,6 +5343,7 @@ export { main };
                [
                  "midnite/Option.mjs";
                  "midnite/Pair.mjs";
+                 "midnite/Result.mjs";
                  "midnite/Function.mjs";
                  "midnite/Order.mjs";
                  "midnite/List.mjs";
@@ -5357,6 +5359,7 @@ export { main };
 import * as $Option from "./Option.mjs";
 import * as $Order from "./Order.mjs";
 import * as $Pair from "./Pair.mjs";
+import * as $Result from "./Result.mjs";
 |}
                    (List.assoc "midnite/List.mjs"
                       (modules [ ("main.nite", "main = List.length([1])") ]))));
@@ -5366,10 +5369,11 @@ import * as $Pair from "./Pair.mjs";
                 (String.ends_with
                    ~suffix:
                      "export { empty$q, length, first, last, at, contains$q as \
-                      $generic$contains$q, find, any$q, all$q, map, filter, \
-                      filter_map, partition, fold, sort as $generic$sort, \
-                      sort_by as $generic$sort_by, reverse, take, drop, \
-                      flatten, zip, unzip, range, join, to_string };\n"
+                      $generic$contains$q, find, any$q, all$q, map, try_map, \
+                      filter, filter_map, partition, fold, try_fold, sort as \
+                      $generic$sort, sort_by as $generic$sort_by, reverse, \
+                      take, drop, flatten, zip, unzip, range, join, to_string \
+                      };\n"
                    (List.assoc "midnite/List.mjs"
                       (modules [ ("main.nite", "main = List.length([1])") ]))));
           test_case "a search in a String is a method of JavaScript's" `Quick
@@ -5415,6 +5419,7 @@ export { both, main };
                [
                  "midnite/Option.mjs";
                  "midnite/Pair.mjs";
+                 "midnite/Result.mjs";
                  "midnite/Function.mjs";
                  "midnite/Order.mjs";
                  "midnite/List.mjs";
