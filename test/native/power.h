@@ -231,7 +231,7 @@ static Step try_power(Word x, Word y, Scratch space)
     int e = (int)(b >> 52) - 1023;
     Word m = (b & FRAC) | (FRAC + 1);
     if (e >= 52) return evaluate(x, m << (e - 52), 0, inverse, space);
-    unsigned roots = 52 - e, zeros = __builtin_ctzll(m);
+    unsigned roots = (unsigned)(52 - e), zeros = (unsigned)__builtin_ctzll(m);
     unsigned cut = zeros < roots ? zeros : roots;
     return evaluate(x, m >> cut, roots - cut, inverse, space);
 }

@@ -406,15 +406,29 @@ One way to get a portable result needs only integer arithmetic:
    from the inputs with twice as many bits. Don't return a guess if the
    runtime runs out of work space.
 
-Away from a midpoint the bounds converge into one rounding interval.
+For fixed inputs each pass encloses the same finite sequence of arithmetic
+operations. Reciprocals, roots and products are continuous on positive
+inputs and their rounding errors tend to zero. Away from a midpoint both
+bounds eventually round to the same number.
+
 At a midpoint, including half the least subnormal and the overflow boundary,
-the exact magnitude is an integer of at most 54 bits times a power of two.
-For a positive exponent this requires every prime exponent of the base to
-be divisible by `2^r`, since `k` is odd when `r > 0`. The roots are exact
-and no intermediate odd part is wider than the final one. For a negative
-exponent the base must itself be a power of two. So the initial 128 bits
-already resolve exact ties. That isn't a bound on the precision needed
-**near** a tie.
+the exact magnitude `z` is an odd integer of at most 54 bits times a power
+of two. Compare prime exponents in `z^(2^r) = x^(±k)`. Since `k` and `2^r`
+are coprime, every prime exponent of `x` is divisible by `2^r`. For a
+negative power, `x` must itself be a power of two: any odd prime factor
+would remain in the denominator of `z`.
+
+So each root is exact: taking a root cannot increase the odd part, which
+starts at no more than 53 bits. In the squaring step every product is a
+power with exponent at most `k`, so its odd part is no larger than the
+odd part of `z`, at most 54 bits. Thus the initial 128 bits resolve exact
+ties. That isn't a bound on the precision needed **near** a tie.
+
+This can be expensive in [generated JavaScript](../lib/backend/runtime.ml).
+The stored value of `2.4f64` is `5404319552844595 / 2^51`. For an ordinary
+positive base, `x ^. 2.4f64` takes 51 integer square roots **per bound**
+before the multiplications. A fast path must fall back to refinement
+whenever its error bound allows more than one rounded result.
 
 The [native reference](../test/native/power.h) uses 64-bit words and the
 Clang/GCC 128-bit integer types. It takes one root bit at a time and reads

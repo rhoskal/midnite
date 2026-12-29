@@ -153,8 +153,8 @@ Some near-midpoints must ask the caller for more than the initial 128 bits.
 
   $ fixture=power
   $ both
-  ./power: powers: 16 direct, 13 at 128 bits, 3 refined
-  ./power_opt: powers: 16 direct, 13 at 128 bits, 3 refined
+  ./power: powers: 16 direct, 19 at 128 bits, 4 refined
+  ./power_opt: powers: 16 direct, 19 at 128 bits, 4 refined
 
 Nesting the rest of the let under each successful step made even the
 indentation quadratic. So did nesting a long chain of choices in the then

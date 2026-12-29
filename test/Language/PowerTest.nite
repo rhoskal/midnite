@@ -6,6 +6,7 @@ module Language.PowerTest exposing
     , integer_limits
     , named
     , near_midpoints
+    , range_limits
     , same_exponent
     , signs
     , single_rounding
@@ -93,55 +94,81 @@ fun special() =
     )
 
 
-# A tiny exponent rounds the result to one only after checking the domain.
-# At 2^63 even the two neighbours of one have reached infinity or zero.
+# Just below 2^-63 the least subnormal still gives a result below one.
+# At 2^62 the neighbour below one still gives a result above zero.
 fun extreme_exponents() =
     let
         large = 9_223_372_036_854_775_808.0f64
+        below = 0.9999999999999999f64
     in
     [ smallest ^. -.smallest
     , (-1.0f64) ^. smallest
     , (-0.0f64) ^. -.smallest
+    , smallest ^. 1.0503208545953324e-19f64
+    , below ^. (large /. 2.0f64)
     , 1.0000000000000002f64 ^. large
-    , 0.9999999999999999f64 ^. large
-    , (-0.9999999999999999f64) ^. -.large
+    , below ^. large
+    , (-.below) ^. -.large
     , (-1.0f64) ^. large
     ]
     |> Test.equal_by(
         keys,
-        ~expected = [1.0f64, nan, infinity, infinity, 0.0f64, infinity, 1.0f64]
+        ~expected =
+            [ 1.0f64
+            , nan
+            , infinity
+            , below
+            , 4.377491037052927e-223f64
+            , infinity
+            , 0.0f64
+            , infinity
+            , 1.0f64
+            ]
     )
 
 
-# 5^23 = 11920928955078125, exactly between two binary64 integers.
+# At this spacing even means a multiple of four. 5^23 = 11920928955078125
+# rounds down, while 7^19 = 11398895185373143 rounds up.
 fun ties() =
     [ 5.0f64 ^. 23.0f64
     , 25.0f64 ^. 11.5f64
+    , 7.0f64 ^. 19.0f64
     , 2.0f64 ^. -1075.0f64
     , (-2.0f64) ^. -1075.0f64
-    , 2.0f64 ^. -1074.0f64
-    , 2.0f64 ^. 1024.0f64
     ]
     |> Test.equal_by(
         keys,
         ~expected =
             [ 11920928955078124.0f64
             , 11920928955078124.0f64
+            , 11398895185373144.0f64
             , 0.0f64
             , -0.0f64
-            , smallest
-            , infinity
             ]
     )
+
+
+# 3^-678 is strictly between half the least subnormal and the least
+# subnormal. 10^308.5 is between 2^1024 and 2^1025.
+fun range_limits() =
+    [ 3.0f64 ^. -678.0f64
+    , 2.0f64 ^. -1074.0f64
+    , 2.0f64 ^. 1024.0f64
+    , 10.0f64 ^. 308.5f64
+    ]
+    |> Test.equal_by(keys, ~expected = [smallest, smallest, infinity, infinity])
 
 
 fun single_rounding() =
     let
         x = 1.01f64
+        y = 1.02f64
     in
     [ x *. x *. x
     , x ^. 3.0f64
     , F.power_int(x, ~exponent = 3)
+    , 1.0f64 /. (y *. y)
+    , F.power_int(y, ~exponent = -2)
     , 2.0f64 ^. -1024.0f64
     , 1.0f64 /. (2.0f64 ^. 1024.0f64)
     ]
@@ -151,6 +178,8 @@ fun single_rounding() =
             [ 1.030301f64
             , 1.0303010000000001f64
             , 1.0303010000000001f64
+            , 0.9611687812379854f64
+            , 0.9611687812379853f64
             , 5.562684646268003e-309f64
             , 0.0f64
             ]
@@ -173,6 +202,9 @@ fun counts() =
     )
 
 
+# The last two powers fall just below and just above a midpoint respectively.
+# In the last case, rounding either the reciprocal or the products down in
+# both bounds can make them agree on the lower neighbour.
 fun integer_limits() =
     [ F.power_int(nan, ~exponent = 0)
     , F.power_int(-1.0f64, ~exponent = Int.min_value)
@@ -182,6 +214,7 @@ fun integer_limits() =
     , F.power_int(-2.0f64, ~exponent = Int.min_value)
     , F.power_int(-2.0f64, ~exponent = Int.max_value)
     , F.power_int(0.9999999999999999f64, ~exponent = -1_443_539_356_675_194_305)
+    , F.power_int(1.0000000000000002f64, ~exponent = -3_167_642_000_000_000_000)
     ]
     |> Test.equal_by(
         keys,
@@ -194,6 +227,7 @@ fun integer_limits() =
             , 0.0f64
             , -.infinity
             , 4.001589498248061e69f64
+            , 3.432270591661873e-306f64
             ]
     )
 
