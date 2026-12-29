@@ -156,8 +156,9 @@
     exported functions. [Int.Wide] uses [bigint] too, with a separate magnitude
     check. The shared representation doesn't give a [Wide] the operators or
     constraints of an [Int]. A [Float64] is a JavaScript [number]. Its dotted
-    operators and named arithmetic compile to the same JavaScript primitives.
-    Numerical predicates use primitives directly too. Every arithmetic operation
+    operators and named arithmetic have the same lowering. Powers use
+    {!Runtime.Float_power}, keeping an [Int] exponent as a [bigint]. Other
+    arithmetic and numerical predicates use primitives directly. Every operation
     on [Int]s whose answer might not fit in 64 signed bits checks it before
     returning. [div] rounds down, unlike JavaScript's division, and [mod] gives
     the corresponding remainder. The functions of [Bitwise] use the operators on

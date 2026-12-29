@@ -1,6 +1,7 @@
 module Library.RationalTest exposing
     ( arithmetic
     , canonical_text
+    , compounding
     , decimal_limits
     , decimal_round_trip
     , division_by_zero
@@ -12,6 +13,7 @@ module Library.RationalTest exposing
     , near_neighbours
     , order
     , parts
+    , powers
     , reduced_limits
     , rounding_modes
     , shared_factors
@@ -172,6 +174,49 @@ fun arithmetic() =
     in
     calculate()
     |> Test.equal(~expected = Ok(["-1/15", "19/15", "-2/5", "-9/10", "3/5", "0"]))
+
+
+fun powers() =
+    let
+        fun raise(input) =
+            let
+                Pair(text, exponent) = input
+                Ok(base) <- Q.from_string(text)
+            in
+            Q.power(base, ~exponent)
+
+        limit = "1" <> String.repeat("0", ~times = Q.max_digits - 1)
+    in
+    Table.examples(
+        [ Pair(Pair("0", 0), Ok(one))
+        , Pair(Pair("0", Int.min_value), Err(Q.DivisionByZero))
+        , Pair(Pair("-1", Int.min_value), Ok(one))
+        , Pair(Pair("-1", Int.max_value), Ok(Q.from_int(-1)))
+        , Pair(Pair("1/2", Int.min_value), Err(Q.TooManyDigits))
+        , Pair(Pair("2/3", -2), Q.from_string("9/4"))
+        , Pair(Pair("6/-9", -3), Q.from_string("-27/8"))
+        , Pair(Pair("-30/300", 2046), Q.from_string("1/" <> limit))
+        , Pair(Pair("-30/300", -2046), Q.from_string(limit))
+        , Pair(Pair("-30/300", 2047), Err(Q.TooManyDigits))
+        , Pair(Pair("-30/300", -2047), Err(Q.TooManyDigits))
+        ],
+        raise
+    )
+
+
+# The monthly factor 401/400 needs 1,440 decimal places after 30 years.
+# Discounting the same amount instead needs a nonterminating decimal.
+fun compounding() =
+    let
+        fun cents(months) =
+            let
+                Ok(rate) <- Q.fraction(401, ~over = 400)
+                Ok(factor) <- Q.power(rate, ~exponent = months)
+                Ok(total) <- Q.multiply(Q.from_int(1_000_000), factor)
+            in
+            Q.to_int(total, ~rounding = NearestEven)
+    in
+    Table.examples([Pair(360, Ok(2456842)), Pair(-360, Ok(407027))], cents)
 
 
 # The denominators share 12. A sum may cancel some, all or none of it.

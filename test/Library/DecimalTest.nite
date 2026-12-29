@@ -14,7 +14,9 @@ module Library.DecimalTest exposing
     , invalid_places
     , invalid_text
     , output_limit
+    , powers
     , product_limits
+    , reciprocal_limits
     , unit_round_trip
     , value_limits
     , wide_limits
@@ -219,6 +221,53 @@ fun product_limits() =
             in
             calculate(x, y, D.multiply)
     )
+
+
+fun powers() =
+    let
+        fun raise(input) =
+            let
+                Pair(text, exponent) = input
+                Ok(base) <- D.from_string(text)
+            in
+            D.power(base, ~exponent)
+    in
+    Table.examples(
+        [ Pair(Pair("0", 0), Ok(D.from_int(1)))
+        , Pair(Pair("0", Int.min_value), Err(D.DivisionByZero))
+        , Pair(Pair("-1", Int.min_value), Ok(D.from_int(1)))
+        , Pair(Pair("2", Int.min_value), Err(D.TooPrecise))
+        , Pair(Pair("3", Int.min_value), Err(D.Inexact))
+        , Pair(Pair("-0.20", -3), Ok(D.from_int(-125)))
+        , Pair(Pair("-1.5", 3), D.from_string("-3.375"))
+        , Pair(Pair("1e-4", 275), D.from_string(tiny))
+        , Pair(Pair("1.0025", 276), Err(D.TooPrecise))
+        , Pair(Pair("10", -1100), D.from_string(tiny))
+        , Pair(Pair("10", -1101), Err(D.TooPrecise))
+        , Pair(Pair("1e-1100", -1), Err(D.TooLarge))
+        , Pair(Pair("3e-1100", -1), Err(D.Inexact))
+        , Pair(Pair("10.1", 900), Err(D.TooLarge))
+        , Pair(Pair("10.1", 1101), Err(D.TooPrecise))
+        , Pair(Pair(largest, 1), D.from_string(largest))
+        , Pair(Pair(largest, Int.max_value), Err(D.TooPrecise))
+        ],
+        raise
+    )
+
+
+# Dividing at 1,100 places leaves a remainder in both cases. The factor
+# of three makes the second reciprocal nonterminating.
+fun reciprocal_limits() =
+    let
+        fun inverse(factor) =
+            let
+                Ok(large) <- D.power(D.from_int(2), ~exponent = 1101)
+                Ok(base) <- D.multiply(large, D.from_int(factor))
+            in
+            D.power(base, ~exponent = -1)
+    in
+    [inverse(1), inverse(-3)]
+    |> Test.equal(~expected = [Err(D.TooPrecise), Err(D.Inexact)])
 
 
 # At 3% nominal annual interest compounded monthly the exact balance is

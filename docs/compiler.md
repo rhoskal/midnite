@@ -376,6 +376,68 @@ changes. The same applies to generated provider names.
   every append in [`Json.quoted`](../stdlib/Json.nite) would copy about 20 GB
   for the CLI test's 100,000 moons, just 400 KB of text.
 
+### Rounding a power
+
+[`^.` and `Float64.power`](library/Float64.md#power) take the exact values
+of two binary64 operands. `Float64.power_int` takes the exact signed count
+instead. Handle zeros, infinities, NaN and the domain and sign of a negative
+base **before** approximating a magnitude. For example, replacing a half
+power by a square root changes the answer on negative zero and negative
+infinity. Check [powers](../test/Language/PowerTest.nite) independently of
+other arithmetic and of the host's `pow`.
+
+One way to get a portable result needs only integer arithmetic:
+
+1. For finite nonzero magnitudes `x` other than one, `|ln x|` is at least
+   `2^-53` (consider the two neighbours of one). At `|y| >= 2^63` the
+   exponent is even and `|y ln x| >= 1024`: the magnitude rounds to zero or
+   infinity. At `0 < |y| < 2^-64`, `|y ln x| <= 1074 ln(2) * 2^-64`, so
+   the answer rounds to one. This doesn't make a fractional power of a
+   negative finite base valid.
+2. Write the remaining exponent as `±k / 2^r` in lowest terms. Then
+   `k < 2^63` and `r <= 116`. Invert for a negative exponent, take `r`
+   square roots and raise to `k` by squaring. Keep the binary exponent
+   separate from the significand: it can exceed 64 bits but never needs
+   to make a shift or an allocation that large.
+3. Compute a lower and an upper bound, rounding outwards at every step.
+   A division remainder, an exact integer square root and the discarded
+   bits of a product suffice. Round both bounds directly to the final
+   binary64 spacing, including subnormals. If they disagree, start again
+   from the inputs with twice as many bits. Don't return a guess if the
+   runtime runs out of work space.
+
+For fixed inputs each pass encloses the same finite sequence of arithmetic
+operations. Reciprocals, roots and products are continuous on positive
+inputs and their rounding errors tend to zero. Away from a midpoint both
+bounds eventually round to the same number.
+
+At a midpoint, including half the least subnormal and the overflow boundary,
+the exact magnitude `z` is an odd integer of at most 54 bits times a power
+of two. Compare prime exponents in `z^(2^r) = x^(±k)`. Since `k` and `2^r`
+are coprime, every prime exponent of `x` is divisible by `2^r`. For a
+negative power, `x` must itself be a power of two: any odd prime factor
+would remain in the denominator of `z`.
+
+So each root is exact: taking a root cannot increase the odd part, which
+starts at no more than 53 bits. In the squaring step every product is a
+power with exponent at most `k`, so its odd part is no larger than the
+odd part of `z`, at most 54 bits. Thus the initial 128 bits resolve exact
+ties. That isn't a bound on the precision needed **near** a tie.
+
+This can be expensive in [generated JavaScript](../lib/backend/runtime.ml).
+The stored value of `2.4f64` is `5404319552844595 / 2^51`. For an ordinary
+positive base, `x ^. 2.4f64` takes 51 integer square roots **per bound**
+before the multiplications. A fast path must fall back to refinement
+whenever its error bound allows more than one rounded result.
+
+The [native reference](../test/native/power.h) uses 64-bit words and the
+Clang/GCC 128-bit integer types. It takes one root bit at a time and reads
+the count from the high end. The [driver](../test/native/power.c) starts
+with no scratch space, then supplies the requested number of words on
+each retry. The kernel never allocates. Exceeding the host's address range
+is a resource failure, not a numerical answer. This is a test of the
+rounding rule, not a choice of native runtime or fast path.
+
 ## Predictable space
 
 Strict evaluation tells us **when work happens**. For memory, ask **what
@@ -462,6 +524,7 @@ _build/default/test/native/sample_opt overflow    # no call to observe
 _build/default/test/native/piped_values
 _build/default/test/native/paths | uniq -c        # schedules per trace and answer
 _build/default/test/native/storage                # long chains and deep waits
+_build/default/test/native/power                  # standalone arithmetic reference
 ```
 
 In [`sum_to`](../test/cli.t/loop.nite) both arguments read the **old** `n`.

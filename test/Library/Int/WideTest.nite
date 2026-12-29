@@ -1,5 +1,6 @@
 module Library.Int.WideTest exposing
     ( arithmetic_limits
+    , binary_powers
     , cancel_common
     , common_factor
     , compare_products
@@ -13,6 +14,7 @@ module Library.Int.WideTest exposing
     , integer_range
     , invalid_text
     , power_limit
+    , powers
     , product_limit
     , round_trip
     , scaled_neighbours
@@ -155,6 +157,40 @@ fun power_limit() =
         , Pair(Int.max_value, Err(W.TooManyDigits))
         ],
         W.power_of_ten
+    )
+
+
+# The last power of two to fit has 4,096 digits. Squaring it once
+# more than necessary would reject that answer too.
+fun binary_powers() =
+    Table.examples(
+        [Pair(13606, Ok(W.max_digits)), Pair(13607, Err(W.TooManyDigits))],
+        fn (n) ->
+            W.power(W.from_int(2), ~exponent = n)
+            |> Result.map(W.digit_count)
+    )
+
+
+fun powers() =
+    let
+        fun raise(input) =
+            let
+                Pair(base, exponent) = input
+            in
+            W.power(W.from_int(base), ~exponent)
+    in
+    Table.examples(
+        [ Pair(Pair(0, 0), Ok(one))
+        , Pair(Pair(0, Int.max_value), Ok(zero))
+        , Pair(Pair(0, -1), Err(W.NegativeExponent))
+        , Pair(Pair(1, Int.min_value), Err(W.NegativeExponent))
+        , Pair(Pair(-1, Int.max_value), Ok(W.negate(one)))
+        , Pair(Pair(-2, 63), Ok(W.from_int(Int.min_value)))
+        , Pair(Pair(2, 63), W.from_string("9223372036854775808"))
+        , Pair(Pair(10, W.max_digits - 1), W.power_of_ten(W.max_digits - 1))
+        , Pair(Pair(2, Int.max_value), Err(W.TooManyDigits))
+        ],
+        raise
     )
 
 

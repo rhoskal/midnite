@@ -278,6 +278,8 @@ let local_functions () =
 |}
 
 let operators () =
+  expect "main=-2.0f64^.-3.0f64^.x+.(-2.0f64)^.x"
+    "main = -2.0f64 ^. -3.0f64 ^. x +. (-2.0f64) ^. x\n";
   expect "main=-.x-.(y+.1.0f64)*.z/.-0.0f64"
     "main = -.x -. (y +. 1.0f64) *. z /. -0.0f64\n";
   expect

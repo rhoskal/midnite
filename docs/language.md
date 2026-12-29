@@ -406,10 +406,15 @@ gives `Ok(9223372036854775808)`. Widen the inputs before doing the work:
 `W.from_int(Int.max_value + 1)` still stops at `+`.
 
 A `W.Wide` can hold up to `W.max_digits` decimal digits (4,096), plus a
-sign. Each sum, difference and product must fit or it gives `Err(W.TooManyDigits)`.
-If you total a list with `W.add`, every running total must fit, unlike
-`Int.checked_sum`, which checks only the final sum. When building a type
-of your own, [leave room for intermediate results](library/Int.Wide.md#max_digits).
+sign. Each sum, difference, product or power must fit or it gives
+`Err(W.TooManyDigits)`. If you total a list with `W.add`, every running
+total must fit, unlike `Int.checked_sum`, which checks only the final sum.
+When building a type of your own,
+[leave room for intermediate results](library/Int.Wide.md#max_digits).
+
+`W.power(x, ~exponent = n)` takes a nonnegative `Int` exponent, just like
+`Int.checked_power`. Both give one for zero to the power zero and
+`NegativeExponent` for a negative exponent.
 
 `W.from_string` counts leading zeros towards the input limit too.
 `W.divide(x, y, ~rounding = Rounding.Exact)` refuses a fraction; choose
@@ -446,6 +451,13 @@ For a posted amount, keep the currency and the integer count of its units.
   Each result must fit: up to 900 digits before the point and 1,100 places
   after it, not counting redundant fractional zeros. `D.from_string` also
   limits the input to 8,192 characters, including any sign and exponent.
+- `D.power(x, ~exponent = n)` takes an `Int` exponent and never rounds.
+  A negative exponent takes the reciprocal: two to the power `-3` gives
+  `Ok(0.125)`. Three to the power `-1` gives `Err(D.Inexact)` because a
+  third never terminates. A finite expansion that needs more than 1,100
+  places gives `Err(D.TooPrecise)` instead. In either case,
+  [`Rational.power`](library/Rational.md#power) can keep the exact result
+  if its reduced numerator and denominator fit.
 - `D.divide(x, y, ~places = 2, ~rounding = Rounding.Exact)` refuses even
   one eighth: `0.125` needs three places. Choose another
   [rule](library/Rounding.md) to round once to the final places. `D.round`
@@ -489,6 +501,12 @@ put the cut two samples late.
   divisor gives `Err(Q.DivisionByZero)`. Each result in lowest terms can
   have up to 2,047 digits in each part, or you get `Err(Q.TooManyDigits)`.
   Even a small value can outgrow this limit as denominators accumulate.
+- `Q.power(x, ~exponent = n)` keeps an exact fraction for either sign of
+  the `Int` exponent. For example, with a monthly growth factor `x`, use
+  `360` to compound for 30 years or `-360` to discount a future amount.
+  Round once at the end if that's when the contract says to post. Both
+  `D.power` and `Q.power` give one for any base to the power zero and
+  `DivisionByZero` for zero to a negative power.
 - `Q.from_decimal` converts **every** `Decimal` exactly. In the other
   direction, choose places and a rule, just as for decimal division.
   `Q.to_decimal(x, ~places = D.max_places, ~rounding = Rounding.Exact)`
@@ -520,9 +538,9 @@ fun interpolate(a, b, t) =
 main = interpolate(10.0f64, 14.0f64, 0.25f64)
 ```
 
-The operators `+.`, `-.`, `*.`, `/.` and prefix `-.` do the same work as
-`add`, `subtract`, `multiply`, `divide` and `negate`. To name the type or
-use one of these functions, import the module as usual:
+The operators `+.`, `-.`, `*.`, `/.`, `^.` and prefix `-.` do the same
+work as `add`, `subtract`, `multiply`, `divide`, `power` and `negate`.
+To name the type or use one of these functions, import the module as usual:
 
 ```midnite
 import Float64 as F exposing (Float64)
@@ -543,11 +561,11 @@ is `Float64.add`. With `import Float64 as F`, they're `F.Float64` and `F.add`.
   then `f64`. Use lowercase `e`, an optional `-` and decimal digits without
   underscores: `1.0e3f64`, not `1e3f64`, `1.0e+3f64` or `1.0e3`.
   `0x1f64` is still the hexadecimal **integer** 8036.
-- Literals, addition, subtraction, multiplication, division and `F.sqrt` each
-  round separately to the nearest binary64 value, breaking ties towards an even
-  last bit. Grouping matters. A literal can't overflow to infinity or round
-  a nonzero value to zero. A calculation can do both. Gradual underflow
-  keeps tiny values down to `5.0e-324f64` in magnitude.
+- Literals, arithmetic operators and `F.sqrt` each round separately to the
+  nearest binary64 value, breaking ties towards an even last bit. Grouping
+  matters. A literal can't overflow to infinity or round a nonzero value
+  to zero. A calculation can do both. Gradual underflow keeps tiny values
+  down to `5.0e-324f64` in magnitude.
 - `1.0f64 /. -0.0f64` gives negative infinity and `0.0f64 /. 0.0f64` gives
   `NaN` (not a number). Neither stops the program. Use `F.finite?` or
   `F.nan?` to check the result and choose how to [compare](#comparing) it.
@@ -557,6 +575,23 @@ is `Float64.add`. With `import Float64 as F`, they're `F.Float64` and `F.add`.
   `F.to_int(x, ~rounding = Rounding.NearestEven)`. Both give `None` for
   non-finite inputs or results outside `Int`. `Rounding.Exact` also refuses
   a fraction. It checks the value you have, not the digits you started with.
+
+Use `x ^. y` or [`F.power(x, ~exponent = y)`](library/Float64.md#power)
+for two `Float64` values. A power rounds **once**. For `x = 1.01f64`,
+`x ^. 3.0f64` gives `1.0303010000000001`, but `x *. x *. x` gives
+`1.030301` because the square has already rounded. A zero exponent gives
+one, even for a base of zero or NaN. A finite base below zero with a
+finite fractional exponent gives NaN: raising it to `1.0f64 /. 3.0f64`
+isn't a cube root.
+
+On the JavaScript backend, a fractional power can be much slower than
+multiplication. For a square root, use `F.sqrt(x)`. Unlike `x ^. 0.5f64`,
+it preserves negative zero and gives NaN for negative infinity.
+
+For an `Int` exponent, use `F.power_int(x, ~exponent = n)`. It accepts
+negative counts and keeps every bit. For `n = 9_007_199_254_740_993`,
+`F.power_int(-1.0f64, ~exponent = n)` gives `-1.0`. Converting `n` with
+`F.from_int` first would make it even and give `1.0` instead.
 
 To cross between `Float64` and the other exact types, write
 `import Float64.Convert as C`. [`C.to_decimal` and `C.to_rational`](library/Float64.Convert.md)
@@ -688,7 +723,7 @@ input order on ties. For distinct elements, use a [set](#sets-and-maps).
 Loosest binding first. Operators on a row bind equally and group from the
 left unless noted. Arithmetic operators without a dot work on `Int`;
 those with a dot work on [Float64](#approximate-numbers). There is no
-plain `/` or dotted power `^.`.
+plain `/`.
 
 | Operators | Meaning |
 |---|---|
@@ -702,7 +737,7 @@ plain `/` or dotted power `^.`.
 | `+` `-` `+.` `-.` | Add, subtract |
 | `*` `div` `mod` `*.` `/.` | Multiply, divide; `mod` takes an integer remainder |
 | `-` `-.` | Prefix negation |
-| `^` | Integer power; groups right |
+| `^` `^.` | Power; groups right |
 | `f(…)` `value.field` | Call, read a field |
 
 `if`, `let` and `fn` extend as far right as possible. `if c then x else y + 1`
@@ -711,10 +746,14 @@ adds only in the `else` branch. `match` and `handle` stop at `end`.
 - `div` rounds down. A nonzero `mod` has the divisor's sign: `-7 div 2`
   is `-4` and `-7 mod 2` is `1`. For the smallest `Int`, `div -1`
   overflows but `mod -1` gives `0`.
-- In `-1.5f64` the sign belongs to the literal. To negate a `Float64`
-  expression, write `-.x` or `-.(x +. y)`. The prefix operator `-` takes
-  an `Int`. Powers bind more tightly: `-2 ^ 2` is `-4`, `(-2) ^ 2` is `4`.
-  `(-2) ^ 63` gives the smallest `Int`; `-2 ^ 63` overflows. `0 ^ 0` is `1`.
+- Write `-x` to negate an `Int`, `-.x` or `-.(x +. y)` to negate a
+  `Float64`. A minus before a literal needs no dot: `-1.5f64`.
+- Powers bind more tightly than the minus. `-2 ^ 2` is `-4`, `(-2) ^ 2`
+  is `4`. `(-2) ^ 63` gives the smallest `Int`; `-2 ^ 63` overflows.
+  `0 ^ 0` is `1`. A negative `Int` exponent in `^` stops the calculation.
+- Likewise `-2.0f64 ^. 2.0f64` gives `-4.0`. Put parentheses around a
+  negative base: `(-2.0f64) ^. 2.0f64` gives `4.0`. A negative exponent
+  is fine: `2.0f64 ^. -3.0f64` gives `0.125`.
 
 ### Bitwise
 

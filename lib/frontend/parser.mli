@@ -17,7 +17,7 @@
     + [+] [-] [+.] [-.]
     + [*] [div] [mod] [*.] [/.]
     + [-] [-.] (prefix)
-    + [^] (right-associative)
+    + [^] [^.] (right-associative)
     + function call
 
     All other binary operators are left-associative. [if], [let] and [fn] extend
@@ -129,11 +129,14 @@
     type, constraint or group in a list of names, and reports them everywhere
     else.
 
-    A [-] directly before a [Float64] literal is part of the literal, as in
-    [-0.0f64]. Prefix [-.] always negates an expression. The digits of 2^63 are
-    only allowed as the whole operand of a prefix [-], or after [-] in a
-    pattern. The two tokens together give the smallest [Int]. A power still
-    binds more tightly than [-], so [-9223372036854775808 ^ 0] is an error.
+    A [-] directly before a [Float64] literal belongs to the literal, as in
+    [-0.0f64], unless [^] or [^.] follows it: [-2.0f64 ^. x] negates the power,
+    not the base. Prefix [-.] always negates an expression.
+
+    The digits of 2^63 are only allowed as the whole operand of a prefix [-], or
+    after [-] in a pattern. The two tokens together give the smallest [Int]. A
+    power still binds more tightly than [-], so [-9223372036854775808 ^ 0] is an
+    error.
 
     A doc comment is lines that start with [##], and it is not a token: the
     lexer hands its lines over beside the token that follows them. The header of

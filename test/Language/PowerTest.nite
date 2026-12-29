@@ -1,0 +1,289 @@
+module Language.PowerTest exposing
+    ( counts
+    , extreme_exponents
+    , grouping
+    , higher_order
+    , integer_limits
+    , named
+    , near_midpoints
+    , range_limits
+    , same_exponent
+    , signs
+    , single_rounding
+    , special
+    , ties
+    )
+
+import Float64 as F
+import Support.Table as Table
+import Test
+
+
+infinity = 1.0f64 /. 0.0f64
+
+
+nan = 0.0f64 /. 0.0f64
+
+
+smallest = 5.0e-324f64
+
+
+fun keys(xs) =
+    List.map(xs, F.key)
+
+
+fun grouping() =
+    [ 2.0f64 ^. 3.0f64 ^. 2.0f64
+    , (2.0f64 ^. 3.0f64) ^. 2.0f64
+    , -2.0f64 ^. 2.0f64
+    , (-2.0f64) ^. 2.0f64
+    , 2.0f64 ^. -3.0f64 ^. 2.0f64
+    , 2.0f64 ^. (-3.0f64) ^. 2.0f64
+    , 2.0f64 ^. -3.0f64 *. 4.0f64
+    ]
+    |> Test.equal_by(
+        keys,
+        ~expected =
+            [512.0f64, 64.0f64, -4.0f64, 4.0f64, 0.001953125f64, 512.0f64, 0.5f64]
+    )
+
+
+fun signs() =
+    [ (-0.0f64) ^. 3.0f64
+    , (-0.0f64) ^. -3.0f64
+    , (-0.0f64) ^. -2.0f64
+    , (-0.0f64) ^. 0.5f64
+    , F.sqrt(-0.0f64)
+    , (-.infinity) ^. -3.0f64
+    , (-.infinity) ^. 3.0f64
+    , (-.infinity) ^. 0.5f64
+    , F.sqrt(-.infinity)
+    ]
+    |> Test.equal_by(
+        keys,
+        ~expected =
+            [ -0.0f64
+            , -.infinity
+            , infinity
+            , 0.0f64
+            , -0.0f64
+            , -0.0f64
+            , -.infinity
+            , infinity
+            , nan
+            ]
+    )
+
+
+fun special() =
+    [ 0.0f64 ^. -0.0f64
+    , (-0.0f64) ^. 0.0f64
+    , nan ^. 0.0f64
+    , 1.0f64 ^. nan
+    , (-1.0f64) ^. nan
+    , (-1.0f64) ^. infinity
+    , (-1.0f64) ^. -.infinity
+    , 0.5f64 ^. infinity
+    , (-2.0f64) ^. -.infinity
+    , (-8.0f64) ^. (1.0f64 /. 3.0f64)
+    ]
+    |> Test.equal_by(
+        keys,
+        ~expected =
+            [1.0f64, 1.0f64, 1.0f64, 1.0f64, nan, 1.0f64, 1.0f64, 0.0f64, 0.0f64, nan]
+    )
+
+
+# Just below 2^-63 the least subnormal still gives a result below one.
+# At 2^62 the neighbour below one still gives a result above zero.
+fun extreme_exponents() =
+    let
+        large = 9_223_372_036_854_775_808.0f64
+        below = 0.9999999999999999f64
+    in
+    [ smallest ^. -.smallest
+    , (-1.0f64) ^. smallest
+    , (-0.0f64) ^. -.smallest
+    , smallest ^. 1.0503208545953324e-19f64
+    , below ^. (large /. 2.0f64)
+    , 1.0000000000000002f64 ^. large
+    , below ^. large
+    , (-.below) ^. -.large
+    , (-1.0f64) ^. large
+    ]
+    |> Test.equal_by(
+        keys,
+        ~expected =
+            [ 1.0f64
+            , nan
+            , infinity
+            , below
+            , 4.377491037052927e-223f64
+            , infinity
+            , 0.0f64
+            , infinity
+            , 1.0f64
+            ]
+    )
+
+
+# At this spacing even means a multiple of four. 5^23 = 11920928955078125
+# rounds down, while 7^19 = 11398895185373143 rounds up.
+fun ties() =
+    [ 5.0f64 ^. 23.0f64
+    , 25.0f64 ^. 11.5f64
+    , 7.0f64 ^. 19.0f64
+    , 2.0f64 ^. -1075.0f64
+    , (-2.0f64) ^. -1075.0f64
+    ]
+    |> Test.equal_by(
+        keys,
+        ~expected =
+            [ 11920928955078124.0f64
+            , 11920928955078124.0f64
+            , 11398895185373144.0f64
+            , 0.0f64
+            , -0.0f64
+            ]
+    )
+
+
+# 3^-678 is strictly between half the least subnormal and the least
+# subnormal. 10^308.5 is between 2^1024 and 2^1025.
+fun range_limits() =
+    [ 3.0f64 ^. -678.0f64
+    , 2.0f64 ^. -1074.0f64
+    , 2.0f64 ^. 1024.0f64
+    , 10.0f64 ^. 308.5f64
+    ]
+    |> Test.equal_by(keys, ~expected = [smallest, smallest, infinity, infinity])
+
+
+fun single_rounding() =
+    let
+        x = 1.01f64
+        y = 1.02f64
+    in
+    [ x *. x *. x
+    , x ^. 3.0f64
+    , F.power_int(x, ~exponent = 3)
+    , 1.0f64 /. (y *. y)
+    , F.power_int(y, ~exponent = -2)
+    , 2.0f64 ^. -1024.0f64
+    , 1.0f64 /. (2.0f64 ^. 1024.0f64)
+    ]
+    |> Test.equal_by(
+        keys,
+        ~expected =
+            [ 1.030301f64
+            , 1.0303010000000001f64
+            , 1.0303010000000001f64
+            , 0.9611687812379854f64
+            , 0.9611687812379853f64
+            , 5.562684646268003e-309f64
+            , 0.0f64
+            ]
+    )
+
+
+fun counts() =
+    let
+        n = 9_007_199_254_740_993
+        x = 1.0000000000000002f64
+    in
+    [ F.power_int(-1.0f64, ~exponent = n)
+    , (-1.0f64) ^. F.from_int(n)
+    , F.power_int(x, ~exponent = n)
+    , x ^. F.from_int(n)
+    ]
+    |> Test.equal_by(
+        keys,
+        ~expected = [-1.0f64, 1.0f64, 7.38905609893065f64, 7.389056098930649f64]
+    )
+
+
+# The last two powers fall just below and just above a midpoint respectively.
+# In the last case, rounding either the reciprocal or the products down in
+# both bounds can make them agree on the lower neighbour.
+fun integer_limits() =
+    [ F.power_int(nan, ~exponent = 0)
+    , F.power_int(-1.0f64, ~exponent = Int.min_value)
+    , F.power_int(-1.0f64, ~exponent = Int.max_value)
+    , F.power_int(-0.0f64, ~exponent = Int.min_value)
+    , F.power_int(-0.0f64, ~exponent = Int.max_value)
+    , F.power_int(-2.0f64, ~exponent = Int.min_value)
+    , F.power_int(-2.0f64, ~exponent = Int.max_value)
+    , F.power_int(0.9999999999999999f64, ~exponent = -1_443_539_356_675_194_305)
+    , F.power_int(1.0000000000000002f64, ~exponent = -3_167_642_000_000_000_000)
+    ]
+    |> Test.equal_by(
+        keys,
+        ~expected =
+            [ 1.0f64
+            , 1.0f64
+            , -1.0f64
+            , infinity
+            , -0.0f64
+            , 0.0f64
+            , -.infinity
+            , 4.001589498248061e69f64
+            , 3.432270591661873e-306f64
+            ]
+    )
+
+
+# The last two pairs are from CORE-MATH's pow.wc: a near-midpoint and
+# a subnormal that changes if first rounded at full normal precision.
+fun near_midpoints() =
+    let
+        x = 0.9999999999999999f64
+    in
+    [ x ^. -1.0f64
+    , x ^. 0.5f64
+    , x ^. 0.49999999999999994f64
+    , x ^. 2.5f64
+    , 7.43486665821814e-100f64 ^. 2.432008100798311e-19f64
+    , 4.926920114766696e-248f64 ^. 1.25f64
+    ]
+    |> Test.equal_by(
+        keys,
+        ~expected =
+            [ 1.0000000000000002f64
+            , x
+            , 1.0f64
+            , 0.9999999999999998f64
+            , x
+            , 7.3403944948783e-310f64
+            ]
+    )
+
+
+fun named() =
+    let
+        x = 0.9999999999999999f64
+        ys = [0.49999999999999994f64, 0.5f64, 2.5f64, 0.0f64, infinity, nan]
+    in
+    List.map(ys, fn (y) -> F.power(x, ~exponent = y))
+    |> Test.equal_by(keys, ~expected = List.map(ys, fn (y) -> x ^. y))
+
+
+# The count is exactly representable in both calls, even at -2^63.
+fun same_exponent() =
+    let
+        bases = [nan, -.infinity, -1.01f64, -1.0f64, -0.0f64, 0.0f64, smallest, 1.01f64]
+
+        fun check(n) =
+            List.map(bases, fn (x) -> F.power_int(x, ~exponent = n))
+            |> Test.equal_by(
+                keys,
+                ~expected = List.map(bases, fn (x) -> x ^. F.from_int(n))
+            )
+    in
+    Table.each([Int.min_value, -3, -2, -1, 0, 1, 2, 3, 9_007_199_254_740_992], check)
+
+
+fun higher_order() =
+    [ List.fold([3.0f64, 2.0f64], F.power, ~initial = 2.0f64)
+    , List.fold([-3, 2], F.power_int, ~initial = 2.0f64)
+    ]
+    |> Test.equal_by(keys, ~expected = [64.0f64, 0.015625f64])

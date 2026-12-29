@@ -13,6 +13,7 @@ type helper =
   | Pow
   | Shift_count
   | Truncate
+  | Float_power
   | Float_to_string
   | Equal_scalar
   | Equal_bytes
@@ -75,7 +76,7 @@ let all =
   [
     In_range; Arithmetic_error; Checked; Int_result; Int_sum; Divide_product; Wide_result;
     Power_of_ten; Wide_gcd; Div; Mod; Pow;
-    Shift_count; Truncate; Float_to_string;
+    Shift_count; Truncate; Float_power; Float_to_string;
     Equal_scalar; Equal_bytes; Equal_list; Equal_tail;
     Empty; Cons; List; Append; Bytes;
     Length; Offset; Show; Difference; Take; Drop; Split; Unescape; Space; Trim_start; Trim_end;
@@ -104,6 +105,7 @@ let name helper =
   | Pow -> "$pow"
   | Shift_count -> "$shift_count"
   | Truncate -> "$truncate"
+  | Float_power -> "$float_power"
   | Float_to_string -> "$float_to_string"
   | Equal_scalar -> "$equal_scalar"
   | Equal_bytes -> "$equal_bytes"
@@ -190,10 +192,11 @@ let requires helper =
   | Env_get | File_kind | File_read | File_write | File_create | File_publish ->
       [ Host_request ]
   | Host_request | Now | In_range | Arithmetic_error | Wide_result
-  | Power_of_ten | Wide_gcd | Float_to_string | Equal_scalar | Equal_bytes
-  | Equal_list | Equal_tail | Empty | Cons | Bytes | Length | Offset | Unescape
-  | Space | Case_map | Read_float64 | Compare | Perform | Step | Relation
-  | Together | Race | Supervise | Pause | Delay | Line_reader ->
+  | Power_of_ten | Wide_gcd | Float_power | Float_to_string | Equal_scalar
+  | Equal_bytes | Equal_list | Equal_tail | Empty | Cons | Bytes | Length
+  | Offset | Unescape | Space | Case_map | Read_float64 | Compare | Perform
+  | Step | Relation | Together | Race | Supervise | Pause | Delay | Line_reader
+    ->
       []
 
 let source helper =
@@ -376,6 +379,104 @@ let source helper =
       {|function $truncate(value) {
   const whole = Math.trunc(value);
   return $in_range(whole) ? { $: "Some", $0: BigInt(whole) } : { $: "None" };
+}
+|}
+  | Float_power ->
+      (* For |y| >= 2^63 the exponent is even and every non-unit magnitude
+         saturates. Below 2^-64 a positive finite base rounds to one. After
+         these cutoffs |y| = k / 2^roots, k < 2^63 and roots <= 116.
+
+         Enclose the magnitude twice, rounding down and up respectively at
+         every step. Retry from the inputs until both endpoints give the same
+         binary64 word. See docs/compiler.md for the exact midpoint case. *)
+      {|function $float_power(x, y) {
+  if (y === 0 || y === 0n || x === 1) return 1;
+  if (Number.isNaN(x) || Number.isNaN(y)) return NaN;
+  const a = Math.abs(x), inverse = y < 0, magnitude = inverse ? -y : y;
+  const limit = (a > 1) !== inverse ? Infinity : 0;
+  if (magnitude >= 9223372036854775808n) return a === 1 ? 1 : limit;
+  const integer = typeof y === "bigint" || Number.isInteger(y);
+  const count = integer ? BigInt(magnitude) : null;
+  const negative = x < 0 || Object.is(x, -0);
+  const sign = negative && integer && (count & 1n) ? -1 : 1;
+  if (a === 0 || a === Infinity) return sign * limit;
+  if (negative && !integer) return NaN;
+  if (a === 1 || magnitude < 5.421010862427522e-20) return sign;
+  if (count === 1n) return inverse ? 1 / x : x;
+  if (count === 2n && !inverse) return x * x;
+
+  const view = new DataView(new ArrayBuffer(8)), hidden = 1n << 52n;
+  function unpack(value) {
+    view.setFloat64(0, value);
+    const word = view.getBigUint64(0);
+    let m = word & (hidden - 1n), e = (word >> 52n) - 1023n;
+    if (e !== -1023n) return [m + hidden, e];
+    e++;
+    while (m < hidden) { m <<= 1n; e--; }
+    return [m, e];
+  }
+  const [input, exponent] = unpack(a);
+  let k = count, roots = 0;
+  if (!integer) {
+    const [m, e] = unpack(magnitude);
+    k = m;
+    roots = Number(52n - e);
+    while (!(k & 1n)) { k >>= 1n; roots--; }
+  }
+
+  function endpoint(bits, up) {
+    // [m, e] represents (m / unit) * 2^e, with unit <= m < twice.
+    const unit = 1n << (bits - 1n), twice = unit << 1n;
+    const threshold = unit * twice;
+    function normalize(m, e) {
+      return m === twice ? [unit, e + 1n] : [m, e];
+    }
+    function multiply([m, e], [v, f]) {
+      const product = m * v;
+      const carry = product >= threshold ? 1n : 0n;
+      const drop = bits - 1n + carry;
+      const bias = up ? (1n << drop) - 1n : 0n;
+      return normalize((product + bias) >> drop, e + f + carry);
+    }
+    function root([m, e]) {
+      // Make the exponent even. Newton's iteration from above stops at the floor.
+      const n = m << (bits - 1n + (e & 1n));
+      let s = twice;
+      for (;;) {
+        const next = (s + n / s) >> 1n;
+        if (next >= s) break;
+        s = next;
+      }
+      return normalize(up && s * s !== n ? s + 1n : s, e >> 1n);
+    }
+    const scaled = input << (bits - 53n);
+    let factor = inverse
+      ? normalize((threshold + (up ? scaled - 1n : 0n)) / scaled, -exponent - 1n)
+      : [scaled, exponent];
+    for (let i = 0; i < roots; i++) factor = root(factor);
+    let result = [unit, 0n];
+    for (let n = k; n; n >>= 1n) {
+      if (n & 1n) result = multiply(result, factor);
+      if (n > 1n) factor = multiply(factor, factor);
+    }
+
+    // Round directly to the final spacing, including below the least normal.
+    const [m, e] = result;
+    if (e > 1023n) return 2047n * hidden;
+    if (e < -1075n) return 0n;
+    const scale = e < -1022n ? -1022n : e;
+    const drop = bits - 53n + scale - e, half = 1n << (drop - 1n);
+    const q = m >> drop, r = m - (q << drop);
+    const round = r > half || (r === half && (q & 1n));
+    return (scale + 1022n) * hidden + q + (round ? 1n : 0n);
+  }
+  for (let bits = 128n; ; bits *= 2n) {
+    const lower = endpoint(bits, false);
+    if (lower === endpoint(bits, true)) {
+      view.setBigUint64(0, lower);
+      return sign * view.getFloat64(0);
+    }
+  }
 }
 |}
   | Float_to_string ->

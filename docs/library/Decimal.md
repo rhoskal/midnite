@@ -3,9 +3,9 @@
 Exact decimal numbers with explicit rounding.
 
 Write `import Decimal` and `import Rounding`. Read the digits directly
-with `Decimal.from_string`. Addition, subtraction and multiplication
-give the exact answer or an error. For division, choose how many places
-to keep and what to do with the rest.
+with `Decimal.from_string`. Addition, subtraction, multiplication and
+integer powers give the exact answer or an error. For division, choose
+how many places to keep and what to do with the rest.
 
 ```
 (let
@@ -33,6 +33,7 @@ Use `Float64.Convert` to convert to or from `Float64`. Reading a finite
 - `max_whole_digits`: The maximum number of digits before the point. The magnitude must be strictly less than ten to this power.
 - `multiply`: Multiply exactly. Only the product after cancelling fractional zeros needs to fit. No digits are rounded off to make it fit.
 - `negate`: The opposite number. Both signs have the same limits.
+- `power`: Raise `base` to an integer power without rounding. Power zero gives one, even for zero. A negative exponent takes the reciprocal, so a zero base gives `DivisionByZero`.
 - `round`: Round to `places` digits after the point. This doesn't add zeros to the number. For a fixed width on the page, use `to_fixed`.
 - `subtract`: Subtract `right` from `left` exactly.
 - `to_fixed`: Round as with `round` and write exactly `places` digits after the point. Zero places omits the point. `Rounding.Exact` pads but never discards a nonzero digit. The result has at most 2,002 characters.
@@ -80,8 +81,8 @@ both limits are exceeded, `TooPrecise` comes first.
 
 `InvalidPlaces` means a requested number of places is outside the
 allowed range. `Inexact` means `Rounding.Exact` would have to discard
-a nonzero fraction. `IntOverflow` means the resulting count of units
-won't fit in an `Int`.
+a nonzero fraction, or a power has no finite decimal expansion.
+`IntOverflow` means the resulting count of units won't fit in an `Int`.
 
 ```
 Decimal.divide(Decimal.from_int(1), Decimal.from_int(0), ~places = 2, ~rounding = Rounding.Exact)
@@ -280,6 +281,28 @@ The opposite number. Both signs have the same limits.
 
 ```
 Decimal.from_int(42) |> Decimal.negate() == Decimal.from_int(-42)
+```
+
+## `power`
+
+```midnite
+fun power(base : Decimal, ~exponent : Int) : Result<Decimal, Error>
+```
+
+Raise `base` to an integer power without rounding. Power zero gives one,
+even for zero. A negative exponent takes the reciprocal, so a zero base
+gives `DivisionByZero`.
+
+Three to the power -1 gives `Inexact`: no number of decimal places
+can hold a third. A finite expansion that needs more than `max_places`
+gives `TooPrecise` instead. In either case, try `Rational.from_decimal`
+on the base, then `Rational.power`. If the fraction fits, you can round
+once at the end with `Rational.to_decimal` or `Rational.to_units`.
+
+```
+Decimal.power(Decimal.from_int(2), ~exponent = -3) == Decimal.from_string("0.125")
+Decimal.power(Decimal.from_int(3), ~exponent = -1) == Err(Decimal.Inexact)
+Decimal.power(Decimal.from_int(2), ~exponent = -1101) == Err(Decimal.TooPrecise)
 ```
 
 ## `round`

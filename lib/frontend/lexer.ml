@@ -1129,7 +1129,8 @@ let next_token lexer =
   | Some '-', Some '>' -> fixed lexer 2 Token.Arrow
   | Some '-', _ -> fixed lexer 1 Token.Minus
   | Some '*', Some '.' -> fixed lexer 2 Token.TimesDot
-  | Some '*', Some '*' -> misspelled lexer 2 "write `^` for Int powers"
+  | Some '*', Some '*' ->
+      misspelled lexer 2 "write `^` for Int powers or `^.` for Float64 powers"
   | Some '*', _ -> fixed lexer 1 Token.Times
   | Some '/', Some '=' -> fixed lexer 2 Token.NotEqual
   | Some '/', Some '.' -> fixed lexer 2 Token.DivDot

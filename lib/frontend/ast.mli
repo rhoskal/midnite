@@ -40,6 +40,7 @@ type binary_op =
   | SubFloat64  (** [-.] *)
   | MulFloat64  (** [*.] *)
   | DivFloat64  (** [/.] *)
+  | PowFloat64  (** [^.]: [Float64] base and exponent *)
   | Eq  (** [==] *)
   | NotEq  (** [/=] *)
   | Lt  (** [<] *)

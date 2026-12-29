@@ -3,7 +3,7 @@
     A helper exists where JavaScript has no operator with the meaning Midnite
     needs: [Int] arithmetic that must fit in 64 signed bits, division rounded
     down and its remainder, [Int.Wide] limits, checked shift counts, conversions
-    from [Float64] to [Int], the text of a [Float64], structural equality,
+    from [Float64] to [Int], [Float64] powers and text, structural equality,
     immutable bytes, what builds a list, and what counts the characters of a
     [String], which JavaScript holds in units of UTF-16, splits one, trims it,
     changes its case or says whether it writes a number. Other helpers dispatch
@@ -51,6 +51,10 @@ type helper =
   | Truncate
       (** [$truncate(value)]: drop the fraction of a [Float64]. Return [None]
           for [NaN], infinities or a result outside [Int]. *)
+  | Float_power
+      (** [$float_power(base, exponent)]: round the power once to binary64,
+          nearest with ties to even. The exponent is a [number] for [^.] and
+          [Float64.power], a [bigint] for [Float64.power_int]. *)
   | Float_to_string
       (** [$float_to_string(value)]: a [Float64] as text, preserving signed zero
           and writing a point or an exponent on finite values. *)

@@ -1959,6 +1959,19 @@ main = B.shift_right_logical(top(1), ~by = 63)|});
             (compiles_to "$pow(2n, $pow(3n, 2n))" "2 ^ 3 ^ 2");
           test_case "negated int power" `Quick
             (compiles_to "$checked(-$pow(2n, 2n))" "-2 ^ 2");
+          test_case "negated Float64 power" `Quick
+            (compiles_to "-$float_power(2.0, $float_power(3.0, 2.0))"
+               "-2.0f64 ^. 3.0f64 ^. 2.0f64");
+          test_case "named and dotted powers share one helper" `Quick
+            (generates
+               (Runtime.source Runtime.Float_power
+               ^ "\n\
+                  const main = $float_power($float_power(-2.0, 3.0), \
+                  9007199254740993n) + $float_power(2.0, 0.5);\n\n\
+                  export { main };\n")
+               "import Float64 as F\n\
+                main = F.power_int((-2.0f64) ^. 3.0f64, ~exponent = \
+                9007199254740993) +. F.power(2.0f64, ~exponent = 0.5f64)");
           test_case "negative Float64 literal" `Quick
             (float64_compiles_to "2.0 * -1.5" "F.multiply(2.0f64, -1.5f64)");
           test_case "negative zero keeps its sign without an import" `Quick
