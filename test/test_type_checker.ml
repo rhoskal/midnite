@@ -2100,10 +2100,21 @@ let () =
                   ("==", "F.equal?(x, y)");
                   ("/=", "not F.equal?(x, y)");
                   ("<", "F.less?(x, y)");
-                  (">", "F.less?(y, x)");
                   ("<=", "F.at_most?(x, y)");
-                  (">=", "F.at_most?(y, x)");
                 ]);
+          test_case "bind operands in order before reversing a comparison"
+            `Quick (fun () ->
+              List.iter
+                (fun (op, predicate) ->
+                  hints
+                    ("bind the left side to `x` and then the right to `y`; use \
+                      `F." ^ predicate
+                   ^ "(y, x)` for numbers or `F.key(x)` for data identity")
+                    ("import Float64 as F\n\
+                      effect Read = fun sample() : F.Float64 end\n\
+                      fun test?() = sample() " ^ op ^ " sample()\nmain = 1")
+                    ())
+                [ (">", "less?"); (">=", "at_most?") ]);
           test_case "don't suggest /= on two Float64 values" `Quick
             (hints
                "use `not F.equal?(x, y)` for numbers or `F.key(x)` for data \

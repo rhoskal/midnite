@@ -2158,8 +2158,15 @@ let float64_comparison modules ?op need =
         | _ when need = Eq -> f ^ ".equal?(x, y)"
         | _ -> f ^ ".compare(x, y)"
       in
-      Printf.sprintf "use `%s` for numbers or `%s.key(x)` for data identity"
-        comparison f)
+      (* Swapping two calls can change both their results and their effects. *)
+      let order =
+        match op with
+        | Some (Gt | GtEq) ->
+            "bind the left side to `x` and then the right to `y`; "
+        | _ -> ""
+      in
+      Printf.sprintf "%suse `%s` for numbers or `%s.key(x)` for data identity"
+        order comparison f)
 
 (* The characters of [text], which is UTF-8. *)
 let characters_of text =

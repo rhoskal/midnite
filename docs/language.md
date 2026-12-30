@@ -829,7 +829,9 @@ choose the comparison you need:
 
 - **As numbers**, `F.equal?(-0.0f64, 0.0f64)` is `True`. `F.equal?`,
   `F.less?` and `F.at_most?` are all `False` if either input is `NaN`.
-  `F.compare(x, y)` then gives `None`, otherwise `Some(order)`.
+  `F.compare(x, y)` then gives `None`, otherwise `Some(order)`. To test
+  whether the first of two readings is greater, bind the first to `x` and
+  the second to `y` before calling `F.less?(y, x)`.
 - **As data**, `F.key(x)` has both `Eq` and `Comparable`. Negative zero
   comes immediately before positive zero, since their reciprocals differ.
   All `NaN`s share one key after positive infinity. `List.sort_by(xs, F.key)`
