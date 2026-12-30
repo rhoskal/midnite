@@ -1912,6 +1912,71 @@ let () =
           test_case "a formula is not a local open" `Quick
             (rejects "2:11: there is no function named `abs` in scope"
                "import Decimal as D\nmain = D.(abs(-1.5) + 2.0)");
+          test_case
+            "suggest a separate formula, not conversion after subtraction"
+            `Quick (fun () ->
+              List.iter
+                (fun (owner, q, number) ->
+                  let hint =
+                    Printf.sprintf
+                      "the outer formula doesn't cover this operator; for `%s` \
+                       arithmetic, bind `Ok(value) <- %s.(x - y)` in a `let` \
+                       here"
+                      number q
+                  in
+                  List.iter
+                    (fun x ->
+                      hints hint
+                        (Printf.sprintf
+                           "import %s as %s\n\
+                            fun f(p, %s, y) = %s.(p + %s.abs(x - y))\n\
+                            main = 0"
+                           owner q x q q)
+                        ())
+                    [ "x"; "x : " ^ number ])
+                [
+                  ("Decimal", "D", "D.Decimal");
+                  ("Int.Wide", "W", "W.Wide");
+                  ("Rational", "Ratio", "Ratio.Rational");
+                ]);
+          test_case "a power in a call has an integer exponent" `Quick
+            (hints
+               "the outer formula doesn't cover this operator; for `Decimal` \
+                arithmetic, bind `Ok(value) <- D.(x ^ n)` in a `let` here"
+               "import Decimal as D exposing (Decimal, abs)\n\
+                fun f(p, x, n) = D.(p + abs(x ^ n))\n\
+                main = 1");
+          test_case "negation in a call is outside the formula" `Quick
+            (hints
+               "the outer formula doesn't cover this operator; for `W.Wide` \
+                arithmetic, bind `Ok(value) <- W.(-x)` in a `let` here"
+               "import Int.Wide as W\n\
+                fun f(x : W.Wide) = W.(W.abs(-x))\n\
+                main = 1");
+          test_case "a plain Int argument still gets a conversion hint" `Quick
+            (hints "convert this Int with `D.from_int(…)`"
+               "import Decimal as D\nfun f(n : Int) = D.(D.abs(n))\nmain = 1");
+          test_case "use the argument's domain, not the surrounding one" `Quick
+            (hints
+               "the outer formula doesn't cover this operator; for `D.Decimal` \
+                arithmetic, bind `Ok(value) <- D.(x - y)` in a `let` here"
+               "import Rational as Q\n\
+                import Decimal as D\n\
+                fun f(x, y) = Q.(Q.from_decimal(D.abs(x - y)))\n\
+                main = 1");
+          test_case "binding the argument keeps all three operands decimal"
+            `Quick
+            (signatures
+               [
+                 "fun adjusted(price : D.Decimal, x : D.Decimal, y : \
+                  D.Decimal) : Result<D.Decimal, D.Error>";
+                 "main : Int";
+               ]
+               {|import Decimal as D
+fun adjusted(price, x, y) =
+    let Ok(gap) <- D.(x - y)
+    in D.(price + D.abs(gap))
+main = 0|});
           test_case "a quotient in a call starts a new formula" `Quick
             (hints
                "write `N.(x / y)` for a Rational quotient and handle the Result"

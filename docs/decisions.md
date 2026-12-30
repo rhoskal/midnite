@@ -49,8 +49,10 @@ adding it to a `Float64` is an error. Use `1.5f64` for an approximation.
 add. The qualifier selects the exact arithmetic **and** says where to stop
 at the first error: skip the rest of the formula, not the rest of the
 function. The caller gets one `Result`, without needing a name for every
-intermediate product. Calls don't inherit the choice: `D.from_int(n + 1)`
-still adds two `Int`s inside a decimal formula.
+intermediate product. Calls don't inherit the choice. To add in `Decimal`,
+convert first: `D.(D.from_int(n) + 1.0)`. The exponent of a power is an
+`Int` argument too: `Q.(x ^ (a * b))` doesn't turn an overflow in `a * b`
+into a `Q.Error`.
 
 ## Extending constraints
 

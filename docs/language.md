@@ -440,12 +440,36 @@ stops at the first square or sum that doesn't fit.
 - All three modules support `+`, `-`, `*`, `^` and prefix `-`. Only
   `Rational` has `/`. For decimal or wide division, call `divide` and
   choose how to round. `div` and `mod` are for `Int`.
-- Parentheses group operations in the same formula. The exponent is an
-  ordinary `Int` expression: `Q.((one + rate) ^ -months)`.
-- The qualifier doesn't bring names into scope or extend into calls.
-  In `D.(price * D.from_int(quantity + 1))`, the `+` adds `Int`s. An
-  overflow there still stops the calculation. If a call gives a `Result`,
-  handle it before using its value in the formula.
+- Parentheses group operations in the same formula. A power's base is
+  part of the formula, but its exponent is an **ordinary `Int` expression**.
+  In `Q.(x ^ (a * b))`, an overflow in `a * b` stops the computation before
+  the power runs. If the count might not fit, handle `Int.checked_multiply(a, b)`
+  separately. Likewise, `-months` in `Q.((one + rate) ^ -months)` can stop
+  if `months` is `Int.min_value`.
+- A qualifier doesn't bring names into scope or extend into calls. For
+  decimal arithmetic, **convert first, then calculate**:
+  `D.(price * (D.from_int(quantity) + 1.0))`. Even `Int.max_value` can
+  grow by one this way. `D.from_int(quantity + 1)` adds `Int`s first and
+  can stop before the conversion.
+
+If a call gives a `Result`, handle it before using the value in a formula.
+Conversely, when a function argument needs its own formula, bind the answer
+where that argument runs. The `-` in `D.(price + D.abs(x - y))` is ordinary
+integer subtraction. For decimal values, write:
+
+```midnite
+import Decimal as D
+
+
+fun adjusted(price, x, y) =
+    let
+        Ok(gap) <- D.(x - y)
+    in
+    D.(price + D.abs(gap))
+```
+
+If the price comes from a call, bind it before `gap` to keep the same
+left-to-right order.
 
 See the [runnable formulas](../test/values.t/arithmetic.nite).
 

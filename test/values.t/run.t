@@ -147,6 +147,19 @@ that we round for display.
   $ midnite run arithmetic.nite
   Report(cents = Ok(333), mean = Ok(5/3), points = Ok(15999999999999999991), millimetres = Some(4794), db = Some(-20), millivolts = Some(675), whole_periods = Some(15))
 
+An exponent is an ordinary Int expression. Even when the base is one,
+a failing multiplication stops the computation before the power runs.
+
+  $ cat > count.nite << EOF
+  > import Rational as Q
+  > fun grow(x, a, b) = Q.(x ^ (a * b))
+  > main = grow(Q.from_int(1), Int.max_value, 2)
+  > EOF
+  $ midnite run count.nite
+  runtime error: integer overflow
+  midnite: the program exited with code 1
+  [123]
+
 The smallest Int is the same in every base, in a pattern too. Parentheses
 around the whole number put the minus inside a power.
 

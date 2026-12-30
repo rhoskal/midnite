@@ -1362,9 +1362,12 @@ let constructor_elsewhere modules name =
    of another module under: the name alone where the import lists it, and
    otherwise the way [name] is written. Each fails if the module is not
    imported, or does not expose such a name. *)
-let upper_key (imported : imported) (name : Ast.qualified) =
-  if Names.mem name.name.node imported.bare_upper then name.name.node
-  else Ast.qualified_source name
+let imported_upper (imported : imported) name =
+  if Names.mem name imported.bare_upper then name
+  else imported.called ^ "." ^ name
+
+let upper_key imported (name : Ast.qualified) =
+  imported_upper imported name.name.node
 
 let type_key modules ~types ~owner_of (name : Ast.qualified) =
   let imported = module_of modules ~types ~owner_of name in
@@ -2237,6 +2240,43 @@ let rec exact_float64_integer n =
   let limit = Int64.shift_left 1L 53 in
   (Int64.neg limit <= n && n <= limit)
   || (Int64.logand n 1L = 0L && exact_float64_integer (Int64.shift_right n 1))
+
+let arithmetic_number (imported : imported) =
+  let named name = Types.Named (imported_upper imported name, []) in
+  match (imported.interface.standard, imported.interface.module_name) with
+  | true, "Decimal" -> Some (Arithmetic.Decimal, named "Decimal")
+  | true, "Rational" -> Some (Rational, named "Rational")
+  | true, "Int.Wide" -> Some (Wide, named "Wide")
+  | _ -> None
+
+(* In [D.(p + D.abs(x - y))], the subtraction may have just made both
+   parameters Ints. Suggesting [D.from_int(x - y)] would keep that choice
+   and the risk of overflow. Give the same advice if x was already decimal. *)
+let inner_arithmetic_hint env (expr : Ast.expr) ty =
+  match (env.formula, resolve ty) with
+  | Some _, (Named (name, []) as ty) -> (
+      let bind calculation =
+        let ( let* ) = Option.bind in
+        let* declared = Names.find_opt name env.types in
+        let* owner = declared.from_module in
+        let* imported = standard_import env.modules owner in
+        let* _, number = arithmetic_number imported in
+        if ty <> number then None
+        else
+          Some
+            (Printf.sprintf
+               "the outer formula doesn't cover this operator; for `%s` \
+                arithmetic, bind `Ok(value) <- %s.(%s)` in a `let` here"
+               name imported.called calculation)
+      in
+      match expr.node with
+      | Binary ({ node = (Add | Sub | Mul) as op; _ }, _, _) ->
+          bind ("x " ^ Ast.binary_op_symbol op ^ " y")
+      | Binary ({ node = Pow; _ }, _, _) -> bind "x ^ n"
+      | Unary ({ node = Negate; _ }, { node = Int _; _ }) -> None
+      | Unary ({ node = Negate; _ }, _) -> bind "-x"
+      | _ -> None)
+  | _ -> None
 
 (* How to convert [expr] explicitly when a related type is needed. *)
 let conversion_hint ?(power_base = false) env (expr : Ast.expr) ~expected
@@ -4689,19 +4729,15 @@ let arithmetic env (qualifier : string Ast.located) =
     module_of ~formula:true env.modules ~types:env.types
       ~owner_of:(owner_in env) (member "(…)")
   in
-  let exact (domain : Arithmetic.domain) name =
-    let named name = Types.Named (upper_key imported (member name), []) in
-    let number = named name in
-    (domain, number, Types.Named ("Result", [ number; named "Error" ]))
-  in
-  match (imported.interface.standard, imported.interface.module_name) with
-  | true, "Decimal" -> exact Arithmetic.Decimal "Decimal"
-  | true, "Rational" -> exact Rational "Rational"
-  | true, "Int.Wide" -> exact Wide "Wide"
-  | true, "Float64" -> no_float64_formula qualifier.location
-  | standard, name ->
+  match arithmetic_number imported with
+  | Some (domain, number) ->
+      let error = Types.Named (imported_upper imported "Error", []) in
+      (domain, number, Types.Named ("Result", [ number; error ]))
+  | None ->
+      let name = imported.interface.module_name in
       let hint =
-        match (standard, name) with
+        match (imported.interface.standard, name) with
+        | true, "Float64" -> no_float64_formula qualifier.location
         | true, "Int" ->
             "write `x + y` for Ints, or `Int.checked_add(x, y)` to handle \
              failure"
@@ -4903,6 +4939,12 @@ and infer_node ?expected ~use (env : env) original (expr : Ast.expr) : Types.t =
             ?hint:
               (match (op, resolve actual) with
               | Negate, Float64 _ -> Some "use `-.x` to negate a Float64"
+              | Negate, Named (_, []) ->
+                  first_hint
+                    [
+                      inner_arithmetic_hint env expr actual;
+                      mismatch_hint env operand unmet ~expected ~actual;
+                    ]
               | NegateFloat64, Int -> Some "use `-x` to negate an Int"
               | NegateFloat64, Named (name, []) when name = env.modules.decimal
                 ->
@@ -5141,6 +5183,7 @@ and infer_binary env (whole : Ast.expr) op (left : Ast.expr) (right : Ast.expr)
               ?hint:
                 (first_hint
                    [
+                     inner_arithmetic_hint env whole actual;
                      operand_hint env op operand ~side ~negated ~expected
                        ~actual;
                      mismatch_hint env operand unmet ~expected ~actual;
@@ -5618,6 +5661,7 @@ and infer_call ?expected ?(piped : Ast.expr option) env (at : Location.t)
                      float64_key_hint env imported_function index
                        ~expected:param ~actual:argument_type;
                      as_a_list;
+                     inner_arithmetic_hint env argument param;
                      conversion_hint env argument ~expected:param
                        ~actual:argument_type;
                      mismatch_hint env argument unmet ~expected:param
