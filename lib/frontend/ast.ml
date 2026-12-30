@@ -67,6 +67,7 @@ and pattern_argument =
 
 type expr_node =
   | Int of int64
+  | Decimal of Decimal_literal.t
   | Float64 of float
   | String of string
   | Char of Uchar.t
@@ -316,7 +317,7 @@ let field_names (constructor : constructor_decl) =
 
 let children (expr : expr) : expr list =
   match expr.node with
-  | Int _ | Float64 _ | String _ | Char _ | Var _ | Constructor _
+  | Int _ | Decimal _ | Float64 _ | String _ | Char _ | Var _ | Constructor _
   | QualifiedVar _ | QualifiedConstructor _ ->
       []
   | List elements -> elements

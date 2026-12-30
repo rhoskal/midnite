@@ -39,7 +39,8 @@
     {!Ast.import.by_default}. A file can write such an import itself to list
     more names of the module. That adds to what every file has, so the import
     has to list something, and nothing that is there already, and it cannot give
-    the module another name.
+    the module another name. An exact decimal literal also loads [Decimal],
+    without importing any of its names.
 
     The files of the library are a program of their own. They import each other
     and nothing else, they get no imports by default, and they are the only
@@ -146,8 +147,17 @@ val load_parsed :
 (** Load the imports of an already parsed entry, returning the entry last. Pass
     the syntax as parsed, before adding any default imports. Its filename is the
     entry path. [`File files] follows the same rules as {!load}; for a module of
-    [library] parsed at its {!standard_path}, [`Standard] only follows that
-    module's explicit imports in [library]. *)
+    [library] parsed at its {!standard_path}, [`Standard] only follows its
+    dependencies in [library]. *)
+
+val load_literals :
+  library:(string * string) list ->
+  loaded:(string -> bool) ->
+  Ast.expr list ->
+  (file list, Diagnostics.t) result
+(** Standard modules needed by literals in separately parsed expressions, such
+    as documentation examples. Return only those not already [loaded], in
+    dependency order. *)
 
 val load :
   library:(string * string) list ->

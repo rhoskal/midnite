@@ -51,8 +51,8 @@ import Order
 import Rounding
 
 
-## An IEEE 754 binary64 number. The nearest representable number to a
-## decimal literal needn't be exactly the number you wrote.
+## An IEEE 754 binary64 number. The nearest representable number to the
+## digits before `f64` needn't be exactly the number you wrote.
 ##
 ## ```
 ## Float64.to_string(0.1f64 +. 0.2f64) == "0.30000000000000004"

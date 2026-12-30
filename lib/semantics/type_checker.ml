@@ -297,6 +297,7 @@ type modules = {
       (** The modules it imports, by the names it calls them. *)
   bare_groups : string Names.t;
       (** The effect groups listed by the imports, each with its module. *)
+  decimal : string;  (** The name of [Decimal.Decimal] in this file. *)
   float64 : string;
       (** The type name for [f64] literals and dotted operators here, even
           without an import. *)
@@ -2238,6 +2239,21 @@ let conversion_hint ?(power_base = false) env (expr : Ast.expr) ~expected
     when resolve element = Int || is_unknown element ->
       Some "`Bytes.to_list(…)` gives the bytes as a `List<Int>`"
   | Int, Char -> Some "convert this Char with `Char.to_int(…)`"
+  | Float64 _, Named (name, []) when name = env.modules.decimal -> (
+      match expr.node with
+      | Decimal _ ->
+          Some
+            "a literal without `f64` is exact; for a Float64, add `f64` after \
+             the digits"
+      | _ -> None)
+  | Named (name, []), Int when name = env.modules.decimal -> (
+      match expr.node with
+      | Int n -> Some (Printf.sprintf "write this Decimal as `%Ld.0`" n)
+      | _ ->
+          Option.map
+            (fun (m : imported) ->
+              Printf.sprintf "convert this Int with `%s.from_int(…)`" m.called)
+            (standard_import env.modules "Decimal"))
   | Float64 _, Int ->
       let literal n =
         if exact_float64_integer n then
@@ -4635,6 +4651,7 @@ and infer_resolved ?expected ~use (env : env) original expr =
 and infer_node ?expected ~use (env : env) original (expr : Ast.expr) : Types.t =
   match expr.node with
   | Int _ -> Int
+  | Decimal _ -> Named (env.modules.decimal, [])
   | Float64 _ -> Float64 env.modules.float64
   | String _ -> String
   | Char _ -> Char
@@ -7003,6 +7020,8 @@ let open_imports ?example_of ~occurrences ~standard
     modules =
       {
         own;
+        decimal =
+          (if own = Some "Decimal" then "Decimal" else view "Decimal.Decimal");
         float64 =
           (if own = Some "Float64" then "Float64" else view "Float64.Float64");
         imports;
@@ -8939,6 +8958,15 @@ let check_file ?(runs = false) ?progress ~occurrences ~library
     interface,
     entry )
 
+let check_dependency ~occurrences ~library (interfaces, checked) file =
+  let file, interface, _ = check_file ~occurrences ~library ~interfaces file in
+  let interfaces =
+    match interface with
+    | Some interface -> Names.add interface.module_name interface interfaces
+    | None -> interfaces
+  in
+  (interfaces, file :: checked)
+
 let check_files ~occurrences ~library (files : Loader.file list) finish =
   let library = Name_set.of_list (List.map fst library) in
   let sources =
@@ -8958,17 +8986,12 @@ let check_files ~occurrences ~library (files : Loader.file list) finish =
           ~occurrences:(collect ~entry:true entry)
           checked entry
     | file :: rest ->
-        let file, interface, _ =
-          check_file
+        let interfaces, checked =
+          check_dependency
             ~occurrences:(collect ~entry:false file)
-            ~library ~interfaces file
+            ~library (interfaces, checked) file
         in
-        check
-          (match interface with
-          | Some interface ->
-              Names.add interface.module_name interface interfaces
-          | None -> interfaces)
-          (file :: checked) rest
+        check interfaces checked rest
   in
   (* No test-only interface, including its constraint implementations, may
      enter the environment used to check production code. The loader forbids
@@ -9078,6 +9101,7 @@ type example = { written_at : Location.t; check : example_check }
 
 type examples = {
   of_module : string;
+  dependencies : checked list;
   file : checked;
   each : example list;
   printed : printed_type list;
@@ -9089,6 +9113,19 @@ type examples = {
    modules together, both under their full names. *)
 let check_examples ?(occurrences = false) ~library (program : program)
     ~module_name (examples : Ast.expr list) =
+  let ( let* ) = Result.bind in
+  let standard = Name_set.of_list (List.map fst library) in
+  let* missing =
+    Loader.load_literals ~library
+      ~loaded:(fun name -> Names.mem name program.interfaces)
+      examples
+  in
+  let* interfaces, dependencies =
+    Diagnostics.catch (fun () ->
+        List.fold_left
+          (check_dependency ~occurrences:Occurrences.disabled ~library:standard)
+          (program.interfaces, []) missing)
+  in
   let sources =
     lazy
       (Occurrences.sources
@@ -9170,8 +9207,7 @@ let check_examples ?(occurrences = false) ~library (program : program)
     in
     let env, _, evidence, _, _ =
       check_declarations ~variables ~example_of:module_name ~occurrences
-        ~standard:(Name_set.of_list (List.map fst library))
-        ~interfaces:program.interfaces syntax
+        ~standard ~interfaces syntax
     in
     (match Names.find_opt name env.names with
     | Some { binding = Value scheme; _ } -> (
@@ -9276,11 +9312,11 @@ let check_examples ?(occurrences = false) ~library (program : program)
       match checked with
       | [] -> ([], [])
       | (_, imports, env, _) :: _ ->
-          ( imported_by env imports,
-            printed_types ~known_as ~interfaces:program.interfaces env [] )
+          (imported_by env imports, printed_types ~known_as ~interfaces env [])
     in
     {
       of_module = module_name;
+      dependencies = List.rev dependencies;
       file =
         {
           syntax = None;

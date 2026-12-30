@@ -357,6 +357,7 @@ does above, but its entire definition can't be an `fn`. Use `fun` instead.
 | Type | Examples |
 |---|---|
 | `Int` | `42`, `-7`, `1_000_000`, `0b101`, `0o17`, `0x1F` |
+| `Decimal.Decimal` | `3.14`, `-1.5`, `1_000.5`, `1.0e-3` |
 | `Float64.Float64` | `3.14f64`, `-1.5f64`, `1_000.5f64`, `1.0e-3f64` |
 | `Bool` | `True`, `False` |
 | `String` | `"hello"`, `""`, `"a\nb"` |
@@ -424,8 +425,11 @@ result won't fit back into an `Int`.
 ### Exact decimals
 
 Use [`Decimal`](library/Decimal.md) when a number such as a price per unit
-must keep its exact decimal value until you choose to round it. Read the
-original digits, not a `Float64` approximation:
+must keep its exact decimal value until you choose to round it. `42` is
+an `Int`, `42.0` is a `Decimal` and `42.0f64` is a `Float64`, regardless
+of the expected type. A decimal literal needs no import. The compiler
+checks the digits directly, including any exponent, and rejects a number
+that won't fit. For text read at run time, use `D.from_string`:
 
 ```midnite
 import Decimal as D
@@ -559,7 +563,8 @@ is `Float64.add`. With `import Float64 as F`, they're `F.Float64` and `F.add`.
 
 - Write digits on both sides of the point, then an optional exponent,
   then `f64`. Use lowercase `e`, an optional `-` and decimal digits without
-  underscores: `1.0e3f64`, not `1e3f64`, `1.0e+3f64` or `1.0e3`.
+  underscores: `1.0e3f64`, not `1e3f64` or `1.0e+3f64`. Without the suffix,
+  `1.0e3` is an exact decimal.
   `0x1f64` is still the hexadecimal **integer** 8036.
 - Literals, arithmetic operators and `F.sqrt` each round separately to the
   nearest binary64 value, breaking ties towards an even last bit. Grouping
@@ -962,7 +967,7 @@ parentheses group them.
 
 | Pattern | Matches |
 |---|---|
-| `-1`, `True`, `'a'`, `"yes"` | That exact value. No `Float64` patterns or ranges. |
+| `-1`, `True`, `'a'`, `"yes"` | That exact value. No `Decimal` or `Float64` patterns or ranges. |
 | `Some(Pair(x, _))` | A `Some` holding a pair; binds the first part |
 | `[]`, `[x, y]` | Exactly zero or two elements |
 | `x :: y :: rest` | At least two elements; `rest` is the remaining list |

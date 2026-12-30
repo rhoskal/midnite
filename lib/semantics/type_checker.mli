@@ -537,6 +537,9 @@ type example = {
 
 type examples = {
   of_module : string;  (** The module whose doc comments they are in. *)
+  dependencies : checked list;
+      (** Any extra standard modules needed only by literals in these examples,
+          in dependency order. They introduce no names into scope. *)
   file : checked;
       (** The examples as a file of the program, for the backend to compile like
           any other: a script that nobody wrote, with the imports of an example

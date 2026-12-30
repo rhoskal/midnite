@@ -229,7 +229,7 @@ let test_library_pipes_through_two_calls () =
     match callee.node with
     | Var name -> Some name.node
     | QualifiedVar name -> Some (Ast.qualified_source name)
-    | Int _ | Float64 _ | String _ | Char _ | List _ | Constructor _
+    | Int _ | Decimal _ | Float64 _ | String _ | Char _ | List _ | Constructor _
     | QualifiedConstructor _ | Unary _ | Binary _ | Call _ | Pipe _ | Access _
     | Update _ | If _ | Let _ | Lambda _ | Match _ | Handle _ ->
         None
@@ -1842,6 +1842,15 @@ let () =
                 Float64.Float64"
                "main = 2.0e3f64 + 1");
           test_case "negation" `Quick (accepts "Int" "main = -(1 + 2)");
+          test_case "exact decimals without an import" `Quick
+            (accepts "List<Decimal.Decimal>" "main = [-1.25, 1.0e-3, 42.0]");
+          test_case "exact decimals use the local alias" `Quick
+            (accepts "D.Decimal" "import Decimal as D\nmain = 0.075");
+          test_case "an annotation doesn't convert to Float64" `Quick
+            (hints
+               "a literal without `f64` is exact; for a Float64, add `f64` \
+                after the digits"
+               "import Float64 as F\nmain : F.Float64 = 1.0");
           test_case "a negative Float64 literal" `Quick
             (accepts "Float64.Float64" "main = -1.5f64");
           test_case "named negation also takes variables" `Quick

@@ -12,6 +12,8 @@ type token_kind =
       (** The digits of 2^63 in any base. Only a prefix minus can make them an
           [Int]. The payload is the error to report otherwise, with the largest
           [Int] in that base. *)
+  | Decimal of Decimal_literal.t
+      (** An exact decimal literal such as [3.14] or [1.5e-3]. *)
   | Float64 of float
       (** A binary64 literal such as [3.14f64] or, with an exponent,
           [1.5e-3f64]. The payload is a number, and never an infinite one. *)

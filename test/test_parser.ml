@@ -189,6 +189,7 @@ let rec show_type (annotation : Ast.type_expr) =
 let rec show (expr : Ast.expr) =
   match expr.node with
   | Ast.Int n -> Int64.to_string n
+  | Ast.Decimal n -> Decimal_literal.to_string n
   | Ast.Float64 f -> Printf.sprintf "%F" f
   | Ast.String text -> Token.string_literal text
   | Ast.Char character -> Token.char_literal character
@@ -1768,8 +1769,8 @@ let () =
                "main = f(1.0e3f64 2.0e3f64)");
           test_case "an exponent without a point" `Quick
             (fails_with
-               "1:8: `1e3` is not a valid number: a Float64 keeps its point, \
-                with a digit on each side of it; write `1.0e3f64`"
+               "1:8: `1e3` is not a valid number: a number with an exponent \
+                needs a point, with a digit on each side; write `1.0e3`"
                "main = 1e3");
           test_case "a Float64 that is too large, under a minus" `Quick
             (fails_with

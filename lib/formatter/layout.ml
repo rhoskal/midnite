@@ -355,7 +355,7 @@ let arms c head print branches =
 let rec expr c (e : expr) =
   parentheses c e.location (fun () ->
       match e.node with
-      | Int _ | Float64 _ -> number c
+      | Int _ | Decimal _ | Float64 _ -> number c
       | Char _ | String _ | Var _ | Constructor _ -> next c
       | QualifiedVar q | QualifiedConstructor q -> qualified c q
       | List items -> brackets c (expr c) items

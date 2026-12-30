@@ -130,6 +130,7 @@ type expr_node =
   | Int of int64
       (** An integer literal. Only the smallest [Int] includes its minus sign;
           every other negation is a [Unary] node. *)
+  | Decimal of Decimal_literal.t  (** An exact signed decimal literal. *)
   | Float64 of float  (** A signed binary64 literal, including [-0.0f64]. *)
   | String of string
       (** A string literal, given as the text it stands for, in UTF-8. *)

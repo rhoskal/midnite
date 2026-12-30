@@ -203,6 +203,11 @@ let rec evidence context (arg : Evidence.argument) =
 let tag = "$"
 let field_at index = Printf.sprintf "$%d" index
 
+let construct identifier fields =
+  Js.Object
+    ((tag, Js.String identifier)
+    :: List.mapi (fun i field -> (field_at i, field)) fields)
+
 (* Whether [target] was built by [constructor]. *)
 let built_by target constructor =
   Js.Binary (Js.StrictEqual, Js.Member (target, tag), Js.String constructor)
@@ -691,6 +696,16 @@ let rec expression context (expr : Ast.expr) : Js.expr =
             (List.map (evidence context) supplied))
   | Constructor name | QualifiedConstructor { name; _ } ->
       constructor_reference context (Core.constructor context.core name)
+  | Decimal { negative; digits; places } ->
+      (* Decimal(units, places, divisor), already canonical and in range. *)
+      let units = Js.BigInt digits in
+      let units = if negative then Js.Unary (Negate, units) else units in
+      construct "Decimal"
+        [
+          units;
+          Js.BigInt (string_of_int places);
+          Js.BigInt ("1" ^ String.make places '0');
+        ]
   | Float64 value ->
       let magnitude = Js.Number (float_literal (Float.abs value)) in
       if Float.sign_bit value then Js.Unary (Negate, magnitude) else magnitude
@@ -1126,9 +1141,8 @@ and declaration context (decl : Ast.decl) : Js.stmt =
 let constructor
     ({ name = identifier; arguments; _ } : Type_checker.constructor_declaration)
     : Js.stmt =
-  let built_by = (tag, Js.String identifier) in
   match arguments with
-  | [] -> Js.Const (name identifier, Js.Object [ built_by ])
+  | [] -> Js.Const (name identifier, construct identifier [])
   | _ ->
       let fields = List.mapi (fun index _ -> field_at index) arguments in
       Js.Function
@@ -1136,9 +1150,8 @@ let constructor
           fields,
           [
             Js.Return
-              (Js.Object
-                 (built_by
-                 :: List.map (fun field -> (field, Js.Ident field)) fields));
+              (construct identifier
+                 (List.map (fun field -> Js.Ident field) fields));
           ] )
 
 (* The function of a constraint delegates to the implementation selected
@@ -2149,11 +2162,22 @@ let examples_runner (examples : Type_checker.examples list) =
 let generate_examples (checked : Type_checker.program)
     (examples : Type_checker.examples list) =
   Diagnostics.catch (fun () ->
-      (* A script is no part of this: no example sees it. *)
+      (* No example sees a script. Several pages can add the same literal
+         dependency to the program; emit it once, before its callers. *)
       let modules =
+        let seen = Hashtbl.create 16 in
         List.filter
-          (fun (file : Type_checker.checked) -> file.name <> None)
-          checked.modules
+          (fun (file : Type_checker.checked) ->
+            match file.name with
+            | None -> false
+            | Some name when Hashtbl.mem seen name -> false
+            | Some name ->
+                Hashtbl.add seen name ();
+                true)
+          (checked.modules
+          @ List.concat_map
+              (fun (page : Type_checker.examples) -> page.dependencies)
+              examples)
       in
       let down (file : Type_checker.checked) =
         match file.name with

@@ -18,6 +18,7 @@ and handlers = (Core.id * value) list list
 
 let rec show = function
   | Scalar (Int n) -> Int64.to_string n
+  | Scalar (Decimal n) -> Decimal_literal.to_string n
   | Scalar (Float64 n) -> string_of_float n
   | Scalar (Char c) -> Printf.sprintf "U+%04X" (Uchar.to_int c)
   | Scalar (String s) -> Printf.sprintf "%S" s

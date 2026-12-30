@@ -442,6 +442,34 @@ exact decimal values on both sides of the comparison.
   midnite: 2 of the 2 examples of Limits.nite are not `True`
   [1]
 
+A Decimal literal needs no import even when only an example uses one.
+Two pages can share the comparison and the printer without giving either
+module a dependency on Decimal in an ordinary build.
+
+  $ mkdir amounts
+  $ cat > amounts/Base.nite <<'EOF'
+  > module Base exposing (keep)
+  > ## ```
+  > ## Base.keep(0.10) == 0.1
+  > ## ```
+  > fun keep(x) = x
+  > EOF
+  $ cat > amounts/Total.nite <<'EOF'
+  > module Total exposing (keep)
+  > import Base
+  > ## ```
+  > ## Total.keep(9007199254740993.0) > 9007199254740992.0
+  > ## Total.keep(1.025) == 1.02
+  > ## ```
+  > fun keep(x) = Base.keep(x)
+  > EOF
+  $ midnite test amounts/Total.nite > decimal-examples 2>&1
+  [1]
+  $ grep -E '^(left:|right:|midnite:)' decimal-examples
+  left:  1.025
+  right: 1.02
+  midnite: 1 of the 3 examples of amounts/Total.nite is not `True`
+
 Examples in two modules can show the same exact types, even when the
 second module gets both numbers through the first.
 

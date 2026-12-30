@@ -129,7 +129,7 @@
     type, constraint or group in a list of names, and reports them everywhere
     else.
 
-    A [-] directly before a [Float64] literal belongs to the literal, as in
+    A [-] directly before a [Decimal] or [Float64] belongs to the literal, as in
     [-0.0f64], unless [^] or [^.] follows it: [-2.0f64 ^. x] negates the power,
     not the base. Prefix [-.] always negates an expression.
 

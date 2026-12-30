@@ -75,7 +75,7 @@ and part = function
 let rec expr e =
   at
     (match e.node with
-    | (Int _ | Float64 _ | String _ | Char _) as e -> e
+    | (Int _ | Decimal _ | Float64 _ | String _ | Char _) as e -> e
     | Var n -> Var (name n)
     | Constructor n -> Constructor (name n)
     | QualifiedVar q -> QualifiedVar (qualified q)
