@@ -340,7 +340,7 @@ let precedence = function
   | Cons | Append -> 4
   | Concat -> 5
   | Add | Sub | AddFloat64 | SubFloat64 -> 6
-  | Mul | Div | Mod | MulFloat64 | DivFloat64 -> 7
+  | Mul | Slash | Div | Mod | MulFloat64 | DivFloat64 -> 7
   | Pow | PowFloat64 -> 8
 
 let frame c opening condition closing =
@@ -359,10 +359,14 @@ let rec expr c (e : expr) =
       | Char _ | String _ | Var _ | Constructor _ -> next c
       | QualifiedVar q | QualifiedConstructor q -> qualified c q
       | List items -> brackets c (expr c) items
-      | Unary (op, x) ->
+      | Arithmetic (qualifier, body) ->
+          let qualifier = through c qualifier.location in
+          let head = qualifier ++ take c "." in
+          head ++ parameters c (expr c) [ body ]
+      | Unary ({ node = op; _ }, x) ->
           let prefix = next c in
           join (if op = Not then D.space else D.empty) prefix (expr c x)
-      | Binary (op, x, y) -> chain c op x y
+      | Binary (op, x, y) -> chain c op.node x y
       | Call (callee, arguments) -> call c callee arguments
       | Pipe { value; callee; arguments; call } ->
           pipe c value (callee, arguments, call)
@@ -433,7 +437,8 @@ and chain c op x y =
   let same other = precedence op = precedence other in
   let rec left (x : expr) rest =
     match x.node with
-    | Binary (other, a, b) when same other && not (wrapped c x.location) ->
+    | Binary ({ node = other; _ }, a, b)
+      when same other && not (wrapped c x.location) ->
         left a ((other, b) :: rest)
     | _ -> (expr c x, rest)
   in
@@ -444,7 +449,7 @@ and chain c op x y =
         let mark = take c (binary_op_symbol op) in
         let x, rest =
           match operand.node with
-          | Binary (other, a, b)
+          | Binary ({ node = other; _ }, a, b)
             when same other && not (wrapped c operand.location) ->
               (a, (other, b) :: rest)
           | _ -> (operand, rest)

@@ -48,8 +48,9 @@ type t = private
   | Match of Ast.expr * (Ast.pattern * t) list
       (** Evaluate the subject once, then follow the first matching branch. *)
 
-val expression : Ast.expr -> t
-(** [expression expr] starts a fresh destination. It contains no [Recur]. *)
+val expression : Core.t -> Ast.expr -> t
+(** [expression core expr] starts a fresh destination, expanding any qualified
+    arithmetic at its head. It contains no [Recur]. *)
 
 val function_body : Core.t -> self:Core.id -> Ast.expr -> t * call list
 (** [function_body core ~self body] also identifies the [Recur] sites, returning

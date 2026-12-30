@@ -58,6 +58,7 @@ type token_kind =
   | Plus
   | Minus
   | Times
+  | Slash  (** [/] in a [Rational] formula. *)
   | PlusDot  (** [+.] *)
   | MinusDot  (** [-.] *)
   | TimesDot  (** [*.] *)
@@ -95,8 +96,8 @@ type token_kind =
       (** [|>], between a value and the call that takes it as its first argument
       *)
   | Dot
-      (** [.], which joins a module to a name in [Shape.area]. It has no other
-          use, and the parser reports one anywhere else. *)
+      (** [.] in a module path, a qualified name, a field or a qualified
+          arithmetic expression such as [Q.(x / y)]. *)
   | DotDot
       (** [..], which stands for every constructor in [Shape(..)]. It has no
           other use, and the parser reports one anywhere else. *)

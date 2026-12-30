@@ -81,8 +81,9 @@ let rec expr e =
     | QualifiedVar q -> QualifiedVar (qualified q)
     | QualifiedConstructor q -> QualifiedConstructor (qualified q)
     | List es -> List (List.map expr es)
-    | Unary (op, x) -> Unary (op, expr x)
-    | Binary (op, x, y) -> Binary (op, expr x, expr y)
+    | Arithmetic (q, e) -> Arithmetic (name q, expr e)
+    | Unary (op, x) -> Unary (name op, expr x)
+    | Binary (op, x, y) -> Binary (name op, expr x, expr y)
     | If (c, y, n) -> If (expr c, expr y, expr n)
     | Call (f, args) -> Call (expr f, List.map argument args)
     | Pipe { value; callee; arguments; call = _ } ->

@@ -98,7 +98,8 @@ let recursive_equality (file : Type_checker.checked) =
         in
         let rec visit found (expr : Ast.expr) =
           match expr.node with
-          | Binary (((Eq | NotEq) as op), a, b) when input a && input b ->
+          | Binary ({ node = (Eq | NotEq) as op; _ }, a, b)
+            when input a && input b ->
               finding Recursive_equality
                 (Location.merge a.location b.location)
                 (Printf.sprintf

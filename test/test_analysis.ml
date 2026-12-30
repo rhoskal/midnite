@@ -513,6 +513,38 @@ let test_library_examples () =
         (Analysis.location valid diagnostic.location)
   | _ -> fail "lint the module, not the synthetic client"
 
+let test_arithmetic () =
+  let source =
+    "import Decimal as D\n\
+     fun total(x) = D.(-x * x + x ^ 2)\n\
+     main = Pair(total(0.5), D.(1.0))"
+  in
+  let snapshot = analyze ~unsaved:[ (main, source) ] main in
+  ignore (program snapshot);
+  let sites = Analysis.occurrences snapshot in
+  let target offset expected =
+    let site =
+      match Analysis.resolve sites ~path:main ~offset with
+      | Some site -> site
+      | None -> failf "no occurrence at offset %d" offset
+    in
+    let at = site.definition in
+    let text = Option.get (snapshot.source at.filename) in
+    check string "module" "midnite/Decimal.nite" at.filename;
+    check string "definition" expected
+      (String.sub text at.span.start (at.span.stop - at.span.start))
+  in
+  target (String.index_from source (String.index source '=') 'D') "Decimal";
+  target (String.rindex source 'D') "Decimal";
+  List.iter
+    (fun (mark, name) -> target (String.index source mark) name)
+    [ ('-', "negate"); ('*', "multiply"); ('+', "add"); ('^', "power") ];
+  List.iter
+    (fun (site : Analysis.occurrence) ->
+      check bool "no synthetic binding" true
+        (site.location.span.start < site.location.span.stop))
+    sites
+
 let test_embedded_docs () =
   let snapshot =
     analyze ~unsaved:[ (list_path, "module List exposing (broken)") ] main
@@ -565,6 +597,8 @@ let () =
             test_occurrences;
           test_case "resolve fields, constructors, types and labels by binding"
             `Quick test_binding_identity;
+          test_case "formula operators go to their library functions" `Quick
+            test_arithmetic;
           test_case "lint only the selected entry" `Quick test_lint_entry;
           test_case "unsaved directories keep their case" `Quick
             test_case_mismatch;

@@ -278,6 +278,12 @@ let local_functions () =
 |}
 
 let operators () =
+  expect "main=D.(1_025.000e-3*D.from_int(n+1)+-1.00)"
+    "main = D.(1_025.000e-3 * D.from_int(n + 1) + -1.00)\n";
+  expect "main=Int.Wide.((a+b)^(n+1))" "main = Int.Wide.((a + b) ^ (n + 1))\n";
+  expect "main=Q.((a*x+b*y)/(x+y))" "main = Q.((a * x + b * y) / (x + y))\n";
+  expect "main=20.0f64*.F.log10(x/.reference)"
+    "main = 20.0f64 *. F.log10(x /. reference)\n";
   expect "main=-2.0f64^.-3.0f64^.x+.(-2.0f64)^.x"
     "main = -2.0f64 ^. -3.0f64 ^. x +. (-2.0f64) ^. x\n";
   expect "main=-.x-.(y+.1.0f64)*.z/.-0.0f64"

@@ -383,6 +383,72 @@ Integers never wrap or silently lose precision: `2 ^ 53 + 1 == 2 ^ 53` is
   Write `(-9223372036854775808) ^ 0` for `1`: without the parentheses the
   positive base would have to fit first.
 
+### Qualified arithmetic
+
+Ordinary arithmetic gives a number: `x + y` adds `Int`s and `x +. y`
+adds [`Float64`](#approximate-numbers) values. Neither needs an import.
+
+For `Decimal`, `Rational` and `Int.Wide`, put the module name before a
+formula. The **whole formula** gives one `Result`: the exact answer or
+the first error. The module selects the operations, not the operand
+types. No numbers are converted for you.
+
+```midnite
+import Decimal as D
+import Int.Wide as W
+import Rational as Q
+
+
+fun total(price, quantity, ~tax) =
+    D.(price * D.from_int(quantity) * (1.0 + tax))
+
+
+fun weighted_mean(a, b, ~first, ~second) =
+    Q.((a * first + b * second) / (first + second))
+
+
+fun border(outer, inner) =
+    W.(outer ^ 2 - inner ^ 2)
+
+
+main = total(1.025, 3, ~tax = 0.0825)
+```
+
+This gives `Ok(3.3286875)`. Even `D.(x)` and `D.(-x)` give a
+`Result<D.Decimal, D.Error>`. Each operation must fit. Operands run left
+to right, stopping at the first error. `D.(a * b + c * d)` does the same
+work as `sum_products` here:
+
+```midnite
+import Decimal as D
+
+
+fun sum_products(a, b, c, d) =
+    let
+        Ok(left) <- D.multiply(a, b)
+        Ok(right) <- D.multiply(c, d)
+    in
+    D.add(left, right)
+```
+
+An error stops the formula, not the surrounding function. To pass it
+on, use a [fallible binding](#fallible-bindings) like
+`Ok(amount) <- D.(price * count)`. A formula can also be the result of a
+callback: `List.try_fold(xs, fn (sum, x) -> D.(sum + x * x), ~initial = 0.0)`
+stops at the first square or sum that doesn't fit.
+
+- All three modules support `+`, `-`, `*`, `^` and prefix `-`. Only
+  `Rational` has `/`. For decimal or wide division, call `divide` and
+  choose how to round. `div` and `mod` are for `Int`.
+- Parentheses group operations in the same formula. The exponent is an
+  ordinary `Int` expression: `Q.((one + rate) ^ -months)`.
+- The qualifier doesn't bring names into scope or extend into calls.
+  In `D.(price * D.from_int(quantity + 1))`, the `+` adds `Int`s. An
+  overflow there still stops the calculation. If a call gives a `Result`,
+  handle it before using its value in the formula.
+
+See the [runnable formulas](../test/values.t/arithmetic.nite).
+
 ### Recoverable integer arithmetic
 
 For arithmetic that can fail on input from a user or a request, use the
@@ -429,7 +495,8 @@ must keep its exact decimal value until you choose to round it. `42` is
 an `Int`, `42.0` is a `Decimal` and `42.0f64` is a `Float64`, regardless
 of the expected type. A decimal literal needs no import. The compiler
 checks the digits directly, including any exponent, and rejects a number
-that won't fit. For text read at run time, use `D.from_string`:
+that won't fit. Write `D.(price * 3.0)`, not `D.(price * 3)`. For text
+read at run time, use `D.from_string`:
 
 ```midnite
 import Decimal as D
@@ -439,7 +506,7 @@ import Rounding
 fun line_total(price, quantity) =
     let
         Ok(each) <- D.from_string(price)
-        Ok(total) <- D.multiply(each, D.from_int(quantity))
+        Ok(total) <- D.(each * D.from_int(quantity))
     in
     D.to_units(total, ~places = 2, ~rounding = Rounding.NearestEven)
 
@@ -459,9 +526,10 @@ For a posted amount, keep the currency and the integer count of its units.
   A negative exponent takes the reciprocal: two to the power `-3` gives
   `Ok(0.125)`. Three to the power `-1` gives `Err(D.Inexact)` because a
   third never terminates. A finite expansion that needs more than 1,100
-  places gives `Err(D.TooPrecise)` instead. In either case,
-  [`Rational.power`](library/Rational.md#power) can keep the exact result
-  if its reduced numerator and denominator fit.
+  places gives `Err(D.TooPrecise)` instead. For example, `D.(1.0001 ^ 276)`
+  needs 1,104 places even though the result is less than 1.03. In either
+  case, [`Rational.power`](library/Rational.md#power) can keep the exact
+  result if its reduced numerator and denominator fit.
 - `D.divide(x, y, ~places = 2, ~rounding = Rounding.Exact)` refuses even
   one eighth: `0.125` needs three places. Choose another
   [rule](library/Rounding.md) to round once to the final places. `D.round`
@@ -742,9 +810,9 @@ ties. For distinct elements, use a [set](#sets-and-maps).
 ## Operators
 
 Loosest binding first. Operators on a row bind equally and group from the
-left unless noted. Arithmetic operators without a dot work on `Int`;
-those with a dot work on [Float64](#approximate-numbers). There is no
-plain `/`.
+left unless noted. Dotted arithmetic operators work on
+[Float64](#approximate-numbers). The others work on `Int` unless
+[qualified](#qualified-arithmetic). Only a `Rational` formula allows `/`.
 
 | Operators | Meaning |
 |---|---|
@@ -756,7 +824,7 @@ plain `/`.
 | `::` `++` | Prepend, append lists; group right together |
 | `<>` | Join strings; groups right |
 | `+` `-` `+.` `-.` | Add, subtract |
-| `*` `div` `mod` `*.` `/.` | Multiply, divide; `mod` takes an integer remainder |
+| `*` `/` `div` `mod` `*.` `/.` | Multiply, divide; `mod` takes an integer remainder |
 | `-` `-.` | Prefix negation |
 | `^` `^.` | Power; groups right |
 | `f(…)` `value.field` | Call, read a field |
@@ -768,10 +836,10 @@ adds only in the `else` branch. `match` and `handle` stop at `end`.
   is `-4` and `-7 mod 2` is `1`. For the smallest `Int`, `div -1`
   overflows but `mod -1` gives `0`.
 - Write `-x` to negate an `Int`, `-.x` or `-.(x +. y)` to negate a
-  `Float64`. A minus before a literal needs no dot: `-1.5f64`.
+  `Float64`. Signed literals like `-1.5` and `-1.5f64` need no qualifier.
 - Powers bind more tightly than the minus. `-2 ^ 2` is `-4`, `(-2) ^ 2`
   is `4`. `(-2) ^ 63` gives the smallest `Int`; `-2 ^ 63` overflows.
-  `0 ^ 0` is `1`. A negative `Int` exponent in `^` stops the calculation.
+  `0 ^ 0` is `1`. For an `Int` base, a negative exponent stops the calculation.
 - Likewise `-2.0f64 ^. 2.0f64` gives `-4.0`. Put parentheses around a
   negative base: `(-2.0f64) ^. 2.0f64` gives `4.0`. A negative exponent
   is fine: `2.0f64 ^. -3.0f64` gives `0.125`.

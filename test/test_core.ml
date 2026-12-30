@@ -193,10 +193,14 @@ let orders () =
   let rewrite (program : Ast.program) =
     let same_span (decl : Ast.decl) =
       match decl.node with
-      | Function ({ body = { node = Binary (And, a, b); _ } as body; _ } as fn)
-        ->
+      | Function
+          ({
+             body =
+               { node = Binary (({ node = And; _ } as op), a, b); _ } as body;
+             _;
+           } as fn) ->
           let b = { b with location = a.location } in
-          let body = { body with node = Ast.Binary (And, a, b) } in
+          let body = { body with node = Ast.Binary (op, a, b) } in
           { decl with node = Ast.Function { fn with body } }
       | _ -> decl
     in
@@ -211,7 +215,7 @@ main = both(1, "two")|})
   let decl = fn file "both" in
   let binding = Core.binding file.core (Ast.decl_name decl) in
   match (binding.parameters, (Ast.decl_body decl).node) with
-  | [ first; _; second; _ ], Binary (And, a, b) ->
+  | [ first; _; second; _ ], Binary ({ node = And; _ }, a, b) ->
       check bool "same span" true (a.location = b.location);
       check bool "different orders" true (first <> second);
       check bool "first operand's order" true

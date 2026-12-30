@@ -37,23 +37,24 @@ let binding (local : Ast.local) next =
           On_success { value = body; success; payload; next }
       | _ -> invalid_arg "Control: unchecked fallible binding")
 
-let rec answer call (expr : Ast.expr) =
+let rec answer core call (expr : Ast.expr) =
+  let follow = answer core call in
   match (Ast.call_inputs expr, expr.node) with
   | Some (callee, arguments), _ ->
       call { location = expr.location; callee; arguments }
-  | None, Let (locals, body) ->
-      List.fold_right binding locals (answer call body)
+  | None, Arithmetic _ -> follow (Core.arithmetic core expr)
+  | None, Let (locals, body) -> List.fold_right binding locals (follow body)
   | None, If (condition, yes, no) ->
-      let yes = answer call yes in
-      If (condition, yes, answer call no)
-  | None, Binary (((And | Or) as op), left, right) ->
-      Short_circuit { left; stop_on = op = Or; otherwise = answer call right }
+      let yes = follow yes in
+      If (condition, yes, follow no)
+  | None, Binary ({ node = (And | Or) as op; _ }, left, right) ->
+      Short_circuit { left; stop_on = op = Or; otherwise = follow right }
   | None, Match { subject; branches; _ } ->
-      let branch (b : Ast.branch) = (b.pattern, answer call b.body) in
+      let branch (b : Ast.branch) = (b.pattern, follow b.body) in
       Match (subject, List.map branch branches)
   | _ -> Return expr
 
-let expression expr = answer (fun call -> Call call) expr
+let expression core expr = answer core (fun call -> Call call) expr
 
 let function_body core ~self body =
   let turns = ref [] in
@@ -64,5 +65,5 @@ let function_body core ~self body =
         Recur site
     | _ -> Call site
   in
-  let body = answer call body in
+  let body = answer core call body in
   (body, List.rev !turns)

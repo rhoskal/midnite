@@ -1,0 +1,78 @@
+# Run with `midnite run test/values.t/arithmetic.nite`.
+import Decimal as D
+import Float64 as F exposing (cos, hypot, ln, log10, sin)
+import Int.Wide as W
+import Rational as Q
+import Rounding
+
+
+# Apply tax before rounding the line to cents, not each item separately.
+fun charge(price, quantity, ~tax) =
+    let
+        Ok(total) <- D.(price * D.from_int(quantity) * (1.0 + tax))
+    in
+    D.to_units(total, ~places = 2, ~rounding = Rounding.NearestEven)
+
+
+fun weighted_mean(a, b, ~first, ~second) =
+    Q.((a * first + b * second) / (first + second))
+
+
+# Number of grid points left after removing a smaller square.
+fun border(outer, inner) =
+    W.(outer ^ 2 - inner ^ 2)
+
+
+# Rotate a vector, then measure how far the tip moved.
+fun displacement(x, y, ~radians) =
+    let
+        c = cos(radians)
+        s = sin(radians)
+        dx = x *. c -. y *. s -. x
+        dy = x *. s +. y *. c -. y
+    in
+    hypot(dx, dy)
+
+
+fun decibels(amplitude, ~reference) =
+    20.0f64 *. log10(amplitude /. reference)
+
+
+# Mix two voltages with angular frequencies a and b, in radians per second.
+fun signal(t, a, b, phase) =
+    0.6f64 *. sin(a *. t +. phase) +. 0.4f64 *. cos(b *. t -. phase)
+
+
+fun doubling_time(growth) =
+    ln(2.0f64) /. ln(growth)
+
+
+type Report =
+    Report(
+        cents : Result<Int, D.Error>,
+        mean : Result<Q.Rational, Q.Error>,
+        points : Result<W.Wide, W.Error>,
+        millimetres : Option<Int>,
+        db : Option<Int>,
+        millivolts : Option<Int>,
+        whole_periods : Option<Int>
+    )
+
+
+main =
+    let
+        one = Q.from_int(1)
+        two = Q.from_int(2)
+        metres = displacement(3.0f64, 4.0f64, ~radians = 1.0f64)
+        level = decibels(0.1f64, ~reference = 1.0f64)
+        volts = signal(0.125f64, 2.0f64, 4.0f64, 0.25f64)
+    in
+    Report(
+        cents = charge(1.025, 3, ~tax = 0.0825),
+        mean = weighted_mean(one, two, ~first = one, ~second = two),
+        points = border(W.from_int(4_000_000_000), W.from_int(3)),
+        millimetres = F.to_int(metres *. 1000.0f64, ~rounding = Rounding.NearestEven),
+        db = F.to_int(level, ~rounding = Rounding.NearestEven),
+        millivolts = F.to_int(volts *. 1000.0f64, ~rounding = Rounding.NearestEven),
+        whole_periods = F.to_int(doubling_time(1.05f64), ~rounding = Rounding.Ceiling)
+    )

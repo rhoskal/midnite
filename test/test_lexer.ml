@@ -1746,12 +1746,7 @@ let test_function_spellings () =
     (kinds "== = >=")
 
 let test_division_and_power_spellings () =
-  (* A plain [/] would have to pick between Int and Float64 division, so it is
-     not an operator at all. *)
-  check string "slash"
-    "`/` is not an operator in Midnite; write `div` to divide Ints or `/.` to \
-     divide Float64 values"
-    (error_message "/");
+  check (list string) "slash" [ "Slash" ] (kinds "/");
   check string "double slash"
     "`//` is not an operator in Midnite; write `div` to divide Ints, or `#` to \
      start a comment"

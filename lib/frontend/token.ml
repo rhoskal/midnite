@@ -32,6 +32,7 @@ type token_kind =
   | Plus
   | Minus
   | Times
+  | Slash
   | PlusDot
   | MinusDot
   | TimesDot
@@ -165,6 +166,7 @@ let name_and_spelling kind =
   | Plus -> ("Plus", Some "+")
   | Minus -> ("Minus", Some "-")
   | Times -> ("Times", Some "*")
+  | Slash -> ("Slash", Some "/")
   | PlusDot -> ("PlusDot", Some "+.")
   | MinusDot -> ("MinusDot", Some "-.")
   | TimesDot -> ("TimesDot", Some "*.")

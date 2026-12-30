@@ -39,12 +39,18 @@ No finite set of specialisations covers arbitrary `n`. Passing an element
 comparison keeps that recursion possible without inspecting unknown values.
 
 **Why dotted arithmetic?** In `y +. h *. (a -. b)` the operators settle
-all four types. It's easier to check the formula against an algorithm than
-`F.add(y, F.multiply(h, F.subtract(a, b)))`. The cost is dedicating these
-operators to `Float64`. Like `-1.5f64`, they identify their own arithmetic:
-no expected type or import can change it. A documentation example can
-calculate a measurement even if it can't import `Float64`. Ordinary imports
-bring names into scope, including `F.add` to pass to `List.fold`.
+all four types. The same operators work inside calls, as in
+`20.0f64 *. log10(x /. reference)`. No import or expected type can change
+what `+.` means. It doesn't even change a literal: `1.5` stays exact, so
+adding it to a `Float64` is an error. Use `1.5f64` for an approximation.
+
+**Why qualify a formula?** Overloading `+` and `*` wouldn't give us
+`D.(a * b + c * d)`. Each `D.multiply` gives a `Result`, not a number to
+add. The qualifier selects the exact arithmetic **and** says where to stop
+at the first error: skip the rest of the formula, not the rest of the
+function. The caller gets one `Result`, without needing a name for every
+intermediate product. Calls don't inherit the choice: `D.from_int(n + 1)`
+still adds two `Int`s inside a decimal formula.
 
 ## Extending constraints
 

@@ -230,8 +230,9 @@ let test_library_pipes_through_two_calls () =
     | Var name -> Some name.node
     | QualifiedVar name -> Some (Ast.qualified_source name)
     | Int _ | Decimal _ | Float64 _ | String _ | Char _ | List _ | Constructor _
-    | QualifiedConstructor _ | Unary _ | Binary _ | Call _ | Pipe _ | Access _
-    | Update _ | If _ | Let _ | Lambda _ | Match _ | Handle _ ->
+    | QualifiedConstructor _ | Arithmetic _ | Unary _ | Binary _ | Call _
+    | Pipe _ | Access _ | Update _ | If _ | Let _ | Lambda _ | Match _
+    | Handle _ ->
         None
   in
   let applied_to peer (expr : Ast.expr) =
@@ -1602,7 +1603,9 @@ let comparisons expected source () =
   let rec inside (expr : Ast.expr) =
     let rest = List.concat_map inside (Ast.children expr) in
     match expr.node with
-    | Binary (((Eq | NotEq | Lt | LtEq | Gt | GtEq) as op), left, right) ->
+    | Binary
+        ({ node = (Eq | NotEq | Lt | LtEq | Gt | GtEq) as op; _ }, left, right)
+      ->
         let typ = Core.type_of file.core left in
         check bool "operands agree" true (typ = Core.type_of file.core right);
         (Ast.binary_op_symbol op ^ " " ^ describe typ) :: rest
@@ -1842,6 +1845,111 @@ let () =
                 Float64.Float64"
                "main = 2.0e3f64 + 1");
           test_case "negation" `Quick (accepts "Int" "main = -(1 + 2)");
+          test_case "an arithmetic formula uses the module, not the alias"
+            `Quick
+            (accepts "Result<F.Decimal, F.Error>"
+               "import Decimal as F\nmain = F.(1.5 + 1.0 * 2.0)");
+          test_case "an alias cannot enable Float64 formulas" `Quick
+            (rejects "2:8: `Float64` does not provide qualified arithmetic"
+               "import Float64 as D\nmain = D.(1.0f64 + 2.0f64)");
+          test_case "Float64 arithmetic needs dots, not a qualifier" `Quick
+            (fun () ->
+              List.iter
+                (fun source ->
+                  hints
+                    "use `+.`, `-.`, `*.`, `/.` and `^.` for Float64 \
+                     arithmetic without a qualifier"
+                    source ())
+                [
+                  "import Float64 as F\nmain = F.(1.0f64 + 2.0f64)";
+                  "import Float64 as F\nmain = Float64.(1.0f64 + 2.0f64)";
+                  "main = Float64.(1.0f64 + 2.0f64)";
+                ]);
+          test_case "Int has checked functions rather than a formula" `Quick
+            (hints
+               "write `x + y` for Ints, or `Int.checked_add(x, y)` to handle \
+                failure"
+               "main = Int.(1 + 2)");
+          test_case "exposed decimal and error names" `Quick
+            (accepts "Result<Decimal, Error>"
+               "import Decimal exposing (Decimal, Error)\n\
+                main = Decimal.(-1.5 ^ 2)");
+          test_case "a qualified number is never widened" `Quick
+            (hints "write this Decimal as `3.0`"
+               "import Decimal as D\nmain = D.(1.5 * 3)");
+          test_case "a single exact operand still fixes the error type" `Quick
+            (signatures
+               [
+                 "fun f(x : D.Decimal) : Result<D.Decimal, D.Error>";
+                 "main : Result<D.Decimal, D.Error>";
+               ]
+               "import Decimal as D\nfun f(x) = D.(x)\nmain = f(1.0)");
+          test_case "a bad singleton is not reported as a generated Ok" `Quick
+            (rejects "2:11: `D.(…)` needs a D.Decimal, but this is an Int"
+               "import Decimal as D\nmain = D.(1)");
+          test_case "a formula needs values, not unhandled results" `Quick
+            (hints
+               "bind the operand with `Ok(value) <- …` before the formula to \
+                pass on the error"
+               "import Decimal as D\n\
+                main = D.(D.from_string(\"1\") + 1.0 * 2.0)");
+          test_case "parentheses group products without nesting Results" `Quick
+            (hints
+               "leave off the inner qualifier; parentheses group operations in \
+                one formula"
+               "import Decimal as D\nmain = D.(D.(1.0 + 2.0) * 3.0)");
+          test_case "a formula doesn't silently propagate an error" `Quick
+            (hints
+               "`D.(…)` gives a Result; use `Ok(value) <- D.(…)` in a `let` to \
+                pass on the error"
+               "import Decimal as D\nmain = D.(1.0 + 2.0) |> D.to_string()");
+          test_case "a whole decimal exponent needs an Int spelling" `Quick
+            (hints "write this exponent as `-3`"
+               "import Decimal as D\nmain = D.(2.0 ^ -3.0)");
+          test_case "a fraction needs an explicit integer conversion" `Quick
+            (hints "convert this Int with `Q.from_int(…)`"
+               "import Rational as Q\nmain = Q.(1 / 3)");
+          test_case "a formula is not a local open" `Quick
+            (rejects "2:11: there is no function named `abs` in scope"
+               "import Decimal as D\nmain = D.(abs(-1.5) + 2.0)");
+          test_case "a quotient in a call starts a new formula" `Quick
+            (hints
+               "write `N.(x / y)` for a Rational quotient and handle the Result"
+               "import Rational as N\n\
+                fun ratio(x, y) = N.(N.abs(x / y) + x)\n\
+                main = 1");
+          test_case "a dotted operator is not a checked step" `Quick
+            (rejects "2:15: `+.` works only on Float64 values"
+               "import Decimal as D\nmain = D.(1.0 +. 2.0)");
+          test_case "drop the dot inside an exact formula" `Quick
+            (hints "use `*` in `W.(…)`"
+               "import Int.Wide as W\nfun area(x) = W.(x *. x)\nmain = 1");
+          test_case "drop the dot for exact negation" `Quick
+            (hints "use `-x` with an exact operand in `D.(…)`"
+               "import Decimal as D\nmain = D.(-.1.0)");
+          test_case "only rational division can just drop the dot" `Quick
+            (hints "use `/` in `Q.(…)`"
+               "import Rational as Q\nfun ratio(x, y) = Q.(x /. y)\nmain = 1");
+          test_case "don't suggest bare division for a decimal" `Quick
+            (hints
+               "choose a rounding rule with `D.divide(x, y, ~places = n, \
+                ~rounding = mode)`"
+               "import Decimal as D\nmain = D.(1.0 /. 2.0)");
+          test_case "a bare slash remains invalid" `Quick
+            (rejects
+               "1:10: `/` needs a Rational qualifier; use `div` for Ints or \
+                `/.` for Float64 values"
+               "main = 7 / 2");
+          test_case "a slash can't round a decimal" `Quick
+            (rejects "2:15: `/` can't choose how to round this division"
+               "import Decimal as D\nmain = D.(1.0 / 3.0)");
+          test_case "wide division needs a rounding rule but not a scale" `Quick
+            (hints
+               "choose a rounding rule with `W.divide(x, y, ~rounding = mode)`"
+               "import Int.Wide as W\nmain = W.(W.from_int(5) / W.from_int(2))");
+          test_case "an alias does not make a module arithmetic" `Quick
+            (rejects "2:8: `Order` does not provide qualified arithmetic"
+               "import Order as Q\nmain = Q.(1 + 2)");
           test_case "exact decimals without an import" `Quick
             (accepts "List<Decimal.Decimal>" "main = [-1.25, 1.0e-3, 42.0]");
           test_case "exact decimals use the local alias" `Quick
@@ -1879,6 +1987,15 @@ let () =
                "1:18: `+.` needs a Float64.Float64 on each side, but this is \
                 an Int"
                "main = 1.0f64 +. 2");
+          test_case "dotted arithmetic doesn't convert decimal literals" `Quick
+            (fun () ->
+              List.iter
+                (fun expr ->
+                  hints
+                    "a literal without `f64` is exact; for a Float64, add \
+                     `f64` after the digits"
+                    ("main = " ^ expr) ())
+                [ "1.0f64 +. 2.0"; "-.1.0"; "-2.0 ^. 3.0f64" ]);
           test_case "dotted results have no implicit equality" `Quick
             (rejects "1:8: `==` can't compare values of type `Float64.Float64`"
                "main = 1.0f64 +. 2.0f64 == 3.0f64");
@@ -1933,6 +2050,16 @@ let () =
                "1:8: `^` needs an Int on each side, but this is a \
                 Float64.Float64"
                "main = 2.0f64 ^ 3");
+          test_case
+            "an unknown formula qualifier needs an alias, not a new module"
+            `Quick
+            (hints
+               "import Decimal, Rational or Int.Wide with `as D` to give it \
+                this name"
+               "main = D.(0.1 + 0.2)");
+          test_case "a formula needs its module" `Quick
+            (rejects "1:8: the module `Decimal` is not imported"
+               "main = Decimal.(0.5 ^ 2)");
           test_case "no import for dotted power" `Quick
             (accepts "Float64.Float64" "main = 0.5f64 ^. 0.25f64");
           test_case "dotted power doesn't widen the exponent" `Quick
@@ -1962,6 +2089,9 @@ let () =
                 [ "-2.0f64 ^ 2"; "-2.0f64 ^. 2"; "-.(2.0f64 ^ 2)" ]);
           test_case "a converted negative base needs parentheses" `Quick
             (hints "write this number as `(-2.0f64)`" "main = (-2) ^. 2.0f64");
+          test_case "a converted signed literal needs parentheses" `Quick
+            (hints "write this number as `(-9223372036854775808.0f64)`"
+               "main = (-9223372036854775808) ^. 2.0f64");
           test_case "a minus outside the power stays outside" `Quick
             (hints "write this number as `2.0f64`" "main = -2 ^. 2.0f64");
           test_case "a negative base in quotes" `Quick
@@ -2023,6 +2153,12 @@ let () =
             (hints "use `-.x` to negate a Float64" "x = 1.5f64\nmain = -x");
           test_case "negating an Int expression" `Quick
             (hints "use `-x` to negate an Int" "x = 2\nmain = -.x");
+          test_case
+            "a decimal sum needs a qualifier, not an implicit conversion" `Quick
+            (hints
+               "`+` works on Ints; use `Decimal.(x + y)` after `import \
+                Decimal` and handle the Result"
+               "main = 0.1 + 0.2");
           test_case "an exact literal for a dotted operand" `Quick
             (hints "write this number as `2.0f64`" "main = 1.0f64 /. 2");
           test_case "rounding an operand requires an explicit choice" `Quick

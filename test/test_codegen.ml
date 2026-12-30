@@ -981,7 +981,20 @@ let test_doc_comments () =
     (list (pair string string))
     "same modules with or without doc comments"
     (modules (List.map without_docs with_examples))
-    (modules with_examples)
+    (modules with_examples);
+  let formula =
+    [
+      ( "main.nite",
+        "import Decimal as D\n\
+         ## A compound expression.\n\
+         main = D.(1.0 + 2.0 * 3.0)" );
+    ]
+  in
+  check
+    (list (pair string string))
+    "temporary names don't depend on source offsets"
+    (modules (List.map without_docs formula))
+    (modules formula)
 
 (* The ES modules that run the examples of the program [files]. *)
 let examples files =
@@ -1986,6 +1999,9 @@ main = B.shift_right_logical(top(1), ~by = 63)|});
                "1.5f64 +. 2.5f64 *. 2.0f64 -. 1.0f64 /. 4.0f64");
           test_case "dotted arithmetic preserves right grouping" `Quick
             (compiles_to "1.0 + (2.0 + 3.0)" "1.0f64 +. (2.0f64 +. 3.0f64)");
+          test_case "dotted arithmetic inside and outside a logarithm" `Quick
+            (float64_compiles_to "20.0 * Math.log10(0.1 / 1.0)"
+               "20.0f64 *. F.log10(0.1f64 /. 1.0f64)");
           test_case "negating a signed Float64 literal is not a decrement"
             `Quick
             (compiles_to "-(-0.0)" "-.(-0.0f64)");

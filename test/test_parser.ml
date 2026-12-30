@@ -24,7 +24,7 @@ let test_addition () =
   let expr = parse "1 + 2" in
 
   match expr.node with
-  | Ast.Binary (Ast.Add, lhs, rhs) -> (
+  | Ast.Binary ({ node = Add; _ }, lhs, rhs) -> (
       match (lhs.node, rhs.node) with
       | Ast.Int l, Ast.Int r ->
           check int64 "lhs operand" 1L l;
@@ -36,11 +36,11 @@ let test_left_associativity () =
   let expr = parse "1 + 2 + 3" in
 
   match expr.node with
-  | Ast.Binary (Ast.Add, lhs, rhs) -> (
+  | Ast.Binary ({ node = Add; _ }, lhs, rhs) -> (
       match rhs.node with
       | Ast.Int 3L -> (
           match lhs.node with
-          | Ast.Binary (Ast.Add, l, r) -> (
+          | Ast.Binary ({ node = Add; _ }, l, r) -> (
               match (l.node, r.node) with
               | Ast.Int 1L, Ast.Int 2L -> ()
               | _ -> fail "Expected lhs to be (1 + 2)")
@@ -52,11 +52,11 @@ let test_precedence () =
   let expr = parse "2 * 3 + 4" in
 
   match expr.node with
-  | Ast.Binary (Ast.Add, lhs, rhs) -> (
+  | Ast.Binary ({ node = Add; _ }, lhs, rhs) -> (
       match rhs.node with
       | Ast.Int 4L -> (
           match lhs.node with
-          | Ast.Binary (Ast.Mul, l, r) -> (
+          | Ast.Binary ({ node = Mul; _ }, l, r) -> (
               match (l.node, r.node) with
               | Ast.Int 2L, Ast.Int 3L -> ()
               | _ -> fail "Expected lhs to be (2 * 3)")
@@ -68,11 +68,11 @@ let test_parentheses_override_precedence () =
   let expr = parse "(2 + 3) * 4" in
 
   match expr.node with
-  | Ast.Binary (Ast.Mul, lhs, rhs) -> (
+  | Ast.Binary ({ node = Mul; _ }, lhs, rhs) -> (
       match rhs.node with
       | Ast.Int 4L -> (
           match lhs.node with
-          | Ast.Binary (Ast.Add, l, r) -> (
+          | Ast.Binary ({ node = Add; _ }, l, r) -> (
               match (l.node, r.node) with
               | Ast.Int 2L, Ast.Int 3L -> ()
               | _ -> fail "Expected (2 + 3) inside parentheses")
@@ -91,7 +91,7 @@ let test_nested_parentheses () =
   let expr = parse "((1 + 2))" in
 
   match expr.node with
-  | Ast.Binary (Ast.Add, lhs, rhs) -> (
+  | Ast.Binary ({ node = Add; _ }, lhs, rhs) -> (
       match (lhs.node, rhs.node) with
       | Ast.Int 1L, Ast.Int 2L -> ()
       | _ -> fail "Expected (1 + 2)")
@@ -101,7 +101,7 @@ let test_unary_minus_basic () =
   let expr = parse "-5" in
 
   match expr.node with
-  | Ast.Unary (Ast.Negate, inner) -> (
+  | Ast.Unary ({ node = Negate; _ }, inner) -> (
       match inner.node with
       | Ast.Int 5L -> ()
       | _ -> fail "Expected inner Int 5")
@@ -111,9 +111,9 @@ let test_double_unary_minus () =
   let expr = parse "--5" in
 
   match expr.node with
-  | Ast.Unary (Ast.Negate, inner) -> (
+  | Ast.Unary ({ node = Negate; _ }, inner) -> (
       match inner.node with
-      | Ast.Unary (Ast.Negate, inner2) -> (
+      | Ast.Unary ({ node = Negate; _ }, inner2) -> (
           match inner2.node with Ast.Int 5L -> () | _ -> fail "Expected Int 5")
       | _ -> fail "Expected nested UnaryMinus")
   | _ -> fail "Expected UnaryMinus"
@@ -122,9 +122,9 @@ let test_unary_with_addition () =
   let expr = parse "-5 + 3" in
 
   match expr.node with
-  | Ast.Binary (Ast.Add, lhs, rhs) -> (
+  | Ast.Binary ({ node = Add; _ }, lhs, rhs) -> (
       match (lhs.node, rhs.node) with
-      | Ast.Unary (Ast.Negate, inner), Ast.Int 3L -> (
+      | Ast.Unary ({ node = Negate; _ }, inner), Ast.Int 3L -> (
           match inner.node with Ast.Int 5L -> () | _ -> fail "Expected Int 5")
       | _ -> fail "Expected (-5) + 3")
   | _ -> fail "Expected Add expression"
@@ -133,9 +133,9 @@ let test_unary_precedence () =
   let expr = parse "-3 * 4" in
 
   match expr.node with
-  | Ast.Binary (Ast.Mul, lhs, rhs) -> (
+  | Ast.Binary ({ node = Mul; _ }, lhs, rhs) -> (
       match (lhs.node, rhs.node) with
-      | Ast.Unary (Ast.Negate, inner), Ast.Int 4L -> (
+      | Ast.Unary ({ node = Negate; _ }, inner), Ast.Int 4L -> (
           match inner.node with Ast.Int 3L -> () | _ -> fail "Expected Int 3")
       | _ -> fail "Expected (-3) * 4")
   | _ -> fail "Expected multiplication"
@@ -144,9 +144,9 @@ let test_unary_parentheses () =
   let expr = parse "-(1 + 2)" in
 
   match expr.node with
-  | Ast.Unary (Ast.Negate, inner) -> (
+  | Ast.Unary ({ node = Negate; _ }, inner) -> (
       match inner.node with
-      | Ast.Binary (Ast.Add, l, r) -> (
+      | Ast.Binary ({ node = Add; _ }, l, r) -> (
           match (l.node, r.node) with
           | Ast.Int 1L, Ast.Int 2L -> ()
           | _ -> fail "Expected (1 + 2)")
@@ -157,9 +157,10 @@ let test_multiple_unary () =
   let expr = parse "-2 * -3" in
 
   match expr.node with
-  | Ast.Binary (Ast.Mul, lhs, rhs) -> (
+  | Ast.Binary ({ node = Mul; _ }, lhs, rhs) -> (
       match (lhs.node, rhs.node) with
-      | Ast.Unary (Ast.Negate, l), Ast.Unary (Ast.Negate, r) -> (
+      | Ast.Unary ({ node = Negate; _ }, l), Ast.Unary ({ node = Negate; _ }, r)
+        -> (
           match (l.node, r.node) with
           | Ast.Int 2L, Ast.Int 3L -> ()
           | _ -> fail "Expected Ints inside unary")
@@ -198,11 +199,14 @@ let rec show (expr : Ast.expr) =
   | Ast.Var name | Ast.Constructor name -> name.node
   | Ast.QualifiedVar name | Ast.QualifiedConstructor name ->
       Ast.qualified_source name
+  | Ast.Arithmetic (qualifier, expression) ->
+      Printf.sprintf "%s.(%s)" qualifier.node (show expression)
   | Ast.Unary (op, operand) ->
-      Printf.sprintf "(%s %s)" (Ast.unary_op_symbol op) (show operand)
+      Printf.sprintf "(%s %s)" (Ast.unary_op_symbol op.node) (show operand)
   | Ast.Binary (op, left, right) ->
-      Printf.sprintf "(%s %s %s)" (Ast.binary_op_symbol op) (show left)
-        (show right)
+      Printf.sprintf "(%s %s %s)"
+        (Ast.binary_op_symbol op.node)
+        (show left) (show right)
   | Ast.Call (callee, arguments) ->
       Printf.sprintf "(call %s)"
         (String.concat " " (show callee :: List.map show_argument arguments))
@@ -640,7 +644,7 @@ let test_example_locations () =
     "two ==\n##     1 + one" (written example.location);
   check string "on one line" "two == 1 + one" (Example.text example);
   match Example.parse example with
-  | Ok ({ node = Binary (Eq, left, right); _ } as whole) ->
+  | Ok ({ node = Binary ({ node = Eq; _ }, left, right); _ } as whole) ->
       check string "the file" "test.nite" whole.location.filename;
       check (pair int int) "where it starts" (6, 6) (place whole.location);
       check string "the left side" "two" (written left.location);
@@ -670,7 +674,7 @@ let test_multiline_example () =
   match Example.of_doc (only_doc source) with
   | Ok [ example ] -> (
       match Example.parse example with
-      | Ok ({ node = Binary (Eq, _, right); _ } as expr) ->
+      | Ok ({ node = Binary ({ node = Eq; _ }, _, right); _ } as expr) ->
           check string "padding for omitted bytes isn't part of the string"
             {|(== "Title\n\nFirst\nSecond" page)|} (show expr);
           check (pair int int) "after the closing quotes" (8, 13)
@@ -1108,7 +1112,7 @@ let test_list_and_string_locations () =
     (expr.location.span.start, expr.location.span.stop)
   in
   (match (parse {|[1, "two"] ++ []|}).node with
-  | Ast.Binary (Ast.Append, left, right) -> (
+  | Ast.Binary ({ node = Append; _ }, left, right) -> (
       check (pair int int) "list" (0, 10) (span left);
       check (pair int int) "empty list" (14, 16) (span right);
       match left.node with
@@ -1969,11 +1973,11 @@ let () =
                "x : (Int, Int = 1");
           test_case "lexer errors are reported where they occur" `Quick
             (fails_with "2:3: unexpected character `&`" "main = 1 +\n  & 2");
-          test_case "plain division" `Quick
-            (fails_with
-               "1:10: `/` is not an operator in Midnite; write `div` to divide \
-                Ints or `/.` to divide Float64 values"
-               "main = 7 / 2");
+          test_case "a quotient inside a qualified formula" `Quick
+            (parses_as "Q.((/ (+ a b) (* x y)))" "Q.((a + b) / (x * y))");
+          test_case "a dotted module name in a formula" `Quick
+            (parses_as "Int.Wide.((- (^ x 2) (^ y 2)))"
+               "Int.Wide.(x ^ 2 - y ^ 2)");
           test_case "double-star power" `Quick
             (fails_with
                "1:15: `**` is not an operator in Midnite; write `^` for Int \

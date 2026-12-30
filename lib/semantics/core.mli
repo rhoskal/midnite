@@ -108,6 +108,10 @@ val reference : t -> Ast.expr -> reference
 val constructor : t -> string Ast.located -> constructor
 (** A use of a constructor by its name token, without the qualifier. *)
 
+val arithmetic : t -> Ast.expr -> Ast.expr
+(** The checked calls and local bindings for an [Arithmetic] node. The original
+    tree remains available for formatting and editor queries. *)
+
 val comparison : t -> Ast.expr -> Evidence.argument option
 (** The equality or order selected for this operator. [None] for a scalar
     instruction. A missing use raises [Not_found]. *)
@@ -176,6 +180,9 @@ val construct :
   Types.t ->
   unit
 (** Record a constructor use, including the head of a pattern or update. *)
+
+val expand : pending -> Ast.expr -> Ast.expr -> unit
+(** Associate a qualified arithmetic expression with its expansion. *)
 
 val compare_with : pending -> Ast.expr -> Evidence.use -> unit
 (** Associate a comparison operator with its request for equality or order. *)

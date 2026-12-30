@@ -1,14 +1,14 @@
 ## Exact decimal numbers with explicit rounding.
 ##
-## Write `import Decimal` and `import Rounding`. Read the digits directly
-## with `Decimal.from_string`. Addition, subtraction, multiplication and
-## integer powers give the exact answer or an error. For division, choose
-## how many places to keep and what to do with the rest.
+## Write `import Decimal` and `import Rounding`. Write `1.025` for an exact
+## constant or use `Decimal.from_string` for text. A formula with addition,
+## subtraction, multiplication and integer powers gives the exact answer
+## or the first error. For division, choose how many places to keep and
+## what to do with the rest.
 ##
 ## ```
 ## (let
-##    Ok(price) <- Decimal.from_string("1.025")
-##    Ok(total) <- Decimal.multiply(price, Decimal.from_int(3))
+##    Ok(total) <- Decimal.(1.025 * 3.0)
 ##  in Decimal.to_units(total, ~places = 2, ~rounding = Rounding.NearestEven))
 ##   == Ok(308)
 ## ```

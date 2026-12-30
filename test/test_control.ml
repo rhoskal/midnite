@@ -27,11 +27,12 @@ let examples =
   lazy
     (let path = "Language/Evaluation.nite" in
      let source = In_channel.with_open_bin path In_channel.input_all in
-     (inspect (checked ~path source), text source))
+     let entry = checked ~path source in
+     (inspect entry, Control.expression entry.core, text source))
 
 (* Read off the calls that supply the last call, whether named or inline. *)
 let inputs () =
-  let example, written = Lazy.force examples in
+  let example, expression, written = Lazy.force examples in
   let rec before (path : Control.t) =
     match path with
     | Define ({ node = Value { body; _ }; _ }, next) -> body :: before next
@@ -39,7 +40,7 @@ let inputs () =
     | _ -> fail "expected value bindings followed by a call"
   in
   let computed expr =
-    match Control.expression expr with
+    match expression expr with
     | Call site -> Some (written site.location)
     | Return { node = Var _; _ } -> None
     | _ -> fail "expected a call or a name"
@@ -56,11 +57,11 @@ let inputs () =
   order "bound" [ input; choose; extra ]
 
 let fallible_argument () =
-  let example, written = Lazy.force examples in
+  let example, expression, written = Lazy.force examples in
   match example "fallible_argument" with
   | Call { arguments = [ first; second ]; _ }, [] -> (
       check string "outside the step" "note(3)" (written second.location);
-      match Control.expression first with
+      match expression first with
       | On_success
           { value; success; payload; next = Define (binding, Call last) } ->
           check string "tested once" "Err(note(1))" (written value.location);
@@ -82,11 +83,12 @@ let fallible_tail () =
   x |> retry()
 main = 0|}
   in
-  match inspect (checked source) "retry" with
+  let entry = checked source in
+  match inspect entry "retry" with
   | On_success { value; next = Recur site; _ }, [ turn ] -> (
       check string "loop" "x |> retry()" (text source turn.location);
       check bool "same site" true (site = turn);
-      match Control.expression value with
+      match Control.expression entry.core value with
       | If (_, _, Call call) ->
           check string "still needs testing" "retry(n - 1)"
             (text source call.location)

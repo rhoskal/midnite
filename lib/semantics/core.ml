@@ -76,6 +76,7 @@ type t = {
   references : reference Expressions.t;
   constructors : constructor Names.t;
   types : ty Expressions.t;
+  formulas : Ast.expr Expressions.t;
   fields : int Names.t;
   comparisons : Evidence.argument option Expressions.t;
   providers : (int list * reference) Names.t;
@@ -94,6 +95,7 @@ let reference file expr = Expressions.find file.references expr
 let constructor file token = Names.find file.constructors token
 let field_index file label = Names.find file.fields label
 let comparison file expr = Expressions.find file.comparisons expr
+let arithmetic file expr = Expressions.find file.formulas expr
 let provider file name = Names.find file.providers name
 
 let type_of file (expr : Ast.expr) =
@@ -129,6 +131,7 @@ type pending = {
     (string Ast.located * int list * source * Types.t * Evidence.use) Queue.t;
   constructions : (string Ast.located * string option * bool * Types.t) Queue.t;
   expressions : (Ast.expr * Types.t) Queue.t;
+  formulas : (Ast.expr * Ast.expr) Queue.t;
   fields : (string Ast.located * int) Queue.t;
 }
 
@@ -137,6 +140,7 @@ let create () =
     definitions = Queue.create ();
     uses = Queue.create ();
     expressions = Queue.create ();
+    formulas = Queue.create ();
     fields = Queue.create ();
     comparisons = Queue.create ();
     implementations = Queue.create ();
@@ -156,6 +160,7 @@ let construct p name ~owner ~only ty =
   Queue.add (name, owner, only, ty) p.constructions
 
 let compare_with p expr evidence = Queue.add (expr, evidence) p.comparisons
+let expand p expr body = Queue.add (expr, body) p.formulas
 let field p label index = Queue.add (label, index) p.fields
 
 let record p (expr : Ast.expr) ty =
@@ -260,6 +265,7 @@ let finish ~owner ~known_as ~pure pending =
       references = Expressions.create (count (fun p -> p.uses));
       constructors = Names.create (count (fun p -> p.constructions));
       types = Expressions.create (count (fun p -> p.expressions));
+      formulas = Expressions.create (count (fun p -> p.formulas));
       fields = Names.create (count (fun p -> p.fields));
       comparisons = Expressions.create (count (fun p -> p.comparisons));
       providers = Names.create (count (fun p -> p.implementations));
@@ -326,6 +332,9 @@ let finish ~owner ~known_as ~pure pending =
           Expressions.add file.comparisons expr comparison)
         p.comparisons;
       consume (fun (label, index) -> Names.add file.fields label index) p.fields;
+      consume
+        (fun (expr, body) -> Expressions.add file.formulas expr body)
+        p.formulas;
       consume
         (fun (expr, ty) -> Expressions.add file.types expr (copy ty))
         p.expressions)

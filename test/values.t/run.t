@@ -141,6 +141,12 @@ which names are in scope.
   $ midnite run decimals.nite
   Pair([1.025, 0, 9007199254740993.1, -0.001], Pair(True, True))
 
+Qualified formulas give a Result. Dotted arithmetic gives a measurement
+that we round for display.
+
+  $ midnite run arithmetic.nite
+  Report(cents = Ok(333), mean = Ok(5/3), points = Ok(15999999999999999991), millimetres = Some(4794), db = Some(-20), millivolts = Some(675), whole_periods = Some(15))
+
 The smallest Int is the same in every base, in a pattern too. Parentheses
 around the whole number put the minus inside a power.
 

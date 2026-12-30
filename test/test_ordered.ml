@@ -307,8 +307,10 @@ let verify (file : Type_checker.checked) =
         require (entry definition = Core.plain) "non-plain initializer";
         ignore (body Scope.empty None false true b.typ result.node));
     let rec count n (expr : Ast.expr) =
-      let n = match expr.node with Call _ | Pipe _ -> n + 1 | _ -> n in
-      List.fold_left count n (Ast.children expr)
+      match expr.node with
+      | Arithmetic _ -> count n (Core.arithmetic file.core expr)
+      | Call _ | Pipe _ -> List.fold_left count (n + 1) (Ast.children expr)
+      | _ -> List.fold_left count n (Ast.children expr)
     in
     require (!calls = count 0 (Ast.decl_body d)) "changed the number of calls"
   in
@@ -339,6 +341,7 @@ let examples () =
   List.iter
     (fun path -> verify (fixture path))
     [
+      "Language/ArithmeticTest.nite";
       "Language/EvaluationTest.nite";
       "cli.t/loop.nite";
       "cli.t/evidence/functions.nite";

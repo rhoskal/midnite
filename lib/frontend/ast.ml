@@ -8,6 +8,7 @@ type binary_op =
   | Add
   | Sub
   | Mul
+  | Slash
   | Div
   | Mod
   | Pow
@@ -76,8 +77,9 @@ type expr_node =
   | Constructor of string located
   | QualifiedVar of qualified
   | QualifiedConstructor of qualified
-  | Unary of unary_op * expr
-  | Binary of binary_op * expr * expr
+  | Arithmetic of string located * expr
+  | Unary of unary_op located * expr
+  | Binary of binary_op located * expr * expr
   | Call of expr * argument list
   | Pipe of {
       value : expr;
@@ -253,6 +255,7 @@ let binary_op_symbol op =
   | Add -> "+"
   | Sub -> "-"
   | Mul -> "*"
+  | Slash -> "/"
   | Div -> "div"
   | Mod -> "mod"
   | Pow -> "^"
@@ -321,7 +324,7 @@ let children (expr : expr) : expr list =
   | QualifiedVar _ | QualifiedConstructor _ ->
       []
   | List elements -> elements
-  | Unary (_, operand) -> [ operand ]
+  | Arithmetic (_, operand) | Unary (_, operand) -> [ operand ]
   | Binary (_, left, right) -> [ left; right ]
   | Call (callee, arguments) -> callee :: List.map argument_value arguments
   | Pipe { value; callee; arguments; _ } ->

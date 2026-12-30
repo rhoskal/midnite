@@ -1030,6 +1030,17 @@ import Float64 as F
 fun positive?(x) = F.less?(0.0f64, x)|}
                  );
                ]);
+          test_case "a client example cannot import a formula qualifier" `Quick
+            (examples_hint
+               "an example sees only the default imports and the module that \
+                it documents, `T`"
+               (with_example "Decimal.(1.0 + 2.0) == Ok(3.0)"));
+          test_case
+            "decimal literal advice doesn't suggest importing a module in an \
+             example"
+            `Quick
+            (examples_hint "use a public function of the documented module"
+               (with_example "0.1 + 0.2 == 0.3"));
           test_case "an example on a public operation" `Quick
             (examples_pass [ clock ]);
           test_case "come back as a file that can be compiled" `Quick

@@ -13,8 +13,7 @@ Write `import Int.Wide` and `import Rounding` to try this example:
 ```
 (let
    n = Int.Wide.from_int(Int.max_value)
-   Ok(square) <- Int.Wide.multiply(n, n)
-   Ok(total) <- Int.Wide.add(square, n)
+   Ok(total) <- Int.Wide.(n * n + n)
  in Int.Wide.divide(total, n, ~rounding = Rounding.Exact))
   == Int.Wide.from_string("9223372036854775808")
 ```

@@ -91,10 +91,11 @@
     - The definition of a top-level value must be pure and settle its whole
       type, including the requirements of any functions it holds. A local value
       can leave part of its type to the rest of the declaration it is in.
-    - Arithmetic operators fix the types of both operands and the result: [Int]
-      for [+] and [Float64] for [+.], for example. The dotted operators and
-      [f64] literals use the same type, however the file names it or even if it
-      doesn't import the module.
+    - Ordinary arithmetic operators fix their operands and result to [Int] or,
+      for dotted operators, [Float64]. Neither decimal nor [f64] literals need
+      an import. A qualified formula selects [Decimal], [Int.Wide] or [Rational]
+      by the imported standard module, not the argument types. It sequences
+      fallible calls and produces one [Result].
     - A comparison works on two values of one type: a [Comparable] type for [<]
       and its relatives, and an [Eq] type for [==] and [/=]. {!Equality} derives
       the prerequisites of structural equality from the fields of the

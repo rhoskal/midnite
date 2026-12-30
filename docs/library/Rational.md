@@ -10,7 +10,7 @@ sixth to 0.17 cents first would change the posting.
 ```
 (let
    Ok(sixth) <- Rational.fraction(1, ~over = 6)
-   Ok(total) <- Rational.multiply(sixth, Rational.from_int(3))
+   Ok(total) <- Rational.(sixth * Rational.from_int(3))
  in Rational.to_int(total, ~rounding = Rounding.NearestEven)) == Ok(0)
 ```
 

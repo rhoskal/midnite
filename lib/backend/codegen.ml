@@ -251,6 +251,7 @@ let binary context (op : Ast.binary_op) left right =
   | Sub -> checked context (operator Subtract)
   | Mul -> checked context (operator Multiply)
   | Concat -> operator Add
+  | Slash -> invalid_arg "Codegen: unexpanded division"
   | Div -> call Div
   | Mod -> call Mod
   | Pow -> call Pow
@@ -715,8 +716,9 @@ let rec expression context (expr : Ast.expr) : Js.expr =
       Js.Call
         ( helper context Runtime.List,
           [ Js.Array (List.map (expression context) elements) ] )
-  | Unary (op, operand) -> unary context op (expression context operand)
-  | Binary (((Eq | NotEq) as op), left, right) -> (
+  | Arithmetic _ -> expression context (Core.arithmetic context.core expr)
+  | Unary (op, operand) -> unary context op.node (expression context operand)
+  | Binary ({ node = (Eq | NotEq) as op; _ }, left, right) -> (
       let a = expression context left in
       let b = expression context right in
       match Core.comparison context.core expr with
@@ -724,7 +726,7 @@ let rec expression context (expr : Ast.expr) : Js.expr =
       | Some arg ->
           let same = equal context arg a b in
           if op = Eq then same else Js.Unary (Js.Not, same))
-  | Binary (((Lt | LtEq | Gt | GtEq) as op), left, right) -> (
+  | Binary ({ node = (Lt | LtEq | Gt | GtEq) as op; _ }, left, right) -> (
       let a = expression context left in
       let b = expression context right in
       let compare which args =
@@ -737,13 +739,14 @@ let rec expression context (expr : Ast.expr) : Js.expr =
           (* Compare characters, not JavaScript's UTF-16 units. *)
           compare Compare [ a; b ]
       | None -> binary context op a b)
-  | Binary (Concat, _, _) -> (
+  | Binary ({ node = Concat; _ }, _, _) -> (
       (* [<>] groups from the right and JavaScript's [+] from the left.
          Joining strings gives the same text either way, so the parts are
          joined in the order they are written, without parentheses. *)
       let rec parts (expr : Ast.expr) after =
         match expr.node with
-        | Binary (Concat, left, right) -> parts left (parts right after)
+        | Binary ({ node = Concat; _ }, left, right) ->
+            parts left (parts right after)
         | _ -> expr :: after
       in
       match List.map (expression context) (parts expr []) with
@@ -752,7 +755,7 @@ let rec expression context (expr : Ast.expr) : Js.expr =
             (fun text part -> Js.Binary (Js.Add, text, part))
             first rest
       | [] -> invalid_arg "Codegen: nothing to join")
-  | Binary (op, left, right) ->
+  | Binary ({ node = op; _ }, left, right) ->
       let left = expression context left in
       let right = expression context right in
       binary context op left right
@@ -784,7 +787,7 @@ let rec expression context (expr : Ast.expr) : Js.expr =
       (* Statements standing in for an expression: an arrow function that is
          called on the spot. *)
       immediate context ~tail:false [] [] (fun context ->
-          body context None (Control.expression expr))
+          body context None (Control.expression context.core expr))
   | Lambda (params, definition) -> arrow context (parameters params) definition
 
 and call context ~tail (callee, arguments) =
@@ -893,7 +896,7 @@ and stateful_answer context binding params definition =
 and arrow context params definition =
   let params, statements =
     invocation context ~pure:false params (fun context ->
-        body context None (Control.expression definition))
+        body context None (Control.expression context.core definition))
   in
   Js.Arrow
     ( params,
