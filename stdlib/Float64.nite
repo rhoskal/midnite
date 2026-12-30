@@ -143,7 +143,8 @@ foreign fun power_int(base : Float64, ~exponent : Int) : Float64
 ## Change the sign, even of zero, as in `-.x`.
 ##
 ## ```
-## Float64.to_string(Float64.negate(0.0f64)) == "-0.0"
+## List.map([0.0f64, -0.0f64], Float64.negate) |> List.map(Float64.to_string)
+##   == ["-0.0", "0.0"]
 ## ```
 foreign fun negate(x : Float64) : Float64
 

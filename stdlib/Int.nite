@@ -21,6 +21,7 @@ module Int exposing
     , max_value
     , min_value
     , mul_div
+    , negate
     , product_parts
     , to_char
     , to_string
@@ -87,6 +88,16 @@ foreign fun checked_subtract(left : Int, right : Int) : Result<Int, Error>
 ## Int.checked_multiply(Int.max_value, 2) == Err(Int.Overflow)
 ## ```
 foreign fun checked_multiply(left : Int, right : Int) : Result<Int, Error>
+
+
+## The opposite of `n`, just like `-n`. Negating `min_value` stops the
+## computation. Use `checked_negate` to handle that overflow instead.
+##
+## ```
+## List.map([3, 0, -2], Int.negate) == [-3, 0, 2]
+## ```
+fun negate(n : Int) : Int =
+    -n
 
 
 ## The opposite of `n`. Only `min_value` has no opposite that fits.

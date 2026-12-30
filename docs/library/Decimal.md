@@ -280,7 +280,7 @@ fun negate(number : Decimal) : Decimal
 The opposite number. Both signs have the same limits.
 
 ```
-Decimal.from_int(42) |> Decimal.negate() == Decimal.from_int(-42)
+List.map([1.25, 0.0, -0.01], Decimal.negate) == [-1.25, 0.0, 0.01]
 ```
 
 ## `power`

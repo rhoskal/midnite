@@ -14476,7 +14476,8 @@ main = f('a')|});
                "`Int` exposes `checked_add`, `checked_div`, `checked_mod`, \
                 `checked_multiply`, `checked_negate`, `checked_power`, \
                 `checked_subtract`, `checked_sum`, `max_value`, `min_value`, \
-                `mul_div`, `product_parts`, `to_char` and `to_string`"
+                `mul_div`, `negate`, `product_parts`, `to_char` and \
+                `to_string`"
                "main = Int.max");
           test_case "a type of a standard module by its whole name" `Quick
             (accepts "Option<Int>" "main : Option.Option<Int> = Some(1)");

@@ -251,7 +251,8 @@ fun negate(n : Wide) : Wide
 The opposite of `n`. The limit is the same for either sign.
 
 ```
-Int.Wide.from_int(-7) |> Int.Wide.negate() == Int.Wide.from_int(7)
+Int.Wide.from_string("9223372036854775808") |> Result.map(Int.Wide.negate)
+  == Ok(Int.Wide.from_int(Int.min_value))
 ```
 
 ## `power`

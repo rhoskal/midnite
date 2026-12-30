@@ -837,6 +837,10 @@ adds only in the `else` branch. `match` and `handle` stop at `end`.
   overflows but `mod -1` gives `0`.
 - Write `-x` to negate an `Int`, `-.x` or `-.(x +. y)` to negate a
   `Float64`. Signed literals like `-1.5` and `-1.5f64` need no qualifier.
+  Each number module provides `negate` to pass as a function, as in
+  `List.map(xs, Int.negate)`. If the list contains `Int.min_value`,
+  `List.try_map(xs, Int.checked_negate)` gives `Err(Int.Overflow)` instead
+  of stopping the computation.
 - Powers bind more tightly than the minus. `-2 ^ 2` is `-4`, `(-2) ^ 2`
   is `4`. `(-2) ^ 63` gives the smallest `Int`; `-2 ^ 63` overflows.
   `0 ^ 0` is `1`. For an `Int` base, a negative exponent stops the calculation.
