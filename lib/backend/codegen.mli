@@ -155,19 +155,20 @@
     An [Int] is a JavaScript [bigint], including in the arguments and results of
     exported functions. [Int.Wide] uses [bigint] too, with a separate magnitude
     check. The shared representation doesn't give a [Wide] the operators or
-    constraints of an [Int]. A [Float64] is a JavaScript [number]. Its dotted
-    operators and named arithmetic have the same lowering. Powers use
-    {!Runtime.Float_power}, keeping an [Int] exponent as a [bigint]. Other
-    arithmetic and numerical predicates use primitives directly. Every operation
-    on [Int]s whose answer might not fit in 64 signed bits checks it before
-    returning. [div] rounds down, unlike JavaScript's division, and [mod] gives
-    the corresponding remainder. The functions of [Bitwise] use the operators on
-    [bigint]s. Shifts check the count before moving the bits, and only a shift
-    can discard bits to leave a signed 64-bit result. These checks and the
-    conversion from [Float64] to [Int] call the helpers in {!Runtime}, and each
-    module starts with the ones it uses. Nothing compares a value by identity,
-    so two modules with a copy of a helper each agree on every value they
-    exchange. *)
+    constraints of an [Int]. Decimal literals use the canonical units, places
+    and divisor computed from the source digits. A [Float64] is a JavaScript
+    [number]. Its dotted operators and named arithmetic have the same lowering.
+    Powers use {!Runtime.Float_power}, keeping an [Int] exponent as a [bigint].
+    Other arithmetic and numerical predicates use primitives directly. Every
+    operation on [Int]s whose answer might not fit in 64 signed bits checks it
+    before returning. [div] rounds down, unlike JavaScript's division, and [mod]
+    gives the corresponding remainder. The functions of [Bitwise] use the
+    operators on [bigint]s. Shifts check the count before moving the bits, and
+    only a shift can discard bits to leave a signed 64-bit result. These checks
+    and the conversion from [Float64] to [Int] call the helpers in {!Runtime},
+    and each module starts with the ones it uses. Nothing compares a value by
+    identity, so two modules with a copy of a helper each agree on every value
+    they exchange. *)
 
 open Common
 open Semantics

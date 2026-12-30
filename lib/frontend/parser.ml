@@ -363,7 +363,8 @@ let juxtaposed ~up_to_binding parser =
     in
     match tok.kind with
     | UpperIdent _ when up_to_binding && takes_apart parser -> List.rev taken
-    | Int _ | Float64 _ | String _ | Char _ | UpperIdent _ -> take ()
+    | Int _ | Decimal _ | Float64 _ | String _ | Char _ | UpperIdent _ ->
+        take ()
     | LowerIdent name when up_to_binding && starts_a_declaration parser name ->
         List.rev taken
     | LowerIdent _ -> take ()
@@ -405,8 +406,8 @@ let reads_as_foreign_match parser (tok : Token.token) =
       | LParen | LBracket -> scan (depth + 1) ~after_operand:false
       | RParen | RBracket -> depth > 0 && scan (depth - 1) ~after_operand:true
       | (Comma | Equals | Colon) when depth = 0 -> false
-      | Int _ | Float64 _ | String _ | Char _ | LowerIdent _ | UpperIdent _
-      | End ->
+      | Int _ | Decimal _ | Float64 _ | String _ | Char _ | LowerIdent _
+      | UpperIdent _ | End ->
           scan depth ~after_operand:true
       | _ -> scan depth ~after_operand:false
   in
@@ -436,7 +437,7 @@ let tilde_touches (tilde : Token.token) (name_tok : Token.token) name =
 
    A capitalised name directly in front of a dot is always a module, so every
    name but the last is part of the module's name. *)
-let qualified_name parser (first : Token.token) : Ast.qualified * bool =
+let qualified parser (first : Token.token) ~member ~arithmetic =
   let rec rest (path : Token.token list) (last : Token.token) =
     let dot = parser.current in
     read parser;
@@ -444,29 +445,32 @@ let qualified_name parser (first : Token.token) : Ast.qualified * bool =
       String.concat "."
         (List.rev_map (fun (tok : Token.token) -> tok.lexeme) (last :: path))
     in
+    let qualifier =
+      Ast.mk (Location.merge first.location last.location) written
+    in
     let next = parser.current in
-    match next.kind with
-    | (UpperIdent name | LowerIdent name) when name <> Ast.unused ->
-        if
-          last.location.span.stop <> dot.location.span.start
-          || dot.location.span.stop <> next.location.span.start
-        then
-          Diagnostics.fail dot.location
-            ~hint:(Printf.sprintf "write `%s.%s`" written name)
-            "a name from a module is written without spaces around the dot";
+    let adjacent name =
+      if
+        last.location.span.stop <> dot.location.span.start
+        || dot.location.span.stop <> next.location.span.start
+      then
+        Diagnostics.fail dot.location
+          ~hint:(Printf.sprintf "write `%s.%s`" written name)
+          "a name from a module is written without spaces around the dot"
+    in
+    match (next.kind, arithmetic) with
+    | LParen, Some formula ->
+        adjacent "(…)";
+        formula qualifier
+    | (UpperIdent name | LowerIdent name), _ when name <> Ast.unused ->
+        adjacent name;
         ignore (advance parser);
         let is_upper =
           match next.kind with UpperIdent _ -> true | _ -> false
         in
         if is_upper && parser.current.kind = Token.Dot then
           rest (last :: path) next
-        else
-          ( {
-              Ast.qualifier =
-                Ast.mk (Location.merge first.location last.location) written;
-              name = Ast.mk next.location name;
-            },
-            is_upper )
+        else member { Ast.qualifier; name = Ast.mk next.location name } is_upper
     | _ ->
         let next = peek parser in
         Diagnostics.fail next.location
@@ -479,6 +483,10 @@ let qualified_name parser (first : Token.token) : Ast.qualified * bool =
              (found next))
   in
   rest [] first
+
+let qualified_name parser first =
+  qualified parser first ~arithmetic:None ~member:(fun name upper ->
+      (name, upper))
 
 (* Binding powers. A binary operator is [(operator, left, right)]: it takes
    over the expression on its left when [left] is at least the power its
@@ -505,6 +513,7 @@ let infix_operator (kind : Token.token_kind) =
   | PlusDot -> Some (Ast.AddFloat64, 17, 18)
   | MinusDot -> Some (Ast.SubFloat64, 17, 18)
   | Times -> Some (Ast.Mul, 19, 20)
+  | Slash -> Some (Ast.Slash, 19, 20)
   | TimesDot -> Some (Ast.MulFloat64, 19, 20)
   | DivDot -> Some (Ast.DivFloat64, 19, 20)
   | Div -> Some (Ast.Div, 19, 20)
@@ -839,7 +848,7 @@ let not_side_by_side parser name =
   let side_by_side =
     match parser.current.kind with
     | UpperIdent _ -> not (takes_apart parser)
-    | Int _ | Float64 _ | String _ | Char _ -> true
+    | Int _ | Decimal _ | Float64 _ | String _ | Char _ -> true
     | LowerIdent "xor" -> false (* [True xor False] is for [parse_infix]. *)
     | LowerIdent name -> not (starts_a_declaration parser name)
     | _ -> false
@@ -892,7 +901,7 @@ let not_piped_into parser left (right : Ast.expr) =
   let rec taken (expr : Ast.expr) =
     match expr.node with
     | Binary (op, ({ node = Call (callee, _); _ } as call), _) ->
-        Some (op, call, callee)
+        Some (op.node, call, callee)
     | Binary (_, left, _) -> taken left
     | _ -> None
   in
@@ -1094,7 +1103,8 @@ and parse_infix parser (left : Ast.expr) min_power ~after_comparison =
       not_composed parser left tok (peek_second parser)
   | Colon
     when match (peek_second parser).kind with
-         | LowerIdent _ | LBracket | Int _ | Float64 _ | String _ | Char _ ->
+         | LowerIdent _ | LBracket | Int _ | Decimal _ | Float64 _ | String _
+         | Char _ ->
              true
          | _ -> false ->
       (* [first : rest], as Haskell writes it. Nothing that follows an
@@ -1270,9 +1280,9 @@ and parse_infix parser (left : Ast.expr) min_power ~after_comparison =
       let next = parser.current in
       (match next.kind with
       | Fn -> no_piped_fn parser left
-      | Int _ | Float64 _ | String _ | Char _ | LowerIdent _ | UpperIdent _
-      | LBracket | LParen | Minus | MinusDot | Not | If | Let | Match | Handle
-      | Tilde | MinIntMagnitude _ | Error _ ->
+      | Int _ | Decimal _ | Float64 _ | String _ | Char _ | LowerIdent _
+      | UpperIdent _ | LBracket | LParen | Minus | MinusDot | Not | If | Let
+      | Match | Handle | Tilde | MinIntMagnitude _ | Error _ ->
           ()
       | _ ->
           Diagnostics.fail next.location ~hint:pipes_into_a_call
@@ -1303,7 +1313,9 @@ and parse_infix parser (left : Ast.expr) min_power ~after_comparison =
           ignore (advance parser);
           let right = parse_expr parser right_power in
           let location = Location.merge left.location right.location in
-          let binary = Ast.mk location (Ast.Binary (op, left, right)) in
+          let binary =
+            Ast.mk location (Ast.Binary (Ast.mk tok.location op, left, right))
+          in
           parse_infix parser binary min_power
             ~after_comparison:(is_comparison op)
       | _ -> left)
@@ -1376,12 +1388,15 @@ and parse_prefix parser : Ast.expr =
   let prefix op power =
     let operand = parse_expr parser power in
     let location = Location.merge tok.location operand.location in
-    Ast.mk location (Ast.Unary (op, operand))
+    Ast.mk location (Ast.Unary (Ast.mk tok.location op, operand))
   in
   match tok.kind with
   | Int n ->
       ignore (advance parser);
       Ast.mk tok.location (Ast.Int n)
+  | Decimal n ->
+      ignore (advance parser);
+      Ast.mk tok.location (Ast.Decimal n)
   | Float64 f ->
       ignore (advance parser);
       Ast.mk tok.location (Ast.Float64 f)
@@ -1408,16 +1423,29 @@ and parse_prefix parser : Ast.expr =
   | LowerIdent name ->
       ignore (advance parser);
       Ast.mk tok.location (Ast.Var (Ast.mk tok.location name))
-  | UpperIdent _ when (peek_second parser).kind = Token.Dot -> (
-      (* A name of another module: [Shape.area], [Shape.Circle]. *)
+  | UpperIdent _ when (peek_second parser).kind = Token.Dot ->
       ignore (advance parser);
-      let qualified, is_upper = qualified_name parser tok in
-      let location = Location.merge tok.location qualified.name.location in
-      match is_upper with
-      | false -> Ast.mk location (Ast.QualifiedVar qualified)
-      | true ->
-          not_side_by_side parser (Ast.qualified_source qualified);
-          Ast.mk location (Ast.QualifiedConstructor qualified))
+      let member (name : Ast.qualified) upper =
+        let location = Location.merge tok.location name.name.location in
+        if upper then begin
+          not_side_by_side parser (Ast.qualified_source name);
+          Ast.mk location (Ast.QualifiedConstructor name)
+        end
+        else Ast.mk location (Ast.QualifiedVar name)
+      in
+      let formula qualifier =
+        ignore (advance parser);
+        let body =
+          where_a_bar parser ~is_read:false (fun () -> parse_expr parser 0)
+        in
+        let close =
+          expect parser RParen "`)` to close this arithmetic expression"
+        in
+        Ast.mk
+          (Location.merge tok.location close.location)
+          (Ast.Arithmetic (qualifier, body))
+      in
+      qualified parser tok ~member ~arithmetic:(Some formula)
   | UpperIdent name ->
       ignore (advance parser);
       not_side_by_side parser name;
@@ -1466,6 +1494,14 @@ and parse_prefix parser : Ast.expr =
           Ast.mk
             (Location.merge tok.location next.location)
             (Ast.Int Int64.min_int)
+      | Decimal value -> (
+          match (peek_second parser).kind with
+          | Power | PowerDot -> prefix Ast.Negate negate_power
+          | _ ->
+              read parser;
+              Ast.mk
+                (Location.merge tok.location next.location)
+                (Ast.Decimal (Decimal_literal.negate value)))
       | Float64 value -> (
           match (peek_second parser).kind with
           | Power | PowerDot ->
@@ -1639,7 +1675,7 @@ and parse_list parser : Ast.expr =
                 Some
                   "there are no list comprehensions; `List.map(list, f)` and \
                    `List.filter(list, f)` do their work"
-            | Int _ | Float64 _ | String _ | Char _ | LowerIdent _
+            | Int _ | Decimal _ | Float64 _ | String _ | Char _ | LowerIdent _
             | UpperIdent _ | LBracket ->
                 Some "the elements of a list are separated by `,`"
             | _ -> None)
@@ -2086,6 +2122,13 @@ and parse_pattern_start parser : Ast.pattern =
 (* A pattern that [<>] or [::] can stand next to. *)
 and parse_pattern_operand parser : Ast.pattern =
   let tok = peek parser in
+  let no_decimals at =
+    Diagnostics.fail at
+      ~hint:
+        "match a name and compare it in the branch, as in `| x -> if x == 1.5 \
+         then … else …`"
+      "a Decimal cannot be a pattern"
+  in
   let no_floats (at : Location.t) =
     Diagnostics.fail at
       ~hint:
@@ -2197,7 +2240,8 @@ and parse_pattern_operand parser : Ast.pattern =
       | LowerIdent "when" ->
           (* A guard, which the caller reports. *)
           Ast.mk alone (constructed [])
-      | Int _ | Float64 _ | String _ | Char _ | UpperIdent _ | LowerIdent _ ->
+      | Int _ | Decimal _ | Float64 _ | String _ | Char _ | UpperIdent _
+      | LowerIdent _ ->
           (* [Circle radius], as Elm and OCaml write it. Nothing that follows
              a pattern is a name or a number. *)
           let at = parser.current.location in
@@ -2224,12 +2268,14 @@ and parse_pattern_operand parser : Ast.pattern =
       match number.kind with
       | Int n -> negative (Int64.neg n)
       | MinIntMagnitude _ -> negative Int64.min_int
+      | Decimal _ -> no_decimals location
       | Float64 _ -> no_floats location
       | _ ->
           Diagnostics.fail number.location
             (Printf.sprintf
                "expected a number after `-` in this pattern, but found %s"
                (found number)))
+  | Decimal _ -> no_decimals tok.location
   | Float64 _ -> no_floats tok.location
   | String text ->
       ignore (advance parser);

@@ -124,12 +124,13 @@
     after the dot belongs to it: [Shape.area], [Shape.Circle] in an expression
     or a pattern, [Shape.Shape] in a type, [File.Read] in a [uses]. There is no
     whitespace around the dot, and the module can have dots of its own, as in
-    [Geometry.Shape.area]. The lexer makes a token of every [.] and [..]; the
-    parser reads them where a module's name can stand and in the [(..)] after a
-    type, constraint or group in a list of names, and reports them everywhere
-    else.
+    [Geometry.Shape.area]. In an expression, a module can also qualify a
+    parenthesised arithmetic formula: [Int.Wide.(x * y)]. The lexer makes a
+    token of every [.] and [..]; the parser reads them where a module's name can
+    stand and in the [(..)] after a type, constraint or group in a list of
+    names, and reports them everywhere else.
 
-    A [-] directly before a [Float64] literal belongs to the literal, as in
+    A [-] directly before a [Decimal] or [Float64] belongs to the literal, as in
     [-0.0f64], unless [^] or [^.] follows it: [-2.0f64 ^. x] negates the power,
     not the base. Prefix [-.] always negates an expression.
 

@@ -23,6 +23,7 @@ type 'a typed = private { node : 'a; typ : Core.ty; location : Location.t }
 
 type literal =
   | Int of int64
+  | Decimal of Decimal_literal.t
   | Float64 of float
   | Char of Uchar.t
   | String of string

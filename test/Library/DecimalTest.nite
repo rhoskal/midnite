@@ -13,6 +13,7 @@ module Library.DecimalTest exposing
     , integer_range
     , invalid_places
     , invalid_text
+    , literals
     , output_limit
     , powers
     , product_limits
@@ -43,6 +44,18 @@ tiny = "0." <> String.repeat("0", ~times = D.max_places - 1) <> "1"
 fun read(text) =
     D.from_string(text)
     |> Result.map(D.to_string)
+
+
+fun literals() =
+    Table.examples(
+        [ Pair("0", Ok(-0.0))
+        , Pair("-1.025", Ok(-1_025.0e-3))
+        , Pair("9007199254740993.0001", Ok(9_007_199_254_740_993.000_100))
+        , Pair("1e899", Ok(1.0e899))
+        , Pair(tiny, Ok(1.0e-1100))
+        ],
+        D.from_string
+    )
 
 
 fun canonical_text() =

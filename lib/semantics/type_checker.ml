@@ -297,6 +297,7 @@ type modules = {
       (** The modules it imports, by the names it calls them. *)
   bare_groups : string Names.t;
       (** The effect groups listed by the imports, each with its module. *)
+  decimal : string;  (** The name of [Decimal.Decimal] in this file. *)
   float64 : string;
       (** The type name for [f64] literals and dotted operators here, even
           without an import. *)
@@ -401,6 +402,9 @@ type env = {
       (** All implementations that types in this file can have. *)
   variables : Types.supply;
   core : Core.pending;
+  formula : Arithmetic.expansion option;
+      (** The enclosing formula, for diagnostics and fresh temporary names. It
+          never determines the type of a literal or the meaning of a call. *)
   evidence : Evidence.pending;
   enclosing : Evidence.scope list;
       (** Where to find implicit arguments, innermost function first. *)
@@ -578,11 +582,18 @@ let former_float modules name =
       Some (function_hint ~modules "Float64" "from_string")
   | _ -> Option.map round (Float_migration.rounding_mode name)
 
+let no_float64_formula at =
+  Diagnostics.fail at
+    ~hint:
+      "use `+.`, `-.`, `*.`, `/.` and `^.` for Float64 arithmetic without a \
+       qualifier"
+    "`Float64` does not provide qualified arithmetic"
+
 (* The module that the first part of [name] means to a file that knows
    [modules]. [types] is the types the file can name and [owner_of] finds the
    type of a constructor, both to say what the first part is instead. *)
-let module_of (modules : modules) ~(types : declared Names.t) ~owner_of
-    (name : Ast.qualified) : imported =
+let module_of ?(formula = false) (modules : modules) ~(types : declared Names.t)
+    ~owner_of (name : Ast.qualified) : imported =
   let qualifier = name.qualifier in
   (* Whether [module_name] ends with what is written, after a dot: the
      [Shape] of [Geometry.Shape]. *)
@@ -654,6 +665,14 @@ let module_of (modules : modules) ~(types : declared Names.t) ~owner_of
         | None -> (
             match modules.example_of with
             | Some documented -> example_scope modules documented
+            | None
+              when formula
+                   && (not (Name_set.mem qualifier.node modules.standard))
+                   && not (String.contains qualifier.node '.') ->
+                Printf.sprintf
+                  "import Decimal, Rational or Int.Wide with `as %s` to give \
+                   it this name"
+                  qualifier.node
             | None ->
                 Printf.sprintf
                   "a name of another module needs an import: write `import %s` \
@@ -666,6 +685,9 @@ let module_of (modules : modules) ~(types : declared Names.t) ~owner_of
       Occurrences.record modules.occurrences qualifier
         (Module imported.interface.module_name);
       imported
+  | None when formula && qualifier.node = "Float64" ->
+      (* Neither an import nor switching to the file's alias would help. *)
+      no_float64_formula qualifier.location
   | None ->
       Names.iter
         (fun _ (imported : imported) ->
@@ -1340,9 +1362,12 @@ let constructor_elsewhere modules name =
    of another module under: the name alone where the import lists it, and
    otherwise the way [name] is written. Each fails if the module is not
    imported, or does not expose such a name. *)
-let upper_key (imported : imported) (name : Ast.qualified) =
-  if Names.mem name.name.node imported.bare_upper then name.name.node
-  else Ast.qualified_source name
+let imported_upper (imported : imported) name =
+  if Names.mem name imported.bare_upper then name
+  else imported.called ^ "." ^ name
+
+let upper_key imported (name : Ast.qualified) =
+  imported_upper imported name.name.node
 
 let type_key modules ~types ~owner_of (name : Ast.qualified) =
   let imported = module_of modules ~types ~owner_of name in
@@ -2136,6 +2161,7 @@ type rule =
 let rule_of modules (op : Ast.binary_op) =
   match op with
   | Add | Sub | Mul | Div | Mod | Pow -> Fixed Int
+  | Slash -> invalid_arg "Type_checker: unexpanded division"
   | AddFloat64 | SubFloat64 | MulFloat64 | DivFloat64 | PowFloat64 ->
       Fixed (Float64 modules.float64)
   | And | Or -> Fixed Types.bool
@@ -2157,8 +2183,15 @@ let float64_comparison modules ?op need =
         | _ when need = Eq -> f ^ ".equal?(x, y)"
         | _ -> f ^ ".compare(x, y)"
       in
-      Printf.sprintf "use `%s` for numbers or `%s.key(x)` for data identity"
-        comparison f)
+      (* Swapping two calls can change both their results and their effects. *)
+      let order =
+        match op with
+        | Some (Gt | GtEq) ->
+            "bind the left side to `x` and then the right to `y`; "
+        | _ -> ""
+      in
+      Printf.sprintf "%suse `%s` for numbers or `%s.key(x)` for data identity"
+        order comparison f)
 
 (* The characters of [text], which is UTF-8. *)
 let characters_of text =
@@ -2208,6 +2241,43 @@ let rec exact_float64_integer n =
   (Int64.neg limit <= n && n <= limit)
   || (Int64.logand n 1L = 0L && exact_float64_integer (Int64.shift_right n 1))
 
+let arithmetic_number (imported : imported) =
+  let named name = Types.Named (imported_upper imported name, []) in
+  match (imported.interface.standard, imported.interface.module_name) with
+  | true, "Decimal" -> Some (Arithmetic.Decimal, named "Decimal")
+  | true, "Rational" -> Some (Rational, named "Rational")
+  | true, "Int.Wide" -> Some (Wide, named "Wide")
+  | _ -> None
+
+(* In [D.(p + D.abs(x - y))], the subtraction may have just made both
+   parameters Ints. Suggesting [D.from_int(x - y)] would keep that choice
+   and the risk of overflow. Give the same advice if x was already decimal. *)
+let inner_arithmetic_hint env (expr : Ast.expr) ty =
+  match (env.formula, resolve ty) with
+  | Some _, (Named (name, []) as ty) -> (
+      let bind calculation =
+        let ( let* ) = Option.bind in
+        let* declared = Names.find_opt name env.types in
+        let* owner = declared.from_module in
+        let* imported = standard_import env.modules owner in
+        let* _, number = arithmetic_number imported in
+        if ty <> number then None
+        else
+          Some
+            (Printf.sprintf
+               "the outer formula doesn't cover this operator; for `%s` \
+                arithmetic, bind `Ok(value) <- %s.(%s)` in a `let` here"
+               name imported.called calculation)
+      in
+      match expr.node with
+      | Binary ({ node = (Add | Sub | Mul) as op; _ }, _, _) ->
+          bind ("x " ^ Ast.binary_op_symbol op ^ " y")
+      | Binary ({ node = Pow; _ }, _, _) -> bind "x ^ n"
+      | Unary ({ node = Negate; _ }, { node = Int _; _ }) -> None
+      | Unary ({ node = Negate; _ }, _) -> bind "-x"
+      | _ -> None)
+  | _ -> None
+
 (* How to convert [expr] explicitly when a related type is needed. *)
 let conversion_hint ?(power_base = false) env (expr : Ast.expr) ~expected
     ~actual =
@@ -2238,6 +2308,21 @@ let conversion_hint ?(power_base = false) env (expr : Ast.expr) ~expected
     when resolve element = Int || is_unknown element ->
       Some "`Bytes.to_list(…)` gives the bytes as a `List<Int>`"
   | Int, Char -> Some "convert this Char with `Char.to_int(…)`"
+  | Float64 _, Named (name, []) when name = env.modules.decimal -> (
+      match expr.node with
+      | Decimal _ ->
+          Some
+            "a literal without `f64` is exact; for a Float64, add `f64` after \
+             the digits"
+      | _ -> None)
+  | Named (name, []), Int when name = env.modules.decimal -> (
+      match expr.node with
+      | Int n -> Some (Printf.sprintf "write this Decimal as `%Ld.0`" n)
+      | _ ->
+          Option.map
+            (fun (m : imported) ->
+              Printf.sprintf "convert this Int with `%s.from_int(…)`" m.called)
+            (standard_import env.modules "Decimal"))
   | Float64 _, Int ->
       let literal n =
         if exact_float64_integer n then
@@ -2253,7 +2338,7 @@ let conversion_hint ?(power_base = false) env (expr : Ast.expr) ~expected
       Some
         (match expr.node with
         | Int n -> literal n
-        | Unary (Negate, { node = Int n; _ }) when n >= 0L ->
+        | Unary ({ node = Negate; _ }, { node = Int n; _ }) when n >= 0L ->
             literal (Int64.neg n)
         | _ ->
             float64_hint env.modules (fun f ->
@@ -2318,6 +2403,21 @@ let operand_hint env (op : Ast.binary_op) (operand : Ast.expr) ~side ~negated
       Some
         (Printf.sprintf "`%s` works on Ints; use `<>` to join Strings" symbol)
   | Int, (String | Char) -> conversion_hint env operand ~expected ~actual
+  | Int, Named (name, [])
+    when name = env.modules.decimal && List.mem op [ Add; Sub; Mul; Pow ] ->
+      let formula d =
+        Printf.sprintf "`%s.(x %s %s)`" d symbol (if op = Pow then "n" else "y")
+      in
+      let suggest example =
+        Printf.sprintf "`%s` works on Ints; use %s and handle the Result" symbol
+          example
+      in
+      Some
+        (match standard_import env.modules "Decimal" with
+        | Some d -> suggest (formula d.called)
+        | None when env.modules.example_of <> None ->
+            "use a public function of the documented module"
+        | None -> suggest (formula "Decimal" ^ " after `import Decimal`"))
   | Int, Named ("List", _) when op = Add ->
       Some "`+` works on Ints; use `++` to append lists"
   | String, Named ("List", _) ->
@@ -2342,7 +2442,7 @@ let operand_hint env (op : Ast.binary_op) (operand : Ast.expr) ~side ~negated
       Some
         "use `^` for two Ints, or `Int.checked_power(x, ~exponent = n)` to \
          handle failure"
-  | Float64 _, (Int | String) ->
+  | Float64 _, _ ->
       conversion_hint
         ~power_base:(op = PowFloat64 && side <> Right)
         env operand ~expected ~actual
@@ -2523,7 +2623,8 @@ let unapplied_hint (expr : Ast.expr) ~expected ~actual =
    Bool is wanted: [a <> b] as "not equal". *)
 let joined_hint (expr : Ast.expr) ~expected ~actual =
   match (expr.node, resolve expected, resolve actual) with
-  | Binary (Concat, _, _), Named ("Bool", []), String -> Some differ_hint
+  | Binary ({ node = Concat; _ }, _, _), Named ("Bool", []), String ->
+      Some differ_hint
   | _ -> None
 
 (* The hint for a mismatch at [expr] that nothing more specific explains.
@@ -2535,6 +2636,15 @@ let mismatch_hint env (expr : Ast.expr) unmet ~expected ~actual =
       quotes_hint expr ~expected ~actual;
       unapplied_hint expr ~expected ~actual;
       joined_hint expr ~expected ~actual;
+      (match (expr.node, resolve actual) with
+      | Arithmetic (q, _), Named ("Result", [ number; _ ])
+        when resolve number = resolve expected ->
+          Some
+            (Printf.sprintf
+               "`%s.(…)` gives a Result; use `Ok(value) <- %s.(…)` in a `let` \
+                to pass on the error"
+               q.node q.node)
+      | _ -> None);
       unmet;
       type_variable_hint env ~expected ~actual;
       settled_hint env expr;
@@ -4611,6 +4721,90 @@ let use_value env (expr : Ast.expr) (name : string Ast.located) (entry : entry)
   end;
   typ
 
+(* Qualifiers select standard modules, not operator implementations in
+   scope. Even a formula with just a minus has the domain's result type. *)
+let arithmetic env (qualifier : string Ast.located) =
+  let member name = { Ast.qualifier; name = Ast.mk qualifier.location name } in
+  let imported =
+    module_of ~formula:true env.modules ~types:env.types
+      ~owner_of:(owner_in env) (member "(…)")
+  in
+  match arithmetic_number imported with
+  | Some (domain, number) ->
+      let error = Types.Named (imported_upper imported "Error", []) in
+      (domain, number, Types.Named ("Result", [ number; error ]))
+  | None ->
+      let name = imported.interface.module_name in
+      let hint =
+        match (imported.interface.standard, name) with
+        | true, "Float64" -> no_float64_formula qualifier.location
+        | true, "Int" ->
+            "write `x + y` for Ints, or `Int.checked_add(x, y)` to handle \
+             failure"
+        | _ ->
+            "use Decimal, Rational or Int.Wide for a formula that returns a \
+             Result"
+      in
+      Diagnostics.fail qualifier.location ~hint
+        (Printf.sprintf "`%s` does not provide qualified arithmetic" name)
+
+(* Blame the operand that was written, not an argument of a generated
+   call. In particular, the left operand may now be a temporary. *)
+let arithmetic_hint env qualifier (operand : Ast.expr) ~expected ~actual =
+  match (resolve expected, resolve actual) with
+  | Named (name, []), Int when name <> env.modules.decimal ->
+      Some (Printf.sprintf "convert this Int with `%s.from_int(…)`" qualifier)
+  | Int, Named (name, []) when name = env.modules.decimal -> (
+      match operand.node with
+      | Decimal { places = 0; negative; digits } ->
+          let n = if negative then "-" ^ digits else digits in
+          Option.map
+            (fun i -> Printf.sprintf "write this exponent as `%Ld`" i)
+            (Int64.of_string_opt n)
+      | _ -> None)
+  | number, Named ("Result", [ payload; _ ]) when number = resolve payload -> (
+      match operand.node with
+      | Arithmetic (inner, _) when inner.node = qualifier ->
+          Some
+            "leave off the inner qualifier; parentheses group operations in \
+             one formula"
+      | _ ->
+          Some
+            "bind the operand with `Ok(value) <- …` before the formula to pass \
+             on the error")
+  | _ -> None
+
+let check_arithmetic_operand env (callee : Ast.expr) index unmet ~expected
+    ~actual =
+  let operators = match env.formula with None -> [] | Some f -> f.operators in
+  match (callee.node, List.assq_opt callee operators) with
+  | QualifiedVar { qualifier; _ }, Some source ->
+      let part, operand =
+        match source.node with
+        | Unary (_, x) -> ("the operand of `-`", x)
+        | Binary ({ node = Pow; _ }, x, y) ->
+            if index = 0 then ("the base of `^`", x) else ("the exponent", y)
+        | Binary (op, x, y) ->
+            let side, operand =
+              if index = 0 then ("left", x) else ("right", y)
+            in
+            ( Printf.sprintf "the %s side of `%s`" side
+                (Ast.binary_op_symbol op.node),
+              operand )
+        | _ -> invalid_arg "Type_checker: expected a formula operator"
+      in
+      Diagnostics.fail operand.location
+        ?hint:
+          (first_hint
+             [
+               arithmetic_hint env qualifier.node operand ~expected ~actual;
+               conversion_hint env operand ~expected ~actual;
+               mismatch_hint env operand unmet ~expected ~actual;
+             ])
+        (Printf.sprintf "%s in `%s.(…)` must be %s, but this is %s" part
+           qualifier.node (a expected) (a actual))
+  | _ -> ()
+
 (* The immediate context a hint must preserve. A minus on a power belongs
    outside a suggested call. A field error can show the arguments of a call
    before they have been checked. *)
@@ -4635,14 +4829,60 @@ and infer_resolved ?expected ~use (env : env) original expr =
 and infer_node ?expected ~use (env : env) original (expr : Ast.expr) : Types.t =
   match expr.node with
   | Int _ -> Int
+  | Decimal _ -> Named (env.modules.decimal, [])
   | Float64 _ -> Float64 env.modules.float64
   | String _ -> String
   | Char _ -> Char
   | List elements -> infer_list ?expected env elements
   | QualifiedVar _ | QualifiedConstructor _ ->
       invalid_arg "Type_checker: a name that kept its module"
+  | Arithmetic (qualifier, formula) ->
+      let domain, number, expected = arithmetic env qualifier in
+      let expansion =
+        Arithmetic.expand ~enclosing:env.formula domain qualifier formula
+      in
+      List.iter
+        (fun (_, source) -> Core.record env.core source number)
+        expansion.operators;
+      let actual =
+        infer ~expected { env with formula = Some expansion } expansion.body
+      in
+      unify_at env formula.location ~expected ~actual ~otherwise:(fun unmet ->
+          (* A single exact operand was wrapped in Ok by the expansion. *)
+          let actual =
+            match resolve actual with
+            | Named ("Result", [ value; _ ]) -> value
+            | _ -> actual
+          in
+          Diagnostics.fail formula.location
+            ?hint:
+              (first_hint
+                 [
+                   arithmetic_hint env qualifier.node formula ~expected:number
+                     ~actual;
+                   conversion_hint env formula ~expected:number ~actual;
+                   mismatch_hint env formula unmet ~expected:number ~actual;
+                 ])
+            (Printf.sprintf "`%s.(…)` needs %s, but this is %s" qualifier.node
+               (a number) (a actual)));
+      Core.expand env.core original expansion.body;
+      expected
+  | Binary ({ node = Slash; location }, _, _) ->
+      let hint =
+        Option.map
+          (fun (q : imported) ->
+            Printf.sprintf
+              "write `%s.(x / y)` for a Rational quotient and handle the Result"
+              q.called)
+          (standard_import env.modules "Rational")
+      in
+      Diagnostics.fail location ?hint
+        "`/` needs a Rational qualifier; use `div` for Ints or `/.` for \
+         Float64 values"
   | Binary
-      (Cons, { node = Constructor { node = module_name; _ }; location }, right)
+      ( { node = Cons; _ },
+        { node = Constructor { node = module_name; _ }; location },
+        right )
     when Names.mem module_name env.modules.imports
          && not (Names.mem module_name env.constructors) ->
       (* [Shape::area], as Rust and C++ reach into a module. *)
@@ -4685,7 +4925,7 @@ and infer_node ?expected ~use (env : env) original (expr : Ast.expr) : Types.t =
           Diagnostics.fail expr.location
             ?hint:(value_elsewhere env.modules name)
             (Printf.sprintf "there is no value named `%s` in scope" name))
-  | Unary (op, operand) ->
+  | Unary ({ node = op; _ }, operand) ->
       let expected : Types.t =
         match op with
         | Negate -> Int
@@ -4699,13 +4939,22 @@ and infer_node ?expected ~use (env : env) original (expr : Ast.expr) : Types.t =
             ?hint:
               (match (op, resolve actual) with
               | Negate, Float64 _ -> Some "use `-.x` to negate a Float64"
+              | Negate, Named (_, []) ->
+                  first_hint
+                    [
+                      inner_arithmetic_hint env expr actual;
+                      mismatch_hint env operand unmet ~expected ~actual;
+                    ]
               | NegateFloat64, Int -> Some "use `-x` to negate an Int"
+              | NegateFloat64, Named (name, []) when name = env.modules.decimal
+                ->
+                  conversion_hint env operand ~expected ~actual
               | _ -> mismatch_hint env operand unmet ~expected ~actual)
             (Printf.sprintf "`%s` needs %s, but this is %s"
                (Ast.unary_op_symbol op) (a expected) (a actual)));
       expected
   | Binary (op, left, right) ->
-      infer_binary env expr op left right ~negated:(use = Negated)
+      infer_binary env expr op.node left right ~negated:(use = Negated)
   | Call (callee, arguments) ->
       infer_call ?expected env expr.location callee arguments
   | Pipe { value; callee; arguments; call } ->
@@ -4934,6 +5183,7 @@ and infer_binary env (whole : Ast.expr) op (left : Ast.expr) (right : Ast.expr)
               ?hint:
                 (first_hint
                    [
+                     inner_arithmetic_hint env whole actual;
                      operand_hint env op operand ~side ~negated ~expected
                        ~actual;
                      mismatch_hint env operand unmet ~expected ~actual;
@@ -5327,6 +5577,8 @@ and infer_call ?expected ?(piped : Ast.expr option) env (at : Location.t)
       let argument_type = infer ~expected:param env argument in
       unify_at env argument.location ~expected:param ~actual:argument_type
         ~otherwise:(fun unmet ->
+          check_arithmetic_operand env original index unmet ~expected:param
+            ~actual:argument_type;
           let already_converted =
             match (resolve argument_type, imported_function) with
             | Int, Some (("Char" | "String"), "to_int", _)
@@ -5409,6 +5661,7 @@ and infer_call ?expected ?(piped : Ast.expr option) env (at : Location.t)
                      float64_key_hint env imported_function index
                        ~expected:param ~actual:argument_type;
                      as_a_list;
+                     inner_arithmetic_hint env argument param;
                      conversion_hint env argument ~expected:param
                        ~actual:argument_type;
                      mismatch_hint env argument unmet ~expected:param
@@ -7003,6 +7256,8 @@ let open_imports ?example_of ~occurrences ~standard
     modules =
       {
         own;
+        decimal =
+          (if own = Some "Decimal" then "Decimal" else view "Decimal.Decimal");
         float64 =
           (if own = Some "Float64" then "Float64" else view "Float64.Float64");
         imports;
@@ -7790,6 +8045,7 @@ let check_declarations ?example_of ?(progress = fun _ _ -> ()) ~variables
       instances = opened.instances;
       variables;
       core = Core.create ();
+      formula = None;
       evidence = Evidence.create ();
       enclosing = [];
       effects = Effects.create ~variables ~covariant:(covariant types);
@@ -8939,6 +9195,15 @@ let check_file ?(runs = false) ?progress ~occurrences ~library
     interface,
     entry )
 
+let check_dependency ~occurrences ~library (interfaces, checked) file =
+  let file, interface, _ = check_file ~occurrences ~library ~interfaces file in
+  let interfaces =
+    match interface with
+    | Some interface -> Names.add interface.module_name interface interfaces
+    | None -> interfaces
+  in
+  (interfaces, file :: checked)
+
 let check_files ~occurrences ~library (files : Loader.file list) finish =
   let library = Name_set.of_list (List.map fst library) in
   let sources =
@@ -8958,17 +9223,12 @@ let check_files ~occurrences ~library (files : Loader.file list) finish =
           ~occurrences:(collect ~entry:true entry)
           checked entry
     | file :: rest ->
-        let file, interface, _ =
-          check_file
+        let interfaces, checked =
+          check_dependency
             ~occurrences:(collect ~entry:false file)
-            ~library ~interfaces file
+            ~library (interfaces, checked) file
         in
-        check
-          (match interface with
-          | Some interface ->
-              Names.add interface.module_name interface interfaces
-          | None -> interfaces)
-          (file :: checked) rest
+        check interfaces checked rest
   in
   (* No test-only interface, including its constraint implementations, may
      enter the environment used to check production code. The loader forbids
@@ -9078,6 +9338,7 @@ type example = { written_at : Location.t; check : example_check }
 
 type examples = {
   of_module : string;
+  dependencies : checked list;
   file : checked;
   each : example list;
   printed : printed_type list;
@@ -9089,6 +9350,19 @@ type examples = {
    modules together, both under their full names. *)
 let check_examples ?(occurrences = false) ~library (program : program)
     ~module_name (examples : Ast.expr list) =
+  let ( let* ) = Result.bind in
+  let standard = Name_set.of_list (List.map fst library) in
+  let* missing =
+    Loader.load_literals ~library
+      ~loaded:(fun name -> Names.mem name program.interfaces)
+      examples
+  in
+  let* interfaces, dependencies =
+    Diagnostics.catch (fun () ->
+        List.fold_left
+          (check_dependency ~occurrences:Occurrences.disabled ~library:standard)
+          (program.interfaces, []) missing)
+  in
   let sources =
     lazy
       (Occurrences.sources
@@ -9170,8 +9444,7 @@ let check_examples ?(occurrences = false) ~library (program : program)
     in
     let env, _, evidence, _, _ =
       check_declarations ~variables ~example_of:module_name ~occurrences
-        ~standard:(Name_set.of_list (List.map fst library))
-        ~interfaces:program.interfaces syntax
+        ~standard ~interfaces syntax
     in
     (match Names.find_opt name env.names with
     | Some { binding = Value scheme; _ } -> (
@@ -9220,7 +9493,7 @@ let check_examples ?(occurrences = false) ~library (program : program)
           let numbered word = Printf.sprintf "%s$%d" word (index + 1) in
           let written_at = example.location in
           match example.node with
-          | Binary (Eq, first, second) ->
+          | Binary (({ node = Eq; _ } as op), first, second) ->
               (* Test the same two values the runner can display, with the
                  operation chosen when checking the whole expression. *)
               let left = numbered "left"
@@ -9235,7 +9508,7 @@ let check_examples ?(occurrences = false) ~library (program : program)
                 (({ Ast.name; annotation = None; named = false }, ty), read)
               in
               let a, x = parameter "a" and b, y = parameter "b" in
-              let compare = Ast.mk written_at (Ast.Binary (Eq, x, y)) in
+              let compare = Ast.mk written_at (Ast.Binary (op, x, y)) in
               Core.compare_with env.core compare use;
               Core.record env.core compare Types.bool;
               ( {
@@ -9276,11 +9549,11 @@ let check_examples ?(occurrences = false) ~library (program : program)
       match checked with
       | [] -> ([], [])
       | (_, imports, env, _) :: _ ->
-          ( imported_by env imports,
-            printed_types ~known_as ~interfaces:program.interfaces env [] )
+          (imported_by env imports, printed_types ~known_as ~interfaces env [])
     in
     {
       of_module = module_name;
+      dependencies = List.rev dependencies;
       file =
         {
           syntax = None;

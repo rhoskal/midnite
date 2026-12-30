@@ -136,6 +136,9 @@ let record ?typ ?(obligations = Plain) ?(shorthand = false) t
     (name : string Ast.located) target =
   match t with
   | None -> ()
+  | Some _ when name.location.span.start = name.location.span.stop ->
+      (* An implicit name, for instance a temporary in a formula. *)
+      ()
   | Some { sources; own; items; enclosing; labels } ->
       let key = unqualified name.node in
       let label at = Hashtbl.find_opt sources.fields (at, key) in

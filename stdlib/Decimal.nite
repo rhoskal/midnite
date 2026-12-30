@@ -1,14 +1,14 @@
 ## Exact decimal numbers with explicit rounding.
 ##
-## Write `import Decimal` and `import Rounding`. Read the digits directly
-## with `Decimal.from_string`. Addition, subtraction, multiplication and
-## integer powers give the exact answer or an error. For division, choose
-## how many places to keep and what to do with the rest.
+## Write `import Decimal` and `import Rounding`. Write `1.025` for an exact
+## constant or use `Decimal.from_string` for text. A formula with addition,
+## subtraction, multiplication and integer powers gives the exact answer
+## or the first error. For division, choose how many places to keep and
+## what to do with the rest.
 ##
 ## ```
 ## (let
-##    Ok(price) <- Decimal.from_string("1.025")
-##    Ok(total) <- Decimal.multiply(price, Decimal.from_int(3))
+##    Ok(total) <- Decimal.(1.025 * 3.0)
 ##  in Decimal.to_units(total, ~places = 2, ~rounding = Rounding.NearestEven))
 ##   == Ok(308)
 ## ```
@@ -139,10 +139,12 @@ fun compare(left : Decimal, right : Decimal) : Order.Order =
         )
 
 
-## Make a decimal from a whole number without losing any digits.
+## Make a decimal from a whole number without losing any digits. Convert
+## before adding: `from_int(n + 1)` still needs the sum to fit in an `Int`.
 ##
 ## ```
 ## Decimal.from_int(Int.min_value) |> Decimal.to_string() == "-9223372036854775808"
+## Decimal.(Decimal.from_int(Int.max_value) + 1.0) == Ok(9223372036854775808.0)
 ## ```
 fun from_int(n : Int) : Decimal =
     Decimal(units = W.from_int(n), places = 0, divisor = W.from_int(1))
@@ -404,16 +406,20 @@ fun from_string(text : String) : Result<Decimal, Error> =
 ## The opposite number. Both signs have the same limits.
 ##
 ## ```
-## Decimal.from_int(42) |> Decimal.negate() == Decimal.from_int(-42)
+## List.map([1.25, 0.0, -0.01], Decimal.negate) == [-1.25, 0.0, 0.01]
 ## ```
 fun negate(number : Decimal) : Decimal =
     Decimal(..number, units = W.negate(number.units))
 
 
-## The magnitude of a number.
+## The magnitude of a number. A formula doesn't extend into the arguments
+## of a call. To take the magnitude of a difference, bind the difference first.
 ##
 ## ```
 ## Decimal.from_string("-0.75") |> Result.map(Decimal.abs) == Decimal.from_string("0.75")
+## (let
+##    Ok(gap) <- Decimal.(1.20 - 1.50)
+##  in Decimal.(1.00 + Decimal.abs(gap))) == Ok(1.30)
 ## ```
 fun abs(number : Decimal) : Decimal =
     Decimal(..number, units = W.abs(number.units))

@@ -218,6 +218,21 @@ let test_default_imports () =
     ]
     (imports_of "Shape.nite" files)
 
+let test_literal_dependency () =
+  let library =
+    [ ("Decimal", "module Decimal exposing (sample)\nsample = 1.0") ]
+  in
+  let files source = loaded ~library "main.nite" [ ("main.nite", source) ] in
+  check (list string) "not an import" []
+    (imports_of "main.nite" (files "main = 1.0"));
+  check (list string) "nested literal, dependency loaded once"
+    [ "midnite/Decimal.nite=Decimal"; "main.nite" ]
+    (List.map described
+       (files "fun f(x) = if x then 1.0 else 2.0\nmain = f(True)"));
+  check (list string) "literals only in documentation do not affect a build"
+    [ "main.nite" ]
+    (List.map described (files "## ```\n## 1.0 == 1.0\n## ```\nmain = 1.0f64"))
+
 let test_library_files_import_what_they_say () =
   let files = loaded "main.nite" [ ("main.nite", "main = 1") ] in
   List.iter
@@ -348,6 +363,11 @@ let test_library_declares_foreign_functions () =
       "negate";
       "abs";
       "sqrt";
+      "hypot";
+      "ln";
+      "log10";
+      "sin";
+      "cos";
       "finite?";
       "equal?";
       "less?";
@@ -972,6 +992,14 @@ let () =
           test_case "its modules come first" `Quick test_library_comes_first;
           test_case "a file of a program imports some of it by default" `Quick
             test_default_imports;
+          test_case "decimal literals load a dependency without importing it"
+            `Quick test_literal_dependency;
+          test_case "a literal needs the standard Decimal module" `Quick
+            (fails_with
+               "main.nite:1:8: a decimal literal needs the standard Decimal \
+                module"
+               ~library:[] "main.nite"
+               [ ("main.nite", "main = 1.0") ]);
           test_case "a file of the library imports what it says" `Quick
             test_library_files_import_what_they_say;
           test_case "a module of it is not looked for in the directory" `Quick

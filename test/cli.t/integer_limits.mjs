@@ -7,7 +7,7 @@ import {
   rotate_left, rotate_right,
   count_ones, count_zeros, leading_zeros, trailing_zeros, hamming_distance,
 } from "./integers.mjs";
-import { DivisionByZero, Overflow, Parts } from "./midnite/Int.mjs";
+import { DivisionByZero, Overflow, Parts, negate as namedNegate } from "./midnite/Int.mjs";
 import { Err, Ok } from "./midnite/Result.mjs";
 import { Some, None } from "./midnite/Option.mjs";
 
@@ -41,6 +41,7 @@ for (const attempt of [
   () => multiply(low, -1n),
   () => multiply(high, high),
   () => negate(low),
+  () => namedNegate(low),
   () => quotient(low, -1n),
   () => power(2n, 63n),
   () => power(2n, high),

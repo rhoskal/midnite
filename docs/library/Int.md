@@ -23,6 +23,7 @@ For operations on the bits of an `Int`, write `import Bitwise`.
 - `max_value`: The largest `Int`, 9223372036854775807.
 - `min_value`: The smallest `Int`, -9223372036854775808.
 - `mul_div`: Multiply `n` by `times` and divide by `over`, rounding once. Write `import Rounding` to choose the rule. All three numbers can be negative.
+- `negate`: The opposite of `n`, just like `-n`. Negating `min_value` stops the computation. Use `checked_negate` to handle that overflow instead.
 - `product_parts`: Divide the exact product of `n` and `times` by `over`, keeping the remainder. Only a zero divisor or a quotient outside `Int` fails.
 - `to_char`: The character with that number, or `None` when no character has it: a negative number, one from 55296 through 57343, which UTF-16 sets aside, and one beyond 1114111, the last.
 - `to_string`: The decimal digits of the number, with a `-` in front of a negative one.
@@ -215,6 +216,19 @@ Int.mul_div(Int.max_value, ~times = 2, ~over = 2, ~rounding = Rounding.Exact)
   == Ok(Int.max_value)
 Int.mul_div(125, ~times = 10, ~over = 100, ~rounding = Rounding.NearestEven) == Ok(12)
 Int.mul_div(125, ~times = 10, ~over = 100, ~rounding = Rounding.Exact) == Err(Int.Inexact)
+```
+
+## `negate`
+
+```midnite
+fun negate(n : Int) : Int
+```
+
+The opposite of `n`, just like `-n`. Negating `min_value` stops the
+computation. Use `checked_negate` to handle that overflow instead.
+
+```
+List.map([3, 0, -2], Int.negate) == [-3, 0, 2]
 ```
 
 ## `product_parts`

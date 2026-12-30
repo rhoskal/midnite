@@ -349,6 +349,10 @@ changes. The same applies to generated provider names.
   **before** constructing the integer. The private
   quotient truncates towards zero and its remainder has the dividend's sign
   when nonzero, unlike `div` and `mod`.
+- A [qualified formula](../test/Language/ArithmeticTest.nite) evaluates
+  operands once, left to right. In `D.(read() + a * b)`, evaluate `read()`
+  **before** trying the product. In `D.(a * b + read())`, a failed product
+  skips `read()` and returns the error as the value of the formula.
 - A dotted operator and its named function, such as `x +. y` and
   `Float64.add(x, y)`, are the same [operation](../test/Language/Float64Test.nite).
   Round each separately at binary64 precision, nearest with ties to even.
@@ -357,7 +361,8 @@ changes. The same applies to generated provider names.
   rounded reciprocal or contract a multiply and an addition into one rounding.
   Check the destination range **before** a native conversion to `Int`.
   Test [integer conversions](../test/Library/Float64Test.nite) independently
-  of arithmetic.
+  of arithmetic. `ln`, `log10`, `sin`, `cos` and `hypot` allow platform
+  variation in the last bits, unlike basic arithmetic, square root and power.
 - Round [an exact fraction](../test/Library/Float64/ConvertTest.nite) to
   binary64 once. For `1 / (2^53 + 1)` the nearest value is one step below
   `2^-53`. Converting the denominator first loses that step.

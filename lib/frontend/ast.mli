@@ -25,7 +25,7 @@ type doc = {
     {!Doc_comment} tells its parts. *)
 
 type unary_op =
-  | Negate  (** [-x] on an [Int] *)
+  | Negate  (** [-x] on an [Int] or in a qualified formula. *)
   | NegateFloat64  (** [-.x] on a [Float64] *)
   | Not  (** [not x] on a [Bool] *)
 
@@ -33,9 +33,10 @@ type binary_op =
   | Add  (** [+] *)
   | Sub  (** [-] *)
   | Mul  (** [*] *)
+  | Slash  (** [/]: division in a [Rational] formula. *)
   | Div  (** [div]: [Int] division, rounded down *)
   | Mod  (** [mod]: the remainder that goes with [div] *)
-  | Pow  (** [^]: [Int] exponentiation *)
+  | Pow  (** [^]: a power with an [Int] exponent. *)
   | AddFloat64  (** [+.] *)
   | SubFloat64  (** [-.] *)
   | MulFloat64  (** [*.] *)
@@ -130,6 +131,7 @@ type expr_node =
   | Int of int64
       (** An integer literal. Only the smallest [Int] includes its minus sign;
           every other negation is a [Unary] node. *)
+  | Decimal of Decimal_literal.t  (** An exact signed decimal literal. *)
   | Float64 of float  (** A signed binary64 literal, including [-0.0f64]. *)
   | String of string
       (** A string literal, given as the text it stands for, in UTF-8. *)
@@ -147,8 +149,12 @@ type expr_node =
   | QualifiedConstructor of qualified
       (** A constructor of another module, by the module's name: [Shape.Circle].
       *)
-  | Unary of unary_op * expr
-  | Binary of binary_op * expr * expr
+  | Arithmetic of string located * expr
+      (** [M.(a + b * c)]. The qualifier is a module name, possibly an alias.
+          Operators keep their tokens so a diagnostic or a reference can point
+          at the operator rather than the entire formula. *)
+  | Unary of unary_op located * expr
+  | Binary of binary_op located * expr * expr
   | Call of expr * argument list  (** [callee(arguments)] *)
   | Pipe of {
       value : expr;

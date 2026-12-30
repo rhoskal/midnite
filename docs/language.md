@@ -357,6 +357,7 @@ does above, but its entire definition can't be an `fn`. Use `fun` instead.
 | Type | Examples |
 |---|---|
 | `Int` | `42`, `-7`, `1_000_000`, `0b101`, `0o17`, `0x1F` |
+| `Decimal.Decimal` | `3.14`, `-1.5`, `1_000.5`, `1.0e-3` |
 | `Float64.Float64` | `3.14f64`, `-1.5f64`, `1_000.5f64`, `1.0e-3f64` |
 | `Bool` | `True`, `False` |
 | `String` | `"hello"`, `""`, `"a\nb"` |
@@ -381,6 +382,96 @@ Integers never wrap or silently lose precision: `2 ^ 53 + 1 == 2 ^ 53` is
   `0 - 9223372036854775808` and `-(9223372036854775808)` don't.
   Write `(-9223372036854775808) ^ 0` for `1`: without the parentheses the
   positive base would have to fit first.
+
+### Qualified arithmetic
+
+Ordinary arithmetic gives a number: `x + y` adds `Int`s and `x +. y`
+adds [`Float64`](#approximate-numbers) values. Neither needs an import.
+
+For `Decimal`, `Rational` and `Int.Wide`, put the module name before a
+formula. The **whole formula** gives one `Result`: the exact answer or
+the first error. The module selects the operations, not the operand
+types. No numbers are converted for you.
+
+```midnite
+import Decimal as D
+import Int.Wide as W
+import Rational as Q
+
+
+fun total(price, quantity, ~tax) =
+    D.(price * D.from_int(quantity) * (1.0 + tax))
+
+
+fun weighted_mean(a, b, ~first, ~second) =
+    Q.((a * first + b * second) / (first + second))
+
+
+fun border(outer, inner) =
+    W.(outer ^ 2 - inner ^ 2)
+
+
+main = total(1.025, 3, ~tax = 0.0825)
+```
+
+This gives `Ok(3.3286875)`. Even `D.(x)` and `D.(-x)` give a
+`Result<D.Decimal, D.Error>`. Each operation must fit. Operands run left
+to right, stopping at the first error. `D.(a * b + c * d)` does the same
+work as `sum_products` here:
+
+```midnite
+import Decimal as D
+
+
+fun sum_products(a, b, c, d) =
+    let
+        Ok(left) <- D.multiply(a, b)
+        Ok(right) <- D.multiply(c, d)
+    in
+    D.add(left, right)
+```
+
+An error stops the formula, not the surrounding function. To pass it
+on, use a [fallible binding](#fallible-bindings) like
+`Ok(amount) <- D.(price * count)`. A formula can also be the result of a
+callback: `List.try_fold(xs, fn (sum, x) -> D.(sum + x * x), ~initial = 0.0)`
+stops at the first square or sum that doesn't fit.
+
+- All three modules support `+`, `-`, `*`, `^` and prefix `-`. Only
+  `Rational` has `/`. For decimal or wide division, call `divide` and
+  choose how to round. `div` and `mod` are for `Int`.
+- Parentheses group operations in the same formula. A power's base is
+  part of the formula, but its exponent is an **ordinary `Int` expression**.
+  In `Q.(x ^ (a * b))`, an overflow in `a * b` stops the computation before
+  the power runs. If the count might not fit, handle `Int.checked_multiply(a, b)`
+  separately. Likewise, `-months` in `Q.((one + rate) ^ -months)` can stop
+  if `months` is `Int.min_value`.
+- A qualifier doesn't bring names into scope or extend into calls. For
+  decimal arithmetic, **convert first, then calculate**:
+  `D.(price * (D.from_int(quantity) + 1.0))`. Even `Int.max_value` can
+  grow by one this way. `D.from_int(quantity + 1)` adds `Int`s first and
+  can stop before the conversion.
+
+If a call gives a `Result`, handle it before using the value in a formula.
+Conversely, when a function argument needs its own formula, bind the answer
+where that argument runs. The `-` in `D.(price + D.abs(x - y))` is ordinary
+integer subtraction. For decimal values, write:
+
+```midnite
+import Decimal as D
+
+
+fun adjusted(price, x, y) =
+    let
+        Ok(gap) <- D.(x - y)
+    in
+    D.(price + D.abs(gap))
+```
+
+If the price comes from a call, bind it before `gap` to keep the same
+left-to-right order.
+
+See the [runnable formulas](../test/values.t/arithmetic.nite).
 
 ### Recoverable integer arithmetic
 
@@ -424,8 +515,12 @@ result won't fit back into an `Int`.
 ### Exact decimals
 
 Use [`Decimal`](library/Decimal.md) when a number such as a price per unit
-must keep its exact decimal value until you choose to round it. Read the
-original digits, not a `Float64` approximation:
+must keep its exact decimal value until you choose to round it. `42` is
+an `Int`, `42.0` is a `Decimal` and `42.0f64` is a `Float64`, regardless
+of the expected type. A decimal literal needs no import. The compiler
+checks the digits directly, including any exponent, and rejects a number
+that won't fit. Write `D.(price * 3.0)`, not `D.(price * 3)`. For text
+read at run time, use `D.from_string`:
 
 ```midnite
 import Decimal as D
@@ -435,7 +530,7 @@ import Rounding
 fun line_total(price, quantity) =
     let
         Ok(each) <- D.from_string(price)
-        Ok(total) <- D.multiply(each, D.from_int(quantity))
+        Ok(total) <- D.(each * D.from_int(quantity))
     in
     D.to_units(total, ~places = 2, ~rounding = Rounding.NearestEven)
 
@@ -455,9 +550,10 @@ For a posted amount, keep the currency and the integer count of its units.
   A negative exponent takes the reciprocal: two to the power `-3` gives
   `Ok(0.125)`. Three to the power `-1` gives `Err(D.Inexact)` because a
   third never terminates. A finite expansion that needs more than 1,100
-  places gives `Err(D.TooPrecise)` instead. In either case,
-  [`Rational.power`](library/Rational.md#power) can keep the exact result
-  if its reduced numerator and denominator fit.
+  places gives `Err(D.TooPrecise)` instead. For example, `D.(1.0001 ^ 276)`
+  needs 1,104 places even though the result is less than 1.03. In either
+  case, [`Rational.power`](library/Rational.md#power) can keep the exact
+  result if its reduced numerator and denominator fit.
 - `D.divide(x, y, ~places = 2, ~rounding = Rounding.Exact)` refuses even
   one eighth: `0.125` needs three places. Choose another
   [rule](library/Rounding.md) to round once to the final places. `D.round`
@@ -559,7 +655,8 @@ is `Float64.add`. With `import Float64 as F`, they're `F.Float64` and `F.add`.
 
 - Write digits on both sides of the point, then an optional exponent,
   then `f64`. Use lowercase `e`, an optional `-` and decimal digits without
-  underscores: `1.0e3f64`, not `1e3f64`, `1.0e+3f64` or `1.0e3`.
+  underscores: `1.0e3f64`, not `1e3f64` or `1.0e+3f64`. Without the suffix,
+  `1.0e3` is an exact decimal.
   `0x1f64` is still the hexadecimal **integer** 8036.
 - Literals, arithmetic operators and `F.sqrt` each round separately to the
   nearest binary64 value, breaking ties towards an even last bit. Grouping
@@ -587,6 +684,11 @@ isn't a cube root.
 On the JavaScript backend, a fractional power can be much slower than
 multiplication. For a square root, use `F.sqrt(x)`. Unlike `x ^. 0.5f64`,
 it preserves negative zero and gives NaN for negative infinity.
+
+For a distance, `F.hypot(x, y)` avoids overflow and underflow from
+squaring the components. `F.sin` and `F.cos` take radians. `F.ln` and
+`F.log10` take logarithms to base e and base ten respectively. The last
+bits of these five functions can differ between platforms.
 
 For an `Int` exponent, use `F.power_int(x, ~exponent = n)`. It accepts
 negative counts and keeps every bit. For `n = 9_007_199_254_740_993`,
@@ -732,9 +834,9 @@ ties. For distinct elements, use a [set](#sets-and-maps).
 ## Operators
 
 Loosest binding first. Operators on a row bind equally and group from the
-left unless noted. Arithmetic operators without a dot work on `Int`;
-those with a dot work on [Float64](#approximate-numbers). There is no
-plain `/`.
+left unless noted. Dotted arithmetic operators work on
+[Float64](#approximate-numbers). The others work on `Int` unless
+[qualified](#qualified-arithmetic). Only a `Rational` formula allows `/`.
 
 | Operators | Meaning |
 |---|---|
@@ -746,7 +848,7 @@ plain `/`.
 | `::` `++` | Prepend, append lists; group right together |
 | `<>` | Join strings; groups right |
 | `+` `-` `+.` `-.` | Add, subtract |
-| `*` `div` `mod` `*.` `/.` | Multiply, divide; `mod` takes an integer remainder |
+| `*` `/` `div` `mod` `*.` `/.` | Multiply, divide; `mod` takes an integer remainder |
 | `-` `-.` | Prefix negation |
 | `^` `^.` | Power; groups right |
 | `f(…)` `value.field` | Call, read a field |
@@ -758,10 +860,14 @@ adds only in the `else` branch. `match` and `handle` stop at `end`.
   is `-4` and `-7 mod 2` is `1`. For the smallest `Int`, `div -1`
   overflows but `mod -1` gives `0`.
 - Write `-x` to negate an `Int`, `-.x` or `-.(x +. y)` to negate a
-  `Float64`. A minus before a literal needs no dot: `-1.5f64`.
+  `Float64`. Signed literals like `-1.5` and `-1.5f64` need no qualifier.
+  Each number module provides `negate` to pass as a function, as in
+  `List.map(xs, Int.negate)`. If the list contains `Int.min_value`,
+  `List.try_map(xs, Int.checked_negate)` gives `Err(Int.Overflow)` instead
+  of stopping the computation.
 - Powers bind more tightly than the minus. `-2 ^ 2` is `-4`, `(-2) ^ 2`
   is `4`. `(-2) ^ 63` gives the smallest `Int`; `-2 ^ 63` overflows.
-  `0 ^ 0` is `1`. A negative `Int` exponent in `^` stops the calculation.
+  `0 ^ 0` is `1`. For an `Int` base, a negative exponent stops the calculation.
 - Likewise `-2.0f64 ^. 2.0f64` gives `-4.0`. Put parentheses around a
   negative base: `(-2.0f64) ^. 2.0f64` gives `4.0`. A negative exponent
   is fine: `2.0f64 ^. -3.0f64` gives `0.125`.
@@ -819,7 +925,9 @@ choose the comparison you need:
 
 - **As numbers**, `F.equal?(-0.0f64, 0.0f64)` is `True`. `F.equal?`,
   `F.less?` and `F.at_most?` are all `False` if either input is `NaN`.
-  `F.compare(x, y)` then gives `None`, otherwise `Some(order)`.
+  `F.compare(x, y)` then gives `None`, otherwise `Some(order)`. To test
+  whether the first of two readings is greater, bind the first to `x` and
+  the second to `y` before calling `F.less?(y, x)`.
 - **As data**, `F.key(x)` has both `Eq` and `Comparable`. Negative zero
   comes immediately before positive zero, since their reciprocals differ.
   All `NaN`s share one key after positive infinity. `List.sort_by(xs, F.key)`
@@ -957,7 +1065,7 @@ parentheses group them.
 
 | Pattern | Matches |
 |---|---|
-| `-1`, `True`, `'a'`, `"yes"` | That exact value. No `Float64` patterns or ranges. |
+| `-1`, `True`, `'a'`, `"yes"` | That exact value. No `Decimal` or `Float64` patterns or ranges. |
 | `Some(Pair(x, _))` | A `Some` holding a pair; binds the first part |
 | `[]`, `[x, y]` | Exactly zero or two elements |
 | `x :: y :: rest` | At least two elements; `rest` is the remaining list |

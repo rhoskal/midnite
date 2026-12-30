@@ -8,7 +8,8 @@ type in a signature or pass a function like `F.add` to `List.fold`.
 
 Each operation rounds separately. Overflow can give an infinity and
 an undefined result such as zero divided by zero gives NaN (not a
-number). Neither stops the program.
+number). Neither stops the program. The last bits of `ln`, `log10`,
+`sin`, `cos` and `hypot` can vary between platforms.
 
 Use `equal?`, `less?` and `at_most?` for numerical comparisons. For
 data such as the keys of a map, use `key` instead.
@@ -16,24 +17,29 @@ data such as the keys of a map, use `key` instead.
 Use `Float64.Convert` to convert to and from `Decimal`, `Rational`
 and `Int.Wide`.
 
-- `Float64`: An IEEE 754 binary64 number. The nearest representable number to a decimal literal needn't be exactly the number you wrote.
+- `Float64`: An IEEE 754 binary64 number. The nearest representable number to the digits before `f64` needn't be exactly the number you wrote.
 - `Key`: A key with `Eq` and `Comparable`. Negative zero comes immediately before positive zero. All NaNs share one key after positive infinity.
 - `abs`: The absolute value. Either zero gives positive zero.
 - `add`: Add two numbers, as in `left +. right`. Like subtraction, multiplication, division, powers and square root, this rounds to the nearest representable result, breaking ties towards the one with an even last bit.
 - `at_most?`: Whether `left` is less than or equal to `right`. False if either is NaN.
 - `compare`: Compare two numbers. The two zeros tie. NaN is unordered.
+- `cos`: The cosine of an angle in radians. An infinite angle gives NaN.
 - `divide`: Divide `left` by `right`, as in `left /. right`. A nonzero finite number divided by zero gives an infinity whose sign depends on both operands, including the zero.
 - `equal?`: Numerical equality, not a tolerance test. The two zeros compare equal. NaN compares equal to nothing, not even itself.
 - `finite?`: Whether `x` is neither an infinity nor NaN.
 - `from_int`: The nearest representable number, breaking ties towards an even last bit. A large integer can lose digits.
 - `from_string`: Read a finite number from the whole string. Write decimal digits, optionally preceded by `-`, optionally followed by a point and more digits. An exponent is `e` or `E`, an optional `+` or `-` and digits. Don't include whitespace, underscores or the source suffix `f64`.
+- `hypot`: The length of a vector with components `x` and `y`. Unlike squaring each component first, this avoids overflow and underflow in the squares. An infinite component gives positive infinity, even if the other is NaN.
 - `key`: Use a number as data, for example as a map key or a sort key. Keep the sign of zero when caching a result like `1.0f64 /. x`.
 - `less?`: Whether `left` is less than `right`. False if either is NaN.
+- `ln`: The natural logarithm (base e). Either zero gives negative infinity. Negative numbers give NaN.
+- `log10`: The base-ten logarithm. Either zero gives negative infinity. Negative numbers give NaN.
 - `multiply`: Multiply two numbers, as in `left *. right`.
 - `nan?`: Whether `x` is NaN.
 - `negate`: Change the sign, even of zero, as in `-.x`.
 - `power`: Raise `base` to `exponent`, as in `base ^. exponent`. Round the power of the stored numbers once, to nearest with ties to even. For an `Int` exponent, use `power_int` instead.
 - `power_int`: Raise `base` to an `Int` power. The same rules as `power` apply, but the exponent stays exact even when `from_int` would round it. For a negative exponent, round only after taking the reciprocal.
+- `sin`: The sine of an angle in radians. Preserves the sign of zero. An infinite angle gives NaN.
 - `sqrt`: The square root. Negative zero stays negative zero, unlike raising it to the power `0.5f64`. Numbers below zero give NaN.
 - `subtract`: Subtract `right` from `left`, as in `left -. right`.
 - `to_int`: Round to an `Int` using the given rule. Like `truncate`, this gives `None` for a non-finite or out-of-range result. `Rounding.Exact` also gives `None` if the number has a fraction. It checks the number you have, not the digits it was read from.
@@ -47,8 +53,8 @@ and `Int.Wide`.
 type Float64
 ```
 
-An IEEE 754 binary64 number. The nearest representable number to a
-decimal literal needn't be exactly the number you wrote.
+An IEEE 754 binary64 number. The nearest representable number to the
+digits before `f64` needn't be exactly the number you wrote.
 
 ```
 Float64.to_string(0.1f64 +. 0.2f64) == "0.30000000000000004"
@@ -120,6 +126,18 @@ Compare two numbers. The two zeros tie. NaN is unordered.
 ```
 Float64.compare(-0.0f64, 0.0f64) == Some(Order.Equal)
 Float64.compare(Float64.sqrt(-1.0f64), 1.0f64) == None
+```
+
+## `cos`
+
+```midnite
+fun cos(radians : Float64) : Float64
+```
+
+The cosine of an angle in radians. An infinite angle gives NaN.
+
+```
+Float64.equal?(Float64.cos(0.0f64), 1.0f64)
 ```
 
 ## `divide`
@@ -199,6 +217,21 @@ Float64.from_string("-1e-400") |> Option.map(Float64.to_string) == Some("-0.0")
 Float64.from_string("1e400") |> Option.map(Float64.to_string) == None
 ```
 
+## `hypot`
+
+```midnite
+fun hypot(x : Float64, y : Float64) : Float64
+```
+
+The length of a vector with components `x` and `y`. Unlike squaring
+each component first, this avoids overflow and underflow in the squares.
+An infinite component gives positive infinity, even if the other is NaN.
+
+```
+Float64.equal?(Float64.hypot(3.0f64, -4.0f64), 5.0f64)
+Float64.finite?(Float64.hypot(1.0e300f64, 1.0e300f64))
+```
+
 ## `key`
 
 ```midnite
@@ -237,6 +270,33 @@ Float64.less?(-1.0f64, 0.0f64)
 not Float64.less?(-0.0f64, 0.0f64)
 ```
 
+## `ln`
+
+```midnite
+fun ln(x : Float64) : Float64
+```
+
+The natural logarithm (base e). Either zero gives negative infinity.
+Negative numbers give NaN.
+
+```
+Float64.equal?(Float64.ln(1.0f64), 0.0f64)
+Float64.less?(Float64.ln(0.5f64), 0.0f64)
+```
+
+## `log10`
+
+```midnite
+fun log10(x : Float64) : Float64
+```
+
+The base-ten logarithm. Either zero gives negative infinity. Negative
+numbers give NaN.
+
+```
+Float64.equal?(Float64.log10(1000.0f64), 3.0f64)
+```
+
 ## `multiply`
 
 ```midnite
@@ -270,7 +330,8 @@ fun negate(x : Float64) : Float64
 Change the sign, even of zero, as in `-.x`.
 
 ```
-Float64.to_string(Float64.negate(0.0f64)) == "-0.0"
+List.map([0.0f64, -0.0f64], Float64.negate) |> List.map(Float64.to_string)
+  == ["-0.0", "0.0"]
 ```
 
 ## `power`
@@ -320,6 +381,19 @@ negative exponent, round only after taking the reciprocal.
 ```
 Float64.equal?(Float64.power_int(-1.0f64, ~exponent = 9_007_199_254_740_993), -1.0f64)
 Float64.equal?(Float64.power_int(2.0f64, ~exponent = -1074), 5.0e-324f64)
+```
+
+## `sin`
+
+```midnite
+fun sin(radians : Float64) : Float64
+```
+
+The sine of an angle in radians. Preserves the sign of zero. An
+infinite angle gives NaN.
+
+```
+Float64.to_string(Float64.sin(-0.0f64)) == "-0.0"
 ```
 
 ## `sqrt`

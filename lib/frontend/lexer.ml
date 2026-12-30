@@ -213,7 +213,7 @@ let well_formed_digits digits =
 
 let without_underscores text = String.concat "" (String.split_on_char '_' text)
 
-(* What stands where the exponent of a [Float64] would: the [e], in either
+(* What stands where an exponent would: the [e], in either
    case, the sign if there is one, the digits with any underscores between
    them, and whether a point with a digit follows those, as in [1.0e2.5]. *)
 type exponent = {
@@ -247,7 +247,7 @@ let number lexer =
   advance_while lexer is_digit_or_underscore;
   (* A [.] only belongs to the number when a digit follows it, which leaves
      [1..5] and [1.max] to the parser. *)
-  let is_float =
+  let has_point =
     match (peek lexer 0, peek lexer 1) with
     | Some '.', Some c when is_digit c ->
         advance lexer 1;
@@ -307,11 +307,14 @@ let number lexer =
       in
       (* A point alone doesn't choose approximate arithmetic. Only parse
          the digits after the spelling has identified the domain. *)
-      let float_of digits =
+      let fractional digits =
+        let digits = without_underscores digits in
         if suffix = "" then
-          invalid (Printf.sprintf "for a Float64, write `%sf64`" lexeme)
+          match Decimal_literal.read digits with
+          | Ok value -> Token.Decimal value
+          | Error reason -> invalid reason
         else
-          let value = float_of_string (without_underscores digits) in
+          let value = float_of_string digits in
           if value = Float.infinity then
             Token.Error
               (Printf.sprintf
@@ -340,7 +343,7 @@ let number lexer =
         | None ->
             if not well_formed then
               invalid "underscores can only go between digits"
-            else if is_float then float_of mantissa
+            else if has_point then fractional mantissa
             else if suffix = "f64" then
               invalid
                 (Printf.sprintf
@@ -348,35 +351,39 @@ let number lexer =
             else
               integer ~largest:largest_int lexeme
                 (Int64.of_string_opt ("0u" ^ mantissa))
-        | Some { letter; sign; power; has_point } ->
+        | Some { letter; sign; power; has_point = fractional_exponent } ->
             let digits = without_underscores power in
             (* The number with everything put right that can be: its point,
                a lowercase [e], no [+], and no underscore after the [e]. *)
             let rewritten =
               Printf.sprintf "%s%se%s%s" mantissa
-                (if is_float then "" else ".0")
+                (if has_point then "" else ".0")
                 (if sign = Some '-' then "-" else "")
                 digits
             in
             let write reason =
-              invalid (Printf.sprintf "%s; write `%sf64`" reason rewritten)
+              invalid
+                (Printf.sprintf "%s; write `%s%s`" reason rewritten suffix)
             in
             if digits = "" then
               invalid
                 "an exponent has at least one digit after its `e`, as in \
                  `1.0e3f64`"
-            else if has_point then invalid "an exponent is a whole number"
+            else if fractional_exponent then
+              invalid "an exponent is a whole number"
             else if not well_formed then
               invalid "underscores can only go between digits"
-            else if not is_float then
-              write "a Float64 keeps its point, with a digit on each side of it"
+            else if not has_point then
+              write
+                "a number with an exponent needs a point, with a digit on each \
+                 side"
             else if letter <> 'e' then
               write "the `e` of an exponent is lowercase"
             else if sign = Some '+' then
               write "an exponent takes a `-` or no sign"
             else if String.contains power '_' then
               write "an exponent takes no underscores"
-            else float_of rewritten)
+            else fractional rewritten)
 
 (* The letter after the [0], the digits it allows and how to describe the
    base in a message. [called] includes the article, as in [an octal digit]. *)
@@ -1136,9 +1143,7 @@ let next_token lexer =
   | Some '/', Some '.' -> fixed lexer 2 Token.DivDot
   | Some '/', Some '/' ->
       misspelled lexer 2 "write `div` to divide Ints, or `#` to start a comment"
-  | Some '/', _ ->
-      misspelled lexer 1
-        "write `div` to divide Ints or `/.` to divide Float64 values"
+  | Some '/', _ -> fixed lexer 1 Token.Slash
   | Some '^', Some '.' -> fixed lexer 2 Token.PowerDot
   | Some '^', _ -> fixed lexer 1 Token.Power
   | Some '=', Some '=' -> fixed lexer 2 Token.EqualEqual

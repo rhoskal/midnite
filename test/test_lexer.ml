@@ -1142,10 +1142,42 @@ let test_number_followed_by_letters () =
      letters other than the `f64` suffix"
     (error_message "1.5e3e4")
 
+let test_decimals () =
+  let spelling source =
+    match tokens source with
+    | [ { kind = Token.Decimal n; _ } ] -> Decimal_literal.to_string n
+    | _ -> fail ("expected one exact decimal: " ^ source)
+  in
+  check string "digits, never a float" "9007199254740993.0001"
+    (spelling "09_007_199_254_740_993.000_100");
+  check string "shift the point left" "0.00123" (spelling "123.00e-5");
+  check string "shift it right" "1230.0" (spelling "0.123e4");
+  check string "trailing zeros don't count"
+    ("0." ^ String.make 1099 '0' ^ "1")
+    (spelling "10.00e-1101");
+  check string "leading zeros don't count"
+    ("1" ^ String.make 899 '0' ^ ".0")
+    (spelling "0.1e900");
+  check string "zero with an arbitrary exponent" "0.0"
+    (spelling ("0.0e" ^ String.make 1000 '9'));
+  check string "too large"
+    "`1.0e900` is not a valid number: a Decimal can have at most 900 digits \
+     before the point"
+    (error_message "1.0e900");
+  check string "too precise"
+    "`1.0e-1101` is not a valid number: a Decimal can have at most 1100 places \
+     after the point"
+    (error_message "1.0e-1101");
+  List.iter
+    (fun prefix ->
+      check (list string) "bounded exponent" [ "Error" ]
+        (kinds (prefix ^ String.make 1000 '9')))
+    [ "1.0e"; "1.0e-" ]
+
 let test_float_suffix () =
-  check string "bare point"
-    "`0.1` is not a valid number: for a Float64, write `0.1f64`"
-    (error_message "0.1");
+  check (list string) "the spelling chooses the type"
+    [ "Int"; "Decimal"; "Decimal"; "Float64" ]
+    (kinds "1 0.1 1.0e3 1.0e3f64");
   check string "no point"
     "`2f64` is not a valid number: a Float64 needs a decimal point; write \
      `2.0f64`"
@@ -1154,7 +1186,7 @@ let test_float_suffix () =
     (fun source ->
       check (list string) source [ "Error" ] (kinds source);
       check (list string) source [ source ] (lexemes source))
-    [ "1.0e3"; "2.0F64"; "2.0f64x"; "2.0f64_"; "2.0f32"; "1.0e3f640" ];
+    [ "2.0F64"; "2.0f64x"; "2.0f64_"; "2.0f32"; "1.0e3f640" ];
   match tokens "0x1f64" with
   | [ { kind = Token.Int n; _ } ] -> check int64 "hex digits" 8036L n
   | _ -> fail "expected one hexadecimal integer"
@@ -1242,29 +1274,29 @@ let test_float_exponents () =
 
 let test_float_exponent_errors () =
   check string "no point"
-    "`1e3` is not a valid number: a Float64 keeps its point, with a digit on \
-     each side of it; write `1.0e3f64`"
+    "`1e3` is not a valid number: a number with an exponent needs a point, \
+     with a digit on each side; write `1.0e3`"
     (error_message "1e3");
   check string "no point, with a sign and underscores before the exponent"
-    "`1_000e-3` is not a valid number: a Float64 keeps its point, with a digit \
-     on each side of it; write `1_000.0e-3f64`"
+    "`1_000e-3` is not a valid number: a number with an exponent needs a \
+     point, with a digit on each side; write `1_000.0e-3`"
     (error_message "1_000e-3");
   check string "an uppercase letter"
     "`1.0E3` is not a valid number: the `e` of an exponent is lowercase; write \
-     `1.0e3f64`"
+     `1.0e3`"
     (error_message "1.0E3");
   check string "a plus"
     "`1.0e+3` is not a valid number: an exponent takes a `-` or no sign; write \
-     `1.0e3f64`"
+     `1.0e3`"
     (error_message "1.0e+3");
   check string
     "what `Float64.to_string` writes, with everything put right at once"
-    "`1E+21` is not a valid number: a Float64 keeps its point, with a digit on \
-     each side of it; write `1.0e21f64`"
+    "`1E+21` is not a valid number: a number with an exponent needs a point, \
+     with a digit on each side; write `1.0e21`"
     (error_message "1E+21");
   check string "an uppercase letter and a plus"
     "`1.0E+3` is not a valid number: the `e` of an exponent is lowercase; \
-     write `1.0e3f64`"
+     write `1.0e3`"
     (error_message "1.0E+3");
   check string "no digits"
     "`1.0e` is not a valid number: an exponent has at least one digit after \
@@ -1293,11 +1325,11 @@ let test_float_exponent_errors () =
     (kinds "1.0e - 3");
   check string "an underscore between the digits"
     "`1.0e1_0` is not a valid number: an exponent takes no underscores; write \
-     `1.0e10f64`"
+     `1.0e10`"
     (error_message "1.0e1_0");
   check string "an underscore in front of the digits"
     "`1.0e_3` is not a valid number: an exponent takes no underscores; write \
-     `1.0e3f64`"
+     `1.0e3`"
     (error_message "1.0e_3");
   check string "an underscore that ends the digits before the exponent"
     "`1.0_e3` is not a valid number: underscores can only go between digits"
@@ -1714,12 +1746,7 @@ let test_function_spellings () =
     (kinds "== = >=")
 
 let test_division_and_power_spellings () =
-  (* A plain [/] would have to pick between Int and Float64 division, so it is
-     not an operator at all. *)
-  check string "slash"
-    "`/` is not an operator in Midnite; write `div` to divide Ints or `/.` to \
-     divide Float64 values"
-    (error_message "/");
+  check (list string) "slash" [ "Slash" ] (kinds "/");
   check string "double slash"
     "`//` is not an operator in Midnite; write `div` to divide Ints, or `#` to \
      start a comment"
@@ -1840,6 +1867,7 @@ let () =
       ( "numbers",
         [
           test_case "float literals" `Quick test_float_literals;
+          test_case "exact decimal literals" `Quick test_decimals;
           test_case "the f64 suffix" `Quick test_float_suffix;
           test_case "dots" `Quick test_dots;
           test_case "a tilde" `Quick test_tilde;

@@ -10,18 +10,19 @@
     The lexer never fails. Input it cannot make sense of becomes a [Token.Error]
     token carrying a message, and lexing continues after it.
 
-    A number is an [Int] token or a [Float64] token that holds its value.
-    [0b101], [0o17] and [0x1f64] are [Int]s in binary, octal and hexadecimal,
-    and [1.5e-3f64] is a [Float64] with an exponent. A decimal point requires
-    the [f64] suffix. The digits of 2^63 alone have their own token,
-    [MinIntMagnitude], for the parser to recognise the smallest [Int]. A number
-    with a mistake in it is one error token: a digit outside its base, letters
-    right after it, an underscore that is not between two digits, an [Int] that
-    is too large, or a [Float64] that is beyond the largest one or too small to
-    tell from zero. So is a number with an uppercase prefix or a point after a
-    prefix, as in [0B101], [0O17], [0X1F] and [0x1.8], and an exponent as the
-    language does not write it, [1e3], [1.0E3], [1.0e+3] and [1.0e], each with
-    what to write instead.
+    A number is an [Int], [Decimal] or [Float64] token holding its value.
+    [0b101], [0o17] and [0x1f64] are [Int]s in binary, octal and hexadecimal. A
+    point selects an exact [Decimal], as in [1.5e-3], unless the number ends
+    with the [f64] suffix, as in [1.5e-3f64]. The digits of 2^63 alone have
+    their own token, [MinIntMagnitude], for the parser to recognise the smallest
+    [Int]. A number with a mistake in it is one error token: a digit outside its
+    base, letters right after it, an underscore that is not between two digits,
+    an [Int] that is too large, a [Decimal] that cannot be represented exactly,
+    or a [Float64] that is beyond the largest one or too small to tell from
+    zero. So is a number with an uppercase prefix or a point after a prefix, as
+    in [0B101], [0O17], [0X1F] and [0x1.8], and an exponent as the language does
+    not write it, [1e3], [1.0E3], [1.0e+3] and [1.0e], each with what to write
+    instead.
 
     A string literal is one token that holds the text its escapes stand for. In
     a multiline string the lexer removes the indentation of the closing triple

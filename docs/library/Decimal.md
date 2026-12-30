@@ -2,15 +2,15 @@
 
 Exact decimal numbers with explicit rounding.
 
-Write `import Decimal` and `import Rounding`. Read the digits directly
-with `Decimal.from_string`. Addition, subtraction, multiplication and
-integer powers give the exact answer or an error. For division, choose
-how many places to keep and what to do with the rest.
+Write `import Decimal` and `import Rounding`. Write `1.025` for an exact
+constant or use `Decimal.from_string` for text. A formula with addition,
+subtraction, multiplication and integer powers gives the exact answer
+or the first error. For division, choose how many places to keep and
+what to do with the rest.
 
 ```
 (let
-   Ok(price) <- Decimal.from_string("1.025")
-   Ok(total) <- Decimal.multiply(price, Decimal.from_int(3))
+   Ok(total) <- Decimal.(1.025 * 3.0)
  in Decimal.to_units(total, ~places = 2, ~rounding = Rounding.NearestEven))
   == Ok(308)
 ```
@@ -20,11 +20,11 @@ Use `Float64.Convert` to convert to or from `Float64`. Reading a finite
 
 - `Decimal`: A finite number. Equality and order are numerical. Trailing fractional zeros don't count and there is just one zero. To keep a JSON number exactly as written, use `Json.Numeral` instead.
 - `Error`: `InputTooLong` and `InvalidFormat` concern the input text. `TooPrecise` and `TooLarge` concern the number after removing redundant zeros. If both limits are exceeded, `TooPrecise` comes first.
-- `abs`: The magnitude of a number.
+- `abs`: The magnitude of a number. A formula doesn't extend into the arguments of a call. To take the magnitude of a difference, bind the difference first.
 - `add`: Add exactly. Each sum must fit, even if a later subtraction would bring it back in range.
 - `as_ratio`: The signed numerator and positive denominator in lowest terms. To calculate with the fraction, use `Rational.from_decimal`.
 - `divide`: Divide by a signed number and round once to `places` digits after the point. Choose the final places directly: rounding twice can change the answer. A zero divisor gives `DivisionByZero` even for invalid places.
-- `from_int`: Make a decimal from a whole number without losing any digits.
+- `from_int`: Make a decimal from a whole number without losing any digits. Convert before adding: `from_int(n + 1)` still needs the sum to fit in an `Int`.
 - `from_string`: Read the whole string exactly. Write an optional `-`, one or more digits `0` to `9`, optionally a point and more digits, then an optional exponent (`e` or `E`, optional `+` or `-`, and digits). Leading zeros are fine. No spaces, underscores or suffixes.
 - `from_units`: Read a signed count of units. At two places, for example, each unit is one hundredth. The number doesn't retain the width for printing.
 - `from_wide_units`: Like `from_units`, for counts that can outgrow an `Int`. The decimal limits still apply, even when the count fits in a `Wide`.
@@ -95,10 +95,14 @@ Decimal.divide(Decimal.from_int(1), Decimal.from_int(0), ~places = 2, ~rounding 
 fun abs(number : Decimal) : Decimal
 ```
 
-The magnitude of a number.
+The magnitude of a number. A formula doesn't extend into the arguments
+of a call. To take the magnitude of a difference, bind the difference first.
 
 ```
 Decimal.from_string("-0.75") |> Result.map(Decimal.abs) == Decimal.from_string("0.75")
+(let
+   Ok(gap) <- Decimal.(1.20 - 1.50)
+ in Decimal.(1.00 + Decimal.abs(gap))) == Ok(1.30)
 ```
 
 ## `add`
@@ -159,10 +163,12 @@ Decimal.divide(Decimal.from_int(1), Decimal.from_int(8), ~places = 2, ~rounding 
 fun from_int(n : Int) : Decimal
 ```
 
-Make a decimal from a whole number without losing any digits.
+Make a decimal from a whole number without losing any digits. Convert
+before adding: `from_int(n + 1)` still needs the sum to fit in an `Int`.
 
 ```
 Decimal.from_int(Int.min_value) |> Decimal.to_string() == "-9223372036854775808"
+Decimal.(Decimal.from_int(Int.max_value) + 1.0) == Ok(9223372036854775808.0)
 ```
 
 ## `from_string`
@@ -280,7 +286,7 @@ fun negate(number : Decimal) : Decimal
 The opposite number. Both signs have the same limits.
 
 ```
-Decimal.from_int(42) |> Decimal.negate() == Decimal.from_int(-42)
+List.map([1.25, 0.0, -0.01], Decimal.negate) == [-1.25, 0.0, 0.01]
 ```
 
 ## `power`

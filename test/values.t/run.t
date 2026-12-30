@@ -130,6 +130,36 @@ result. A local type with the same name still prints its constructor.
   $ midnite run quote_values.nite
   Pair(Local(1), Pair(Ok(-0.05), Ok(-3/4)))
 
+Exact literals need no import, don't go through Float64, and don't change
+which names are in scope.
+
+  $ cat > decimals.nite <<'EOF'
+  > type Decimal = Local(Int)
+  > amounts = [1.025, -0.000, 9007199254740993.1, -1.0e-3]
+  > main = Pair(amounts, Pair(1.00 == 1.0, 1.00000000000000001 > 1.0))
+  > EOF
+  $ midnite run decimals.nite
+  Pair([1.025, 0, 9007199254740993.1, -0.001], Pair(True, True))
+
+Qualified formulas give a Result. Dotted arithmetic gives a measurement
+that we round for display.
+
+  $ midnite run arithmetic.nite
+  Report(cents = Ok(333), mean = Ok(5/3), points = Ok(15999999999999999991), millimetres = Some(4794), db = Some(-20), millivolts = Some(675), whole_periods = Some(15))
+
+An exponent is an ordinary Int expression. Even when the base is one,
+a failing multiplication stops the computation before the power runs.
+
+  $ cat > count.nite << EOF
+  > import Rational as Q
+  > fun grow(x, a, b) = Q.(x ^ (a * b))
+  > main = grow(Q.from_int(1), Int.max_value, 2)
+  > EOF
+  $ midnite run count.nite
+  runtime error: integer overflow
+  midnite: the program exited with code 1
+  [123]
+
 The smallest Int is the same in every base, in a pattern too. Parentheses
 around the whole number put the minus inside a power.
 
@@ -210,7 +240,7 @@ number as it does.
   > main = 1e3
   > EOF
   $ midnite run exponent.nite
-  exponent.nite:1:8: error: `1e3` is not a valid number: a Float64 keeps its point, with a digit on each side of it; write `1.0e3f64`
+  exponent.nite:1:8: error: `1e3` is not a valid number: a number with an exponent needs a point, with a digit on each side; write `1.0e3`
   
    1 | main = 1e3
      |        ^^^
@@ -221,7 +251,7 @@ number as it does.
   > large = 1E+21
   > EOF
   $ midnite check exponent.nite
-  exponent.nite:1:9: error: `1E+21` is not a valid number: a Float64 keeps its point, with a digit on each side of it; write `1.0e21f64`
+  exponent.nite:1:9: error: `1E+21` is not a valid number: a number with an exponent needs a point, with a digit on each side; write `1.0e21`
   
    1 | large = 1E+21
      |         ^^^^^

@@ -203,6 +203,11 @@ let rec evidence context (arg : Evidence.argument) =
 let tag = "$"
 let field_at index = Printf.sprintf "$%d" index
 
+let construct identifier fields =
+  Js.Object
+    ((tag, Js.String identifier)
+    :: List.mapi (fun i field -> (field_at i, field)) fields)
+
 (* Whether [target] was built by [constructor]. *)
 let built_by target constructor =
   Js.Binary (Js.StrictEqual, Js.Member (target, tag), Js.String constructor)
@@ -246,6 +251,7 @@ let binary context (op : Ast.binary_op) left right =
   | Sub -> checked context (operator Subtract)
   | Mul -> checked context (operator Multiply)
   | Concat -> operator Add
+  | Slash -> invalid_arg "Codegen: unexpanded division"
   | Div -> call Div
   | Mod -> call Mod
   | Pow -> call Pow
@@ -416,6 +422,11 @@ let foreign_calls : (string * (context -> Js.expr list -> Js.expr)) list =
     ("Float64.power", infix PowFloat64);
     ("Float64.power_int", runtime Float_power);
     ("Float64.sqrt", math "sqrt");
+    ("Float64.hypot", math "hypot");
+    ("Float64.ln", math "log");
+    ("Float64.log10", math "log10");
+    ("Float64.sin", math "sin");
+    ("Float64.cos", math "cos");
     ("Float64.abs", math "abs");
     ("Float64.equal?", js_binary StrictEqual);
     ("Float64.less?", js_binary Less);
@@ -686,6 +697,16 @@ let rec expression context (expr : Ast.expr) : Js.expr =
             (List.map (evidence context) supplied))
   | Constructor name | QualifiedConstructor { name; _ } ->
       constructor_reference context (Core.constructor context.core name)
+  | Decimal { negative; digits; places } ->
+      (* Decimal(units, places, divisor), already canonical and in range. *)
+      let units = Js.BigInt digits in
+      let units = if negative then Js.Unary (Negate, units) else units in
+      construct "Decimal"
+        [
+          units;
+          Js.BigInt (string_of_int places);
+          Js.BigInt ("1" ^ String.make places '0');
+        ]
   | Float64 value ->
       let magnitude = Js.Number (float_literal (Float.abs value)) in
       if Float.sign_bit value then Js.Unary (Negate, magnitude) else magnitude
@@ -695,8 +716,9 @@ let rec expression context (expr : Ast.expr) : Js.expr =
       Js.Call
         ( helper context Runtime.List,
           [ Js.Array (List.map (expression context) elements) ] )
-  | Unary (op, operand) -> unary context op (expression context operand)
-  | Binary (((Eq | NotEq) as op), left, right) -> (
+  | Arithmetic _ -> expression context (Core.arithmetic context.core expr)
+  | Unary (op, operand) -> unary context op.node (expression context operand)
+  | Binary ({ node = (Eq | NotEq) as op; _ }, left, right) -> (
       let a = expression context left in
       let b = expression context right in
       match Core.comparison context.core expr with
@@ -704,7 +726,7 @@ let rec expression context (expr : Ast.expr) : Js.expr =
       | Some arg ->
           let same = equal context arg a b in
           if op = Eq then same else Js.Unary (Js.Not, same))
-  | Binary (((Lt | LtEq | Gt | GtEq) as op), left, right) -> (
+  | Binary ({ node = (Lt | LtEq | Gt | GtEq) as op; _ }, left, right) -> (
       let a = expression context left in
       let b = expression context right in
       let compare which args =
@@ -717,13 +739,14 @@ let rec expression context (expr : Ast.expr) : Js.expr =
           (* Compare characters, not JavaScript's UTF-16 units. *)
           compare Compare [ a; b ]
       | None -> binary context op a b)
-  | Binary (Concat, _, _) -> (
+  | Binary ({ node = Concat; _ }, _, _) -> (
       (* [<>] groups from the right and JavaScript's [+] from the left.
          Joining strings gives the same text either way, so the parts are
          joined in the order they are written, without parentheses. *)
       let rec parts (expr : Ast.expr) after =
         match expr.node with
-        | Binary (Concat, left, right) -> parts left (parts right after)
+        | Binary ({ node = Concat; _ }, left, right) ->
+            parts left (parts right after)
         | _ -> expr :: after
       in
       match List.map (expression context) (parts expr []) with
@@ -732,7 +755,7 @@ let rec expression context (expr : Ast.expr) : Js.expr =
             (fun text part -> Js.Binary (Js.Add, text, part))
             first rest
       | [] -> invalid_arg "Codegen: nothing to join")
-  | Binary (op, left, right) ->
+  | Binary ({ node = op; _ }, left, right) ->
       let left = expression context left in
       let right = expression context right in
       binary context op left right
@@ -764,7 +787,7 @@ let rec expression context (expr : Ast.expr) : Js.expr =
       (* Statements standing in for an expression: an arrow function that is
          called on the spot. *)
       immediate context ~tail:false [] [] (fun context ->
-          body context None (Control.expression expr))
+          body context None (Control.expression context.core expr))
   | Lambda (params, definition) -> arrow context (parameters params) definition
 
 and call context ~tail (callee, arguments) =
@@ -873,7 +896,7 @@ and stateful_answer context binding params definition =
 and arrow context params definition =
   let params, statements =
     invocation context ~pure:false params (fun context ->
-        body context None (Control.expression definition))
+        body context None (Control.expression context.core definition))
   in
   Js.Arrow
     ( params,
@@ -1121,9 +1144,8 @@ and declaration context (decl : Ast.decl) : Js.stmt =
 let constructor
     ({ name = identifier; arguments; _ } : Type_checker.constructor_declaration)
     : Js.stmt =
-  let built_by = (tag, Js.String identifier) in
   match arguments with
-  | [] -> Js.Const (name identifier, Js.Object [ built_by ])
+  | [] -> Js.Const (name identifier, construct identifier [])
   | _ ->
       let fields = List.mapi (fun index _ -> field_at index) arguments in
       Js.Function
@@ -1131,9 +1153,8 @@ let constructor
           fields,
           [
             Js.Return
-              (Js.Object
-                 (built_by
-                 :: List.map (fun field -> (field, Js.Ident field)) fields));
+              (construct identifier
+                 (List.map (fun field -> Js.Ident field) fields));
           ] )
 
 (* The function of a constraint delegates to the implementation selected
@@ -2144,11 +2165,22 @@ let examples_runner (examples : Type_checker.examples list) =
 let generate_examples (checked : Type_checker.program)
     (examples : Type_checker.examples list) =
   Diagnostics.catch (fun () ->
-      (* A script is no part of this: no example sees it. *)
+      (* No example sees a script. Several pages can add the same literal
+         dependency to the program; emit it once, before its callers. *)
       let modules =
+        let seen = Hashtbl.create 16 in
         List.filter
-          (fun (file : Type_checker.checked) -> file.name <> None)
-          checked.modules
+          (fun (file : Type_checker.checked) ->
+            match file.name with
+            | None -> false
+            | Some name when Hashtbl.mem seen name -> false
+            | Some name ->
+                Hashtbl.add seen name ();
+                true)
+          (checked.modules
+          @ List.concat_map
+              (fun (page : Type_checker.examples) -> page.dependencies)
+              examples)
       in
       let down (file : Type_checker.checked) =
         match file.name with

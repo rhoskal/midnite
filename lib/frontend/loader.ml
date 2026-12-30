@@ -215,6 +215,19 @@ let directory_names ~list ~root directory =
   in
   relative directory []
 
+(* Decimal's representation and comparisons come from the library. A
+   literal needs that dependency but does not import any names. *)
+let rec decimal_literal (expr : Ast.expr) =
+  match expr.node with
+  | Decimal _ -> Some expr.location
+  | _ -> List.find_map decimal_literal (Ast.children expr)
+
+let decimal_module ~library location =
+  if not (List.mem_assoc "Decimal" library) then
+    Diagnostics.fail location
+      "a decimal literal needs the standard Decimal module";
+  Ast.mk location "Decimal"
+
 let load_parsed ~library ~entry (entry_program : Ast.program) =
   Diagnostics.catch @@ fun () ->
   let path = entry_program.eof.filename in
@@ -547,6 +560,19 @@ let load_parsed ~library ~entry (entry_program : Ast.program) =
            follow ~entered ~imports:program.imports seen import;
            import :: seen)
          [] program.imports);
+    if
+      (not (standard && stem = "Decimal"))
+      && not (Hashtbl.mem finished (Standard, "Decimal"))
+    then
+      begin match
+        List.find_map
+          (fun d -> decimal_literal (Ast.decl_body d))
+          program.declarations
+      with
+      | None -> ()
+      | Some location ->
+          dependency ~entered (decimal_module ~library location) None
+      end;
     in_order :=
       {
         path;
@@ -561,7 +587,8 @@ let load_parsed ~library ~entry (entry_program : Ast.program) =
   (* Load the module of the library that [import] names, unless it is
      loaded. *)
   and standard_module ~entered (import : Ast.import) =
-    let name = import.module_name in
+    dependency ~entered import.module_name (Some import)
+  and dependency ~entered (name : string Ast.located) imported_at =
     match
       List.find_opt
         (fun file -> file.origin = Standard && file.stem = name.node)
@@ -571,8 +598,8 @@ let load_parsed ~library ~entry (entry_program : Ast.program) =
     | None ->
         if not (Hashtbl.mem finished (Standard, name.node)) then begin
           let path = standard_path name.node in
-          load_file ~entered ~imported_at:(Some import) ~origin:Standard
-            ~stem:name.node ~file:(name.node ^ extension) path
+          load_file ~entered ~imported_at ~origin:Standard ~stem:name.node
+            ~file:(name.node ^ extension) path
             (parse path (List.assoc name.node library));
           Hashtbl.replace finished (Standard, name.node) ()
         end
@@ -840,6 +867,26 @@ let load_parsed ~library ~entry (entry_program : Ast.program) =
         file.program.imports)
     loaded;
   loaded
+
+(* An example is parsed separately, after loading the documented module.
+   Its literals need the same dependencies as those in ordinary code. *)
+let load_literals ~library ~loaded expressions =
+  let ( let* ) = Result.bind in
+  if loaded "Decimal" then Ok []
+  else
+    match List.find_map decimal_literal expressions with
+    | None -> Ok []
+    | Some at ->
+        let* name = Diagnostics.catch (fun () -> decimal_module ~library at) in
+        let* syntax =
+          Parser.parse_program ~filename:(standard_path name.node)
+            (List.assoc name.node library)
+        in
+        let* files = load_parsed ~library ~entry:`Standard syntax in
+        Ok
+          (List.filter
+             (fun (file : file) -> not (Option.exists loaded file.name))
+             files)
 
 let load ~library ~files ~path ~source =
   Result.bind

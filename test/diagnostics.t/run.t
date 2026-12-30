@@ -130,7 +130,7 @@ A parse error can carry a hint.
 Operators that Midnite spells differently are pointed out.
 
   $ midnite run slash.nite
-  slash.nite:1:10: error: `/` is not an operator in Midnite; write `div` to divide Ints or `/.` to divide Float64 values
+  slash.nite:1:10: error: `/` needs a Rational qualifier; use `div` for Ints or `/.` for Float64 values
   
    1 | main = 7 / 2
      |          ^

@@ -1,0 +1,193 @@
+module Language.ArithmeticTest exposing
+    ( decimal
+    , exact_failure
+    , exact_order
+    , exact_powers
+    , fold
+    , fractions
+    , intermediates
+    , nested
+    , ordinary_operands
+    , wide
+    )
+
+import Decimal as D
+import Float64 as F
+import Int.Wide as W
+import Rational as Q
+import Task
+import Test
+
+
+effect Trace =
+    fun note(n : Int) : Int
+end
+
+
+fun traced(job) =
+    let
+        fun run(pause) =
+            handle job() with seen = []
+            | note(n) ->
+                let
+                    Unit = pause()
+                in
+                Pair(n, n :: seen)
+            end
+
+        fun forward(trace) =
+            let
+                Pair(answer, seen) = trace
+            in
+            Pair(answer, List.reverse(seen))
+    in
+    [run(fn () -> Unit), Task.simulate(fn () -> run(Task.yield))]
+    |> List.map(forward)
+
+
+fun read(n) =
+    D.from_int(note(n))
+
+
+# The first operand must run before the product on its right, even though
+# only the product needs a fallible binding in the expansion.
+fun exact_order() =
+    let
+        expected = Pair(Ok(1019.0), [1, 2, 3, 4, 5])
+    in
+    traced(fn () -> D.(read(1) - read(2) * read(3) + read(4) ^ note(5)))
+    |> Test.equal(~expected = [expected, expected])
+
+
+# Stop inside the formula, not in its caller. Don't read the next summand
+# before finding out whether the first product fits.
+fun exact_failure() =
+    let
+        expected = Pair(Pair(Err(D.TooLarge), 4), [10, 4])
+    in
+    traced(fn () -> Pair(D.(read(10) * 1.0e899 + read(2) * 3.0), note(4)))
+    |> Test.equal(~expected = [expected, expected])
+
+
+# Only the inner formula fails. Its fallback lets the outer formula
+# finish, with the value of the first sum still available after a wait.
+fun nested() =
+    let
+        expected = Pair(Ok(15.0), [1, 2, 10, 4])
+    in
+    traced(
+        fn () ->
+            D.(
+                read(1)
+                    + read(2)
+                    + Result.with_default(
+                        D.(read(10) * 1.0e899 + read(3)),
+                        ~fallback = 3.0
+                    )
+                        * read(4)
+            )
+    )
+    |> Test.equal(~expected = [expected, expected])
+
+
+# A formula already has the result type try_fold needs. A failed
+# product skips both the addition and the remaining items.
+fun fold() =
+    let
+        fun total() =
+            List.try_fold(
+                [1, 10, 2],
+                fn (sum, n) -> D.(sum + read(n) * 1.0e899),
+                ~initial = 0.0
+            )
+
+        expected = Pair(Err(D.TooLarge), [1, 10])
+    in
+    traced(total)
+    |> Test.equal(~expected = [expected, expected])
+
+
+fun decimal() =
+    let
+        price = 1.025
+        count = 2
+    in
+    [ D.(price)
+    , D.(0.1 + 0.2)
+    , D.(price * D.from_int(count + 1) * 1.0825)
+    , D.(-price)
+    , D.(-(price - 1.0))
+    ]
+    |> Test.equal(
+        ~expected = [Ok(price), Ok(0.3), Ok(3.3286875), Ok(-1.025), Ok(-0.025)]
+    )
+
+
+fun exact_powers() =
+    let
+        months = 3
+    in
+    [ D.(-2.0 ^ 2)
+    , D.((-2.0) ^ 2)
+    , D.(2.0 ^ -months)
+    , D.(2.0 ^ (months + 1))
+    , D.(3.0 ^ -1)
+    ]
+    |> Test.equal(~expected = [Ok(-4.0), Ok(4.0), Ok(0.125), Ok(16.0), Err(D.Inexact)])
+
+
+fun intermediates() =
+    [ D.(1.0e899 * 10.0 - 1.0e899)
+    , D.(1.0e-1100 * 0.1 * 10.0)
+    , D.(1.0e-1100 * (0.1 * 10.0))
+    , D.(1.0001 ^ 276)
+    ]
+    |> Test.equal(
+        ~expected =
+            [Err(D.TooLarge), Err(D.TooPrecise), Ok(1.0e-1100), Err(D.TooPrecise)]
+    )
+
+
+fun fractions() =
+    let
+        one = Q.from_int(1)
+        two = Q.from_int(2)
+        three = Q.from_int(3)
+    in
+    [ Q.((one * two + two * three) / (two + three))
+    , Q.((one + two) ^ -2)
+    , Q.(one / (two - two))
+    ]
+    |> Test.equal(
+        ~expected =
+            [Q.fraction(8, ~over = 5), Q.fraction(1, ~over = 9), Err(Q.DivisionByZero)]
+    )
+
+
+fun wide() =
+    let
+        a = W.from_int(4_000_000_000)
+        b = W.from_int(3)
+    in
+    [W.(a ^ 2 - b ^ 2), W.(a ^ -1), W.(a ^ 500 * b)]
+    |> Test.equal(
+        ~expected =
+            [ W.from_string("15999999999999999991")
+            , Err(W.NegativeExponent)
+            , Err(W.TooManyDigits)
+            ]
+    )
+
+
+# The price is exact. The measured weight and the count are ordinary
+# arithmetic inside calls, not additional steps of the decimal formula.
+fun ordinary_operands() =
+    let
+        fun price(kg) =
+            if F.at_most?(kg, 1.0f64) then
+                2.50
+            else
+                4.00
+    in
+    D.(price(850.0f64 /. 1000.0f64) * D.from_int(2 + 1))
+    |> Test.equal(~expected = Ok(7.50))

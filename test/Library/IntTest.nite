@@ -5,6 +5,7 @@ module Library.IntTest exposing
     , final_sum
     , halfway_cases
     , nearest_without_ties
+    , negation
     , power_limits
     , rounding_at_the_limits
     , signed_shares
@@ -29,6 +30,18 @@ fun arithmetic_limits() =
     , Int.checked_negate(high)
     ]
     |> Test.equal(~expected = [Ok(-1), Ok(high), Ok(low), Ok(low + 1)])
+
+
+fun negation() =
+    let
+        values = [low + 1, -1, 0, 1, high]
+        opposites = [high, 1, 0, -1, low + 1]
+    in
+    [ Ok(List.map(values, Int.negate))
+    , List.try_map(values, Int.checked_negate)
+    , List.try_map([1, low], Int.checked_negate)
+    ]
+    |> Test.equal(~expected = [Ok(opposites), Ok(opposites), Err(Int.Overflow)])
 
 
 fun division_and_remainder() =

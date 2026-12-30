@@ -6,7 +6,8 @@
 ##
 ## Each operation rounds separately. Overflow can give an infinity and
 ## an undefined result such as zero divided by zero gives NaN (not a
-## number). Neither stops the program.
+## number). Neither stops the program. The last bits of `ln`, `log10`,
+## `sin`, `cos` and `hypot` can vary between platforms.
 ##
 ## Use `equal?`, `less?` and `at_most?` for numerical comparisons. For
 ## data such as the keys of a map, use `key` instead.
@@ -20,18 +21,23 @@ module Float64 exposing
     , add
     , at_most?
     , compare
+    , cos
     , divide
     , equal?
     , finite?
     , from_int
     , from_string
+    , hypot
     , key
     , less?
+    , ln
+    , log10
     , multiply
     , nan?
     , negate
     , power
     , power_int
+    , sin
     , sqrt
     , subtract
     , to_int
@@ -45,8 +51,8 @@ import Order
 import Rounding
 
 
-## An IEEE 754 binary64 number. The nearest representable number to a
-## decimal literal needn't be exactly the number you wrote.
+## An IEEE 754 binary64 number. The nearest representable number to the
+## digits before `f64` needn't be exactly the number you wrote.
 ##
 ## ```
 ## Float64.to_string(0.1f64 +. 0.2f64) == "0.30000000000000004"
@@ -137,7 +143,8 @@ foreign fun power_int(base : Float64, ~exponent : Int) : Float64
 ## Change the sign, even of zero, as in `-.x`.
 ##
 ## ```
-## Float64.to_string(Float64.negate(0.0f64)) == "-0.0"
+## List.map([0.0f64, -0.0f64], Float64.negate) |> List.map(Float64.to_string)
+##   == ["-0.0", "0.0"]
 ## ```
 foreign fun negate(x : Float64) : Float64
 
@@ -158,6 +165,53 @@ foreign fun abs(x : Float64) : Float64
 ## Float64.nan?(Float64.sqrt(-1.0f64))
 ## ```
 foreign fun sqrt(x : Float64) : Float64
+
+
+## The length of a vector with components `x` and `y`. Unlike squaring
+## each component first, this avoids overflow and underflow in the squares.
+## An infinite component gives positive infinity, even if the other is NaN.
+##
+## ```
+## Float64.equal?(Float64.hypot(3.0f64, -4.0f64), 5.0f64)
+## Float64.finite?(Float64.hypot(1.0e300f64, 1.0e300f64))
+## ```
+foreign fun hypot(x : Float64, y : Float64) : Float64
+
+
+## The natural logarithm (base e). Either zero gives negative infinity.
+## Negative numbers give NaN.
+##
+## ```
+## Float64.equal?(Float64.ln(1.0f64), 0.0f64)
+## Float64.less?(Float64.ln(0.5f64), 0.0f64)
+## ```
+foreign fun ln(x : Float64) : Float64
+
+
+## The base-ten logarithm. Either zero gives negative infinity. Negative
+## numbers give NaN.
+##
+## ```
+## Float64.equal?(Float64.log10(1000.0f64), 3.0f64)
+## ```
+foreign fun log10(x : Float64) : Float64
+
+
+## The sine of an angle in radians. Preserves the sign of zero. An
+## infinite angle gives NaN.
+##
+## ```
+## Float64.to_string(Float64.sin(-0.0f64)) == "-0.0"
+## ```
+foreign fun sin(radians : Float64) : Float64
+
+
+## The cosine of an angle in radians. An infinite angle gives NaN.
+##
+## ```
+## Float64.equal?(Float64.cos(0.0f64), 1.0f64)
+## ```
+foreign fun cos(radians : Float64) : Float64
 
 
 ## Whether `x` is neither an infinity nor NaN.

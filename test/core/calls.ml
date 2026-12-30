@@ -121,14 +121,14 @@ let inspect (file : Type_checker.checked) decl =
       match decl.node with
       | Function { body; _ } ->
           ("fun", fst (Control.function_body core ~self:binding.id body))
-      | Value { body; _ } -> ("value", Control.expression body)
+      | Value { body; _ } -> ("value", Control.expression core body)
     in
     Printf.printf "%s%s %s%s : %s\n" indent kind binding.name
       (supplied (List.map evidence binding.parameters))
       (show binding.typ);
     body (indent ^ "  ") path
   and body indent path =
-    let visit expr = body indent (Control.expression expr) in
+    let visit expr = body indent (Control.expression core expr) in
     let site ~recur (site : Control.call) =
       visit site.callee;
       List.iter visit site.arguments;
@@ -145,7 +145,7 @@ let inspect (file : Type_checker.checked) decl =
     | Return ({ node = Lambda (_, inner); _ } as fn) ->
         Printf.printf "%sfn@%s : %s\n" indent (position fn.location)
           (show (Core.type_of core fn));
-        body (indent ^ "  ") (Control.expression inner)
+        body (indent ^ "  ") (Control.expression core inner)
     | Return expr -> List.iter visit (Ast.children expr)
     | Define (decl, next) ->
         (match decl.node with
@@ -204,6 +204,7 @@ let ordered (file : Type_checker.checked) decl =
   let list f xs = String.concat ", " (List.map f xs) in
   let literal = function
     | Int n -> Int64.to_string n
+    | Decimal n -> Decimal_literal.to_string n
     | Float64 n -> string_of_float n
     | String s -> Printf.sprintf "%S" s
     | Char c -> Printf.sprintf "U+%04X" (Uchar.to_int c)

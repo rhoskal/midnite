@@ -18,6 +18,7 @@ type 'a typed = { node : 'a; typ : Core.ty; location : Location.t }
 
 type literal =
   | Int of int64
+  | Decimal of Decimal_literal.t
   | Float64 of float
   | Char of Uchar.t
   | String of string
@@ -158,7 +159,7 @@ let lower core decl =
           let result = name step.typ in
           Bind (result, step, next { step with node = Read result })
     in
-    match Control.expression expr with
+    match Control.expression core expr with
     | Return e -> operation e bind
     | Call call -> invoke call bind
     | path ->
@@ -194,6 +195,7 @@ let lower core decl =
     let literal x = emit (Atom (Literal x)) in
     match expr.node with
     | Int n -> literal (Int n)
+    | Decimal n -> literal (Decimal n)
     | Float64 n -> literal (Float64 n)
     | String s -> literal (String s)
     | Char c -> literal (Char c)
@@ -209,10 +211,12 @@ let lower core decl =
         let c = Core.constructor core name in
         finish (at expr c.typ (Atom (Constructor c)))
     | List elements -> inputs elements (fun atoms -> emit (List atoms))
-    | Unary (op, value) -> input value (fun a -> emit (Unary (op, a)))
-    | Binary ((And | Or), _, _) | Call _ | Pipe _ | If _ | Let _ | Match _ ->
+    | Unary (op, value) -> input value (fun a -> emit (Unary (op.node, a)))
+    | Arithmetic _
+    | Binary ({ node = And | Or; _ }, _, _)
+    | Call _ | Pipe _ | If _ | Let _ | Match _ ->
         invalid_arg "Ordered: expected Control to handle this expression"
-    | Binary (op, left, right) ->
+    | Binary ({ node = op; _ }, left, right) ->
         let comparison =
           match op with
           | Eq | NotEq | Lt | LtEq | Gt | GtEq -> Core.comparison core expr
@@ -294,7 +298,7 @@ let lower core decl =
         input subject (fun value ->
             let branch (p, path) = (pattern core p, body path) in
             Match (value, List.map branch branches))
-  and block expr = typed expr (body (Control.expression expr))
+  and block expr = typed expr (body (Control.expression core expr))
   and anonymous params expr =
     let result = block expr in
     { index = site (); entry = Core.general; params; result; loop = false }
