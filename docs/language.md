@@ -588,6 +588,11 @@ On the JavaScript backend, a fractional power can be much slower than
 multiplication. For a square root, use `F.sqrt(x)`. Unlike `x ^. 0.5f64`,
 it preserves negative zero and gives NaN for negative infinity.
 
+For a distance, `F.hypot(x, y)` avoids overflow and underflow from
+squaring the components. `F.sin` and `F.cos` take radians. `F.ln` and
+`F.log10` take logarithms to base e and base ten respectively. The last
+bits of these five functions can differ between platforms.
+
 For an `Int` exponent, use `F.power_int(x, ~exponent = n)`. It accepts
 negative counts and keeps every bit. For `n = 9_007_199_254_740_993`,
 `F.power_int(-1.0f64, ~exponent = n)` gives `-1.0`. Converting `n` with

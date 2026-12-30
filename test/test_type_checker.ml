@@ -154,6 +154,8 @@ let test_library_argument_roles () =
   in
   let positional module_name name (params : Ast.param list) =
     match (module_name, name) with
+    (* The two components of a vector are peers, named for their axes. *)
+    | "Float64", "hypot" -> 2
     (* Parts or settings, with no subject to pipe in. *)
     | "Date", ("from_parts" | "day_number")
     | "Http", ("request" | "parse_target")

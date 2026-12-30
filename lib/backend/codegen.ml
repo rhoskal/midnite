@@ -416,6 +416,11 @@ let foreign_calls : (string * (context -> Js.expr list -> Js.expr)) list =
     ("Float64.power", infix PowFloat64);
     ("Float64.power_int", runtime Float_power);
     ("Float64.sqrt", math "sqrt");
+    ("Float64.hypot", math "hypot");
+    ("Float64.ln", math "log");
+    ("Float64.log10", math "log10");
+    ("Float64.sin", math "sin");
+    ("Float64.cos", math "cos");
     ("Float64.abs", math "abs");
     ("Float64.equal?", js_binary StrictEqual);
     ("Float64.less?", js_binary Less);

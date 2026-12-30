@@ -348,6 +348,11 @@ let test_library_declares_foreign_functions () =
       "negate";
       "abs";
       "sqrt";
+      "hypot";
+      "ln";
+      "log10";
+      "sin";
+      "cos";
       "finite?";
       "equal?";
       "less?";
