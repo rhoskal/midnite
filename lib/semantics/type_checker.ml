@@ -403,8 +403,9 @@ type env = {
   variables : Types.supply;
   core : Core.pending;
   formula : Arithmetic.expansion option;
-      (** The enclosing formula, for diagnostics and fresh temporary names. It
-          never determines the type of a literal or the meaning of a call. *)
+      (** The enclosing formula, for checking its boundaries, reporting errors
+          and naming temporaries. It never determines the type of a literal or
+          the meaning of a call. *)
   evidence : Evidence.pending;
   enclosing : Evidence.scope list;
       (** Where to find implicit arguments, innermost function first. *)
@@ -2244,7 +2245,8 @@ let rec exact_float64_integer n =
 let arithmetic_number (imported : imported) =
   let named name = Types.Named (imported_upper imported name, []) in
   match (imported.interface.standard, imported.interface.module_name) with
-  | true, "Decimal" -> Some (Arithmetic.Decimal, named "Decimal")
+  | true, "Int" -> Some (Arithmetic.Integer, Types.Int)
+  | true, "Decimal" -> Some (Decimal, named "Decimal")
   | true, "Rational" -> Some (Rational, named "Rational")
   | true, "Int.Wide" -> Some (Wide, named "Wide")
   | _ -> None
@@ -4738,19 +4740,17 @@ let arithmetic env (qualifier : string Ast.located) =
       let hint =
         match (imported.interface.standard, name) with
         | true, "Float64" -> no_float64_formula qualifier.location
-        | true, "Int" ->
-            "write `x + y` for Ints, or `Int.checked_add(x, y)` to handle \
-             failure"
         | _ ->
-            "use Decimal, Rational or Int.Wide for a formula that returns a \
-             Result"
+            "use Int, Decimal, Rational or Int.Wide for a formula that returns \
+             a Result"
       in
       Diagnostics.fail qualifier.location ~hint
         (Printf.sprintf "`%s` does not provide qualified arithmetic" name)
 
 (* Blame the operand that was written, not an argument of a generated
    call. In particular, the left operand may now be a temporary. *)
-let arithmetic_hint env qualifier (operand : Ast.expr) ~expected ~actual =
+let arithmetic_hint ?(role = `Operand) env qualifier (operand : Ast.expr)
+    ~expected ~actual =
   match (resolve expected, resolve actual) with
   | Named (name, []), Int when name <> env.modules.decimal ->
       Some (Printf.sprintf "convert this Int with `%s.from_int(…)`" qualifier)
@@ -4759,7 +4759,12 @@ let arithmetic_hint env qualifier (operand : Ast.expr) ~expected ~actual =
       | Decimal { places = 0; negative; digits } ->
           let n = if negative then "-" ^ digits else digits in
           Option.map
-            (fun i -> Printf.sprintf "write this exponent as `%Ld`" i)
+            (fun i ->
+              match role with
+              | `Exponent -> Printf.sprintf "write this exponent as `%Ld`" i
+              | `Base when negative ->
+                  Printf.sprintf "write this Int as `(%Ld)`" i
+              | _ -> Printf.sprintf "write this Int as `%Ld`" i)
             (Int64.of_string_opt n)
       | _ -> None)
   | number, Named ("Result", [ payload; _ ]) when number = resolve payload -> (
@@ -4779,25 +4784,28 @@ let check_arithmetic_operand env (callee : Ast.expr) index unmet ~expected
   let operators = match env.formula with None -> [] | Some f -> f.operators in
   match (callee.node, List.assq_opt callee operators) with
   | QualifiedVar { qualifier; _ }, Some source ->
-      let part, operand =
+      let part, operand, role =
         match source.node with
-        | Unary (_, x) -> ("the operand of `-`", x)
+        | Unary (_, x) -> ("the operand of `-`", x, `Operand)
         | Binary ({ node = Pow; _ }, x, y) ->
-            if index = 0 then ("the base of `^`", x) else ("the exponent", y)
+            if index = 0 then ("the base of `^`", x, `Base)
+            else ("the exponent", y, `Exponent)
         | Binary (op, x, y) ->
             let side, operand =
               if index = 0 then ("left", x) else ("right", y)
             in
             ( Printf.sprintf "the %s side of `%s`" side
                 (Ast.binary_op_symbol op.node),
-              operand )
+              operand,
+              `Operand )
         | _ -> invalid_arg "Type_checker: expected a formula operator"
       in
       Diagnostics.fail operand.location
         ?hint:
           (first_hint
              [
-               arithmetic_hint env qualifier.node operand ~expected ~actual;
+               arithmetic_hint ~role env qualifier.node operand ~expected
+                 ~actual;
                conversion_hint env operand ~expected ~actual;
                mismatch_hint env operand unmet ~expected ~actual;
              ])
@@ -4865,6 +4873,7 @@ and infer_node ?expected ~use (env : env) original (expr : Ast.expr) : Types.t =
                  ])
             (Printf.sprintf "`%s.(…)` needs %s, but this is %s" qualifier.node
                (a number) (a actual)));
+      Arithmetic.check_closed expansion;
       Core.expand env.core original expansion.body;
       expected
   | Binary ({ node = Slash; location }, _, _) ->

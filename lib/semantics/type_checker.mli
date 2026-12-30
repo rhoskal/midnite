@@ -93,9 +93,10 @@
       can leave part of its type to the rest of the declaration it is in.
     - Ordinary arithmetic operators fix their operands and result to [Int] or,
       for dotted operators, [Float64]. Neither decimal nor [f64] literals need
-      an import. A qualified formula selects [Decimal], [Int.Wide] or [Rational]
-      by the imported standard module, not the argument types. It sequences
-      fallible calls and produces one [Result].
+      an import. A qualified formula selects [Int], [Decimal], [Int.Wide] or
+      [Rational] by the standard module, not the argument types. It sequences
+      fallible calls and produces one [Result]. In an [Int] formula an integer
+      operator outside that sequencing is an error, even in a call argument.
     - A comparison works on two values of one type: a [Comparable] type for [<]
       and its relatives, and an [Eq] type for [==] and [/=]. {!Equality} derives
       the prerequisites of structural equality from the fields of the

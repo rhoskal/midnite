@@ -5,6 +5,12 @@ module Language.ArithmeticTest exposing
     , exact_powers
     , fold
     , fractions
+    , integer_division
+    , integer_failure
+    , integer_guard
+    , integer_limits
+    , integer_order
+    , integer_powers
     , intermediates
     , nested
     , ordinary_operands
@@ -104,6 +110,121 @@ fun fold() =
         expected = Pair(Err(D.TooLarge), [1, 10])
     in
     traced(total)
+    |> Test.equal(~expected = [expected, expected])
+
+
+fun integer_limits() =
+    let
+        low = Int.min_value
+        high = Int.max_value
+    in
+    [ Int.(high)
+    , Int.(-9223372036854775808)
+    , Int.(-low)
+    , Int.(-1 - low)
+    , Int.(high + 1 - 1)
+    , Int.checked_sum([high, 1, -1])
+    , Int.(high * 2 div 2)
+    ]
+    |> Test.equal(
+        ~expected =
+            [ Ok(high)
+            , Ok(low)
+            , Err(Int.Overflow)
+            , Ok(high)
+            , Err(Int.Overflow)
+            , Ok(high)
+            , Err(Int.Overflow)
+            ]
+    )
+
+
+fun integer_division() =
+    [ Int.(-7 div 2)
+    , Int.(-7 mod 2)
+    , Int.(Int.min_value div -1)
+    , Int.(Int.min_value mod -1)
+    , Int.(1 div 0)
+    , Int.(1 mod 0)
+    ]
+    |> Test.equal(
+        ~expected =
+            [ Ok(-4)
+            , Ok(1)
+            , Err(Int.Overflow)
+            , Ok(0)
+            , Err(Int.DivisionByZero)
+            , Err(Int.DivisionByZero)
+            ]
+    )
+
+
+fun integer_powers() =
+    [ Int.(2 ^ 3 ^ 2)
+    , Int.(-2 ^ 63)
+    , Int.((-2) ^ 63)
+    , Int.(2 ^ -1)
+    , Int.(0 ^ -Int.min_value)
+    ]
+    |> Test.equal(
+        ~expected =
+            [ Ok(512)
+            , Err(Int.Overflow)
+            , Ok(Int.min_value)
+            , Err(Int.NegativeExponent)
+            , Err(Int.Overflow)
+            ]
+    )
+
+
+# Both negation and arithmetic in an Int exponent can fail. Neither can
+# run before a call on the left, even if that call suspends.
+fun integer_order() =
+    let
+        expected = Pair(Ok(13), [8, 3, 2, 4, 1])
+    in
+    traced(fn () -> Int.(note(8) + -note(3) + note(2) ^ (note(4) - note(1))))
+    |> Test.equal(~expected = [expected, expected])
+
+
+fun integer_failure() =
+    let
+        expected = Pair(Pair(Err(Int.Overflow), 5), [3, 1, 5])
+    in
+    traced(
+        fn () ->
+            Pair(Int.(note(3) ^ (note(1) + Int.max_value) + note(4) div 0), note(5))
+    )
+    |> Test.equal(~expected = [expected, expected])
+
+
+# Bind the header before a product needed by a later argument. The
+# product stays in its branch and a failed one skips the final operand.
+fun integer_guard() =
+    let
+        fun cap(n) =
+            if n > 4096 then
+                4096
+            else
+                n
+
+        fun size(flag) =
+            let
+                header = note(1)
+                Ok(area) <-
+                    if flag then
+                        Int.(note(2) * Int.max_value)
+                    else
+                        Ok(0)
+            in
+            Int.(header + cap(area) + note(3))
+
+        fun both() =
+            Pair(size(True), size(False))
+
+        expected = Pair(Pair(Err(Int.Overflow), Ok(4)), [1, 2, 1, 3])
+    in
+    traced(both)
     |> Test.equal(~expected = [expected, expected])
 
 

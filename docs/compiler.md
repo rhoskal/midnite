@@ -353,6 +353,9 @@ changes. The same applies to generated provider names.
   operands once, left to right. In `D.(read() + a * b)`, evaluate `read()`
   **before** trying the product. In `D.(a * b + read())`, a failed product
   skips `read()` and returns the error as the value of the formula.
+  `Int.(read() ^ (n + 1))` reads the base before checking the exponent.
+  Each `Int` step gives the same result as its `Int.checked_` function;
+  a formula doesn't catch failures in functions it calls.
 - A dotted operator and its named function, such as `x +. y` and
   `Float64.add(x, y)`, are the same [operation](../test/Language/Float64Test.nite).
   Round each separately at binary64 precision, nearest with ties to even.
