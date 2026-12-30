@@ -2,8 +2,19 @@
 
 Arithmetic and conversions for signed 64-bit integers.
 
-The operators `+`, `-`, `*`, `div`, `mod` and `^` stop the computation
-on failure. Use the `checked_` functions when you need a `Result` instead.
+The ordinary operators `+`, `-`, `*`, `div`, `mod` and `^` stop the
+computation on failure. Write `Int.(…)` to check each step and get one
+`Result`. Pass a `checked_` function as a callback to `List.try_fold`.
+
+```
+Int.(8 + 640 * 480 * 3) == Ok(921608)
+Int.(Int.max_value + 1 - 1) == Err(Int.Overflow)
+```
+
+Calls don't extend the formula. Instead of `Int.(cap(w * h) + header)`,
+bind `Ok(area) <- Int.(w * h)` first and use `Int.(cap(area) + header)`.
+To choose ordinary arithmetic, calculate the argument outside the formula.
+
 `checked_sum`, `mul_div` and `product_parts` let you ask for a result
 that fits even when a step along the way would overflow.
 
@@ -23,7 +34,7 @@ For operations on the bits of an `Int`, write `import Bitwise`.
 - `max_value`: The largest `Int`, 9223372036854775807.
 - `min_value`: The smallest `Int`, -9223372036854775808.
 - `mul_div`: Multiply `n` by `times` and divide by `over`, rounding once. Write `import Rounding` to choose the rule. All three numbers can be negative.
-- `negate`: The opposite of `n`, just like `-n`. Negating `min_value` stops the computation. Use `checked_negate` to handle that overflow instead.
+- `negate`: The opposite of `n`, just like ordinary `-n`. Negating `min_value` stops the computation, even when the call is inside a formula. Use `Int.(-n)` or `checked_negate` to handle that overflow instead.
 - `product_parts`: Divide the exact product of `n` and `times` by `over`, keeping the remainder. Only a zero divisor or a quotient outside `Int` fails.
 - `to_char`: The character with that number, or `None` when no character has it: a negative number, one from 55296 through 57343, which UTF-16 sets aside, and one beyond 1114111, the last.
 - `to_string`: The decimal digits of the number, with a `-` in front of a negative one.
@@ -129,6 +140,7 @@ The opposite of `n`. Only `min_value` has no opposite that fits.
 ```
 Int.checked_negate(-42) == Ok(42)
 Int.checked_negate(Int.min_value) == Err(Int.Overflow)
+Int.(-Int.min_value) == Err(Int.Overflow)
 ```
 
 ## `checked_power`
@@ -224,8 +236,9 @@ Int.mul_div(125, ~times = 10, ~over = 100, ~rounding = Rounding.Exact) == Err(In
 fun negate(n : Int) : Int
 ```
 
-The opposite of `n`, just like `-n`. Negating `min_value` stops the
-computation. Use `checked_negate` to handle that overflow instead.
+The opposite of `n`, just like ordinary `-n`. Negating `min_value` stops
+the computation, even when the call is inside a formula. Use `Int.(-n)`
+or `checked_negate` to handle that overflow instead.
 
 ```
 List.map([3, 0, -2], Int.negate) == [-3, 0, 2]

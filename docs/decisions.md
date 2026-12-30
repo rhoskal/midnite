@@ -54,6 +54,19 @@ convert first: `D.(D.from_int(n) + 1.0)`. The exponent of a power is an
 `Int` argument too: `Q.(x ^ (a * b))` doesn't turn an overflow in `a * b`
 into a `Q.Error`.
 
+**Why reject even harmless arithmetic inside a call in `Int.(…)`?** In
+`Int.(price * minimum(packs * pieces))`, the inner `*` is an argument to
+`minimum`, not part of the outer product. Ordinary and recoverable integer
+multiplication take the same operands. The types alone wouldn't stop the
+ordinary product from overflowing before `minimum` runs. Instead every
+integer operator written inside `Int.(…)` must belong to a checked formula.
+Bind `Ok(quantity) <- Int.(packs * pieces)` and pass `quantity` to `minimum`.
+
+This also rejects `Int.(cost(n mod 4) + fee)`. The rule says which operators
+are checked, not which ones the compiler can prove safe. To choose ordinary
+arithmetic, name `slot = n mod 4` outside the formula. Changing the divisor
+later won't silently change which arithmetic the program uses.
+
 ## Extending constraints
 
 See [how much a comparison needs](constraints.md) for the inference rule,

@@ -388,10 +388,11 @@ Integers never wrap or silently lose precision: `2 ^ 53 + 1 == 2 ^ 53` is
 Ordinary arithmetic gives a number: `x + y` adds `Int`s and `x +. y`
 adds [`Float64`](#approximate-numbers) values. Neither needs an import.
 
-For `Decimal`, `Rational` and `Int.Wide`, put the module name before a
-formula. The **whole formula** gives one `Result`: the exact answer or
-the first error. The module selects the operations, not the operand
-types. No numbers are converted for you.
+For arithmetic that can return an error, put `Int`, `Decimal`, `Rational`
+or `Int.Wide` before a formula. The **whole formula** gives one `Result`:
+the answer or the first error. The module selects the operations, not the
+operand types. No numbers are converted for you. Like `x + y`,
+[`Int.(x + y)`](#recoverable-integer-arithmetic) needs no import.
 
 ```midnite
 import Decimal as D
@@ -437,15 +438,15 @@ on, use a [fallible binding](#fallible-bindings) like
 callback: `List.try_fold(xs, fn (sum, x) -> D.(sum + x * x), ~initial = 0.0)`
 stops at the first square or sum that doesn't fit.
 
-- All three modules support `+`, `-`, `*`, `^` and prefix `-`. Only
+- All four modules support `+`, `-`, `*`, `^` and prefix `-`. Only
   `Rational` has `/`. For decimal or wide division, call `divide` and
   choose how to round. `div` and `mod` are for `Int`.
-- Parentheses group operations in the same formula. A power's base is
-  part of the formula, but its exponent is an **ordinary `Int` expression**.
-  In `Q.(x ^ (a * b))`, an overflow in `a * b` stops the computation before
-  the power runs. If the count might not fit, handle `Int.checked_multiply(a, b)`
-  separately. Likewise, `-months` in `Q.((one + rate) ^ -months)` can stop
-  if `months` is `Int.min_value`.
+- Parentheses group operations in the same formula. `Int.(x ^ (a * b))`
+  checks both the product and the power. In the other three modules the
+  exponent is an **ordinary `Int` expression**. In `Q.(x ^ (a * b))`, an
+  overflow in `a * b` stops the computation before the power runs. If the
+  count might not fit, handle `Int.(a * b)` separately. Likewise, `-months`
+  in `Q.((one + rate) ^ -months)` can stop if `months` is `Int.min_value`.
 - A qualifier doesn't bring names into scope or extend into calls. For
   decimal arithmetic, **convert first, then calculate**:
   `D.(price * (D.from_int(quantity) + 1.0))`. Even `Int.max_value` can
@@ -475,11 +476,39 @@ See the [runnable formulas](../test/values.t/arithmetic.nite).
 
 ### Recoverable integer arithmetic
 
-For arithmetic that can fail on input from a user or a request, use the
-[`Int.checked_` functions](library/Int.md). `Int.checked_add(Int.max_value, 1)`
-gives `Err(Int.Overflow)` instead of stopping the calculation. The arguments
-still run first: `Int.checked_add(n * price, fee)` won't catch an overflow
-in `n * price`. Use `Int.checked_multiply` for that step too.
+`Int.(n * price + fee)` checks the product and then the sum. Its type is
+`Result<Int, Int.Error>`. Each step must fit: `Int.(Int.max_value + 1 - 1)`
+gives `Err(Int.Overflow)` at `+`. Division or remainder by zero gives
+`Err(Int.DivisionByZero)` and a negative exponent gives `Err(Int.NegativeExponent)`.
+
+**Every integer arithmetic operator written inside `Int.(…)` must belong to
+a checked formula.** Grouping with parentheses is fine. A call, branch or
+callback breaks the chain. In `Int.(read_header() + cap(width * height))`,
+the `*` is inside an argument to `cap`. Rather than let that multiplication
+stop the computation, Midnite points to it as an error. Check the product
+separately, keeping the header read first:
+
+```midnite
+fun size(read_header, cap, width, height) =
+    let
+        header = read_header()
+        Ok(area) <- Int.(width * height)
+    in
+    Int.(header + cap(area))
+```
+
+This rule applies even to harmless calculations like `n mod 4` in
+`Int.(cost(n mod 4) + fee)`. If you want ordinary arithmetic, name the
+value outside the formula: `let slot = n mod 4 in Int.(cost(slot) + fee)`.
+Keep work in the branch or callback where it runs. Signed literals like
+`-1` are fine as arguments.
+
+A formula doesn't catch failures inside functions it calls. `Int.(-n)`
+checks the negation, but `Int.(Int.negate(n))` can still stop. The
+[`Int.checked_` functions](library/Int.md) remain useful as callbacks,
+for example `List.try_fold(changes, Int.checked_add, ~initial = balance)`.
+Their arguments run first: `Int.checked_add(n * price, fee)` won't catch
+an overflow in `n * price`.
 
 When only the final answer needs to fit, ask for it directly:
 
@@ -867,7 +896,8 @@ adds only in the `else` branch. `match` and `handle` stop at `end`.
   of stopping the computation.
 - Powers bind more tightly than the minus. `-2 ^ 2` is `-4`, `(-2) ^ 2`
   is `4`. `(-2) ^ 63` gives the smallest `Int`; `-2 ^ 63` overflows.
-  `0 ^ 0` is `1`. For an `Int` base, a negative exponent stops the calculation.
+  `0 ^ 0` is `1`. `2 ^ -1` stops the calculation; `Int.(2 ^ -1)` gives
+  `Err(Int.NegativeExponent)`.
 - Likewise `-2.0f64 ^. 2.0f64` gives `-4.0`. Put parentheses around a
   negative base: `(-2.0f64) ^. 2.0f64` gives `4.0`. A negative exponent
   is fine: `2.0f64 ^. -3.0f64` gives `0.125`.
@@ -2579,9 +2609,12 @@ before any examples.
 Unlike `None` or `Err`, these failures stop the computation. A handler
 can't catch them:
 
-- overflow in an integer operator, including negating the smallest `Int`;
-- `div` or `mod` by zero, or `^` with a negative exponent;
+- overflow in an ordinary integer operator, including negating the smallest `Int`;
+- ordinary `div` or `mod` by zero, or `^` with a negative exponent;
 - a shift count outside `0` through `63`.
+
+Use [`Int.(…)`](#recoverable-integer-arithmetic) to get an `Err` for the
+first two kinds of failure instead.
 
 The first such failure in [evaluation order](#evaluation-order) stops the
 expression, even if its value is unused. `let unused = 1 div 0 in 2 ^ -1`

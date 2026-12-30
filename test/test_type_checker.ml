@@ -1865,11 +1865,169 @@ let () =
                   "import Float64 as F\nmain = Float64.(1.0f64 + 2.0f64)";
                   "main = Float64.(1.0f64 + 2.0f64)";
                 ]);
-          test_case "Int has checked functions rather than a formula" `Quick
+          test_case "Int formulas infer their types without a call site" `Quick
+            (signatures
+               [
+                 "fun plain(x : Int, y : Int) : Int";
+                 "fun size(w : Int, h : Int, c : Int, header : Int) : \
+                  Result<Int, Int.Error>";
+                 "fun next_power(x : Int, n : Int) : Result<Int, Int.Error>";
+                 "fun negative(x : Int) : Result<Int, Int.Error>";
+                 "fun single(x : Int) : Result<Int, Int.Error>";
+                 "main : Int";
+               ]
+               {|fun plain(x, y) = x + y
+fun size(w, h, c, header) = Int.(w * h * c + header)
+fun next_power(x, n) = Int.(x ^ (n + 1))
+fun negative(x) = Int.(-x)
+fun single(x) = Int.(x)
+main = 0|});
+          test_case "a checked product keeps its callback generic and effectful"
+            `Quick
+            (signatures
+               [
+                 "fun receipt(read : (a) uses e -> Int, xs : List<a>, price : \
+                  Int) uses e : Result<Int, Int.Error>";
+                 "main : Int";
+               ]
+               {|fun receipt(read, xs, price) =
+    List.try_fold(xs, fn (sum, x) -> Int.(sum + read(x) * price), ~initial = 0)
+main = 0|});
+          test_case "checked division uses the exposed error name" `Quick
+            (accepts "Result<Int, Error>"
+               "import Int exposing (Error(..))\nmain = Int.(7 div 2 + 7 mod 2)");
+          test_case "no slash for checked integer division" `Quick
+            (hints "use `Int.(x div y)` to divide and round down"
+               "main = Int.(7 / 2)");
+          test_case "integer formulas don't round a decimal operand" `Quick
+            (hints "write this Int as `3`" "main = Int.(2 * 3.0)");
+          test_case "an integer power still identifies its exponent" `Quick
+            (hints "write this exponent as `2`" "main = Int.(3 ^ 2.0)");
+          test_case "preserve the negative base when correcting an Int" `Quick
+            (hints "write this Int as `(-2)`" "main = Int.((-2.0) ^ 2)");
+          test_case "checked arithmetic is not an implicit unwrap" `Quick
             (hints
-               "write `x + y` for Ints, or `Int.checked_add(x, y)` to handle \
-                failure"
-               "main = Int.(1 + 2)");
+               "`Int.(…)` gives a Result; use `Ok(value) <- Int.(…)` in a \
+                `let` to pass on the error"
+               "main = Int.(1 + 2) + 3");
+          test_case "checked arithmetic is not an implicit bind" `Quick
+            (hints
+               "bind the operand with `Ok(value) <- …` before the formula to \
+                pass on the error"
+               "main = Int.(1 + Int.checked_multiply(2, 3))");
+          test_case "a call doesn't silently make a checked product fatal"
+            `Quick
+            (rejects
+               "2:23: this `*` would use ordinary arithmetic inside `Int.(…)`"
+               "fun cap(n) = if n < 4096 then n else 4096\n\
+                main = Int.(cap(32768 * 4) + 8)");
+          test_case "unconnected division in a conditional stays in its branch"
+            `Quick
+            (hints
+               "bind `Ok(value) <- Int.(x div y)` where this runs, keeping \
+                earlier work and branches in place; for ordinary arithmetic, \
+                name the result outside the formula"
+               "fun f(n) = Int.((if n == 0 then 0 else 1 div n) + 1)\n\
+                main = f(0)");
+          test_case "unconnected negation is not a negative literal" `Quick
+            (hints
+               "bind `Ok(value) <- Int.(-x)` where this runs, keeping earlier \
+                work and branches in place; for ordinary arithmetic, name the \
+                result outside the formula"
+               "fun id(x) = x\nmain = Int.(id(-Int.min_value) + 2)");
+          test_case "negating the smallest literal is still an operation" `Quick
+            (rejects
+               "2:16: this `-` would use ordinary arithmetic inside `Int.(…)`"
+               "fun id(x) = x\nmain = Int.(id(-(-9223372036854775808)))");
+          test_case "don't move a failed product before a read" `Quick
+            (rejects
+               ~related:
+                 ( "2:20",
+                   "read()",
+                   "keep this operand before the separate calculation" )
+               "2:35: this `*` would use ordinary arithmetic inside `Int.(…)`"
+               "fun cap(n) = n\n\
+                fun f(read) = Int.(read() + cap(2 * 3))\n\
+                main = 0");
+          test_case
+            "a nested exact formula cannot hide an ordinary Int calculation"
+            `Quick (fun () ->
+              List.iter
+                (fun (op, operand) ->
+                  let source =
+                    "import Decimal as D\n\
+                     import Rational as Q\n\
+                     import Int.Wide as W\n\
+                     fun count(_) = 1\n\
+                     fun f(n) = Int.(count(" ^ operand ^ ") + 1)\nmain = 0"
+                  in
+                  let diagnostic = diagnostic source in
+                  check string source
+                    ("this `" ^ op
+                   ^ "` would use ordinary arithmetic inside `Int.(…)`")
+                    diagnostic.message)
+                [
+                  ("+", "D.(D.from_int(n + 1) * 1.25)");
+                  ("*", "Q.(Q.from_int(1) ^ (n * 2))");
+                  ("-", "D.(1.0 ^ -n)");
+                  ("+", "W.(W.from_int(1) ^ (n + 1))");
+                ]);
+          test_case
+            "a nested formula can explicitly handle the integer operation"
+            `Quick
+            (accepts "Result<Int, Int.Error>"
+               "import Decimal as D\n\
+                fun count(_) = 1\n\
+                main = \
+                Int.(count(D.(D.from_int(Result.with_default(Int.(Int.max_value \
+                + 1), ~fallback = 0)) * 1.25)) + 1)");
+          test_case "even a harmless integer operator must be connected" `Quick
+            (rejects
+               "2:19: this `mod` would use ordinary arithmetic inside `Int.(…)`"
+               "fun cap(n) = n\nmain = Int.(cap(1 mod 4) + 1)");
+          test_case "name intentional ordinary arithmetic outside the formula"
+            `Quick
+            (accepts "Result<Int, Int.Error>"
+               "fun f(n, cost) = let slot = n mod 4 in Int.(cost(slot) + 1)\n\
+                main = f(5, Int.negate)");
+          test_case "don't suggest moving arithmetic out of a callback" `Quick
+            (hints
+               "handle the Result of `Int.(x + y)` in the callback, or define \
+                the callback outside `Int.(…)` for ordinary arithmetic"
+               "main = Int.(List.fold([1], fn (s, x) -> s + x, ~initial = 0) * \
+                2)");
+          test_case "a callback can opt in to its own checked arithmetic" `Quick
+            (accepts "Result<Int, Int.Error>"
+               "main = Int.(Result.with_default(List.try_fold([1, 2], fn (sum, \
+                x) -> Int.(sum + x), ~initial = 0), ~fallback = 0) * 2)");
+          test_case "ordinary operators behind non-arithmetic operands" `Quick
+            (fun () ->
+              List.iter
+                (fun body ->
+                  let source =
+                    "fun f(n) = Int.(" ^ body ^ " * 2)\nmain = f(1)"
+                  in
+                  let d = diagnostic source in
+                  check string source
+                    "this `+` would use ordinary arithmetic inside `Int.(…)`"
+                    d.message)
+                [
+                  "(let fun inc(x) = x + 1 in inc(n))";
+                  "(match Some(n) with | Some(x) -> x + 1 | None -> 0 end)";
+                  "((n + 1) |> Int.negate())";
+                ]);
+          test_case "negative constants and handled formulas as arguments"
+            `Quick
+            (accepts "Result<Int, Int.Error>"
+               "fun id(x) = x\n\
+                main = Int.(id(-1) + id(-9223372036854775808) + \
+                Result.with_default(Int.(1 div 0), ~fallback = 3))");
+          test_case "ordinary operators in calls have a different number type"
+            `Quick
+            (accepts "Result<Int, Int.Error>"
+               "import Float64 as F\n\
+                fun count(x) = if F.finite?(x) then 1 else 0\n\
+                main = Int.(count(2.0f64 +. 2.0f64) * 5)");
           test_case "exposed decimal and error names" `Quick
             (accepts "Result<Decimal, Error>"
                "import Decimal exposing (Decimal, Error)\n\

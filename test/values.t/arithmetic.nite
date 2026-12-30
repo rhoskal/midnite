@@ -23,6 +23,23 @@ fun border(outer, inner) =
     W.(outer ^ 2 - inner ^ 2)
 
 
+# Round a positive byte count up without adding 4095 to a possibly large Int.
+fun pages(bytes) =
+    if bytes <= 0 then
+        0
+    else
+        (bytes - 1) div 4096 + 1
+
+
+# Check the subtraction separately: the formula doesn't extend into pages.
+fun reservation(replicas, shared_pages, workers, worker_bytes, free_bytes) =
+    let
+        Ok(extra) <- Int.(worker_bytes - free_bytes)
+        per_worker = pages(extra)
+    in
+    Int.(replicas * (shared_pages + workers * per_worker))
+
+
 # Rotate a vector, then measure how far the tip moved.
 fun displacement(x, y, ~radians) =
     let
@@ -52,6 +69,7 @@ type Report =
         cents : Result<Int, D.Error>,
         mean : Result<Q.Rational, Q.Error>,
         points : Result<W.Wide, W.Error>,
+        reserved_pages : Result<Int, Int.Error>,
         millimetres : Option<Int>,
         db : Option<Int>,
         millivolts : Option<Int>,
@@ -71,6 +89,7 @@ main =
         cents = charge(1.025, 3, ~tax = 0.0825),
         mean = weighted_mean(one, two, ~first = one, ~second = two),
         points = border(W.from_int(4_000_000_000), W.from_int(3)),
+        reserved_pages = reservation(3, 2, 4, 8193, 4096),
         millimetres = F.to_int(metres *. 1000.0f64, ~rounding = Rounding.NearestEven),
         db = F.to_int(level, ~rounding = Rounding.NearestEven),
         millivolts = F.to_int(volts *. 1000.0f64, ~rounding = Rounding.NearestEven),

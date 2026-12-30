@@ -517,12 +517,13 @@ let test_arithmetic () =
   let source =
     "import Decimal as D\n\
      fun total(x) = D.(-x * x + x ^ 2)\n\
+     fun checked(x) = Int.(-x ^ (x + 1) div x mod 2)\n\
      main = Pair(total(0.5), D.(1.0))"
   in
   let snapshot = analyze ~unsaved:[ (main, source) ] main in
   ignore (program snapshot);
   let sites = Analysis.occurrences snapshot in
-  let target offset expected =
+  let target owner offset expected =
     let site =
       match Analysis.resolve sites ~path:main ~offset with
       | Some site -> site
@@ -530,15 +531,29 @@ let test_arithmetic () =
     in
     let at = site.definition in
     let text = Option.get (snapshot.source at.filename) in
-    check string "module" "midnite/Decimal.nite" at.filename;
+    check string "module" ("midnite/" ^ owner ^ ".nite") at.filename;
     check string "definition" expected
       (String.sub text at.span.start (at.span.stop - at.span.start))
   in
-  target (String.index_from source (String.index source '=') 'D') "Decimal";
-  target (String.rindex source 'D') "Decimal";
-  List.iter
-    (fun (mark, name) -> target (String.index source mark) name)
+  let operators owner first =
+    List.iter (fun (mark, name) ->
+        target owner (String.index_from source first mark) name)
+  in
+  let decimal = String.index_from source (String.index source '=') 'D' in
+  target "Decimal" decimal "Decimal";
+  target "Decimal" (String.rindex source 'D') "Decimal";
+  operators "Decimal" decimal
     [ ('-', "negate"); ('*', "multiply"); ('+', "add"); ('^', "power") ];
+  let integer = String.index source 'I' in
+  target "Int" integer "Int";
+  operators "Int" integer
+    [
+      ('-', "checked_negate");
+      ('^', "checked_power");
+      ('+', "checked_add");
+      ('d', "checked_div");
+      ('m', "checked_mod");
+    ];
   List.iter
     (fun (site : Analysis.occurrence) ->
       check bool "no synthetic binding" true
