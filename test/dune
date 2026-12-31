@@ -49,6 +49,7 @@
   Language/ArithmeticSafetyTest.nite
   Language/ConversionTest.nite
   Language/EqualityTest.nite
+  Language/Fractions.nite
   Language/IntegerTest.nite
   Language/LiteralTest.nite
   Language/RationalTest.nite
@@ -164,7 +165,7 @@
 
 (cram
  (applies_to cli)
- (deps Language/Evaluation.nite))
+ (deps Language/Evaluation.nite Language/Fractions.nite))
 
 (cram
  (applies_to docs)

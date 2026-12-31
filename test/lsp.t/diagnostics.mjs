@@ -52,6 +52,21 @@ await checking(async ({ open, change, save, publication }) => {
   assert.deepEqual(await publication(), { uri: main, version: 3, diagnostics: [] });
 });
 
+// A known nonzero argument at the call site doesn't protect the body.
+// Inserting a guard in the unsaved definition clears the divisor error.
+await checking(async ({ open, change, publication }) => {
+  const head = "fun share(total, count : Int) = ";
+  const line = head + "Some(total / count)";
+  open(main, line + "\nmain = share(19.99, 3)");
+  const [error] = (await publication()).diagnostics;
+  const divisor = line.lastIndexOf("count");
+  assert.deepEqual(error.range, range(0, divisor, divisor + 5));
+  assert.match(error.message, /the divisor of `\/` might be zero/);
+  assert.match(error.message, /check `count \/= 0` or use `Rational\.divide/);
+  change(main, 2, { range: range(0, head.length, head.length), text: "if count == 0 then None else " });
+  assert.deepEqual(await publication(), { uri: main, version: 2, diagnostics: [] });
+});
+
 // A burst of incomplete expressions ends with a type error, then a fix.
 // Neither the diagnostic nor its removal needs a save.
 await checking(async ({ open, change, publication }) => {

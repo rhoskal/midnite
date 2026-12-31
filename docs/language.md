@@ -460,6 +460,12 @@ terminating decimal when possible (`0.125`, `5.0`, `19.9`) and a reduced
 fraction otherwise. The result doesn't remember how many decimal places
 were written: `19.90` and `19.9` give the same number.
 
+A small value can still need a large fraction. Starting at zero and
+replacing `x` with `(x + 1) / 2` gives `1/2`, `3/4`, `7/8` and so on.
+The denominator doubles at every step. The result stays below one, but
+storing it takes more space and each step can cost more time. Midnite
+never rounds it to save space.
+
 `Rational.from_ratio(n, ~over = d)` takes two integers. For
 `Rational.divide(x, y)`, each operand can be an `Int` or a `Rational`.
 Both functions give `None` for a zero divisor. `Rational.power(x, ~exponent = n)`

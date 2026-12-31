@@ -1130,11 +1130,10 @@ export { helper, base, total, main };
   if (b === 0n) {
     throw new Error("mod by zero");
   }
+  if (b === 2n) return a & 1n;
   const remainder = a % b;
-  if (remainder !== 0n && (remainder < 0n) !== (b < 0n)) {
-    return remainder + b;
-  }
-  return remainder;
+  const adjust = b < 0n ? remainder > 0n : remainder < 0n;
+  return adjust ? remainder + b : remainder;
 }
 
 const main = $mod(7n, 2n);

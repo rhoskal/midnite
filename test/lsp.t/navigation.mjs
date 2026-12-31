@@ -161,6 +161,12 @@ await session(async ({ request, notify }) => {
     "fun found?(x, xs) = match xs with | [] -> False | y :: ys -> x == y or found?(x, ys) end",
     "fun repeat(step, n) = if n == 0 then A.timed(step) else repeat(step, n - 1)",
     "fun local?(x) = let fun again?(v) = v == v or again?(v) in again?(x)",
+    "fun half(x) = x / 2",
+    "exact = half(19.99)",
+    "whole = half(7)",
+    "fun tenth() = 0.1",
+    "binary : Float = tenth()",
+    "decimal = tenth()",
   ];
   const client = open("file:///unsaved%20project/Names.nite", names.join("\n"));
   const shown = async (line, name) => (await query("hover", client, line, names[line].indexOf(name))).contents.value;
@@ -185,6 +191,14 @@ await session(async ({ request, notify }) => {
   assert.equal(await shown(16, "found?(x, ys)"), await shown(16, "found?"));
   assert.equal(await shown(17, "repeat(step, n -"), await shown(17, "repeat"));
   assert.equal(await shown(18, "again?(v) in"), await shown(18, "again?"));
+  // Hover on the definition stays generic. Uses reflect the final context
+  // or default, even when the literal is in the function body.
+  assert.equal(await shown(19, "half"), "fun half(x : a) : Rational where a : Exact");
+  assert.equal(await shown(20, "half"), "fun half(x : Rational) : Rational");
+  assert.equal(await shown(21, "half"), "fun half(x : Int) : Rational");
+  assert.equal(await shown(22, "tenth"), "fun tenth() : a where a : Fractional");
+  assert.equal(await shown(23, "tenth"), "fun tenth() : Float");
+  assert.equal(await shown(24, "tenth"), "fun tenth() : Rational");
   assert.equal((await request(id++, "shutdown")).result, null);
   notify("exit");
 });

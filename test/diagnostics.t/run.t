@@ -127,6 +127,22 @@ A parse error can carry a hint.
   $ test -e parse_error.mjs
   [1]
 
+Point at the Int the hint suggests converting, not the price on the right.
+
+  $ cat > total.nite <<'EOF'
+  > quantity = 3
+  > price = 19.99
+  > main = quantity * price
+  > EOF
+  $ midnite check total.nite 2> total.txt
+  [123]
+  $ grep . total.txt
+  total.nite:3:8: error: `*` needs two numbers of the same type, but the left side is an Int and the right side is a Rational
+   3 | main = quantity * price
+     |        ^^^^^^^^
+  hint: convert this Int with `Int.to_rational(…)`
+  midnite: could not compile total.nite
+
 A result annotation cannot turn exact division into approximate division.
 
   $ midnite run slash.nite 2> slash.txt

@@ -1,0 +1,51 @@
+module Price exposing
+    ( each
+    , main
+    )
+
+import Cli
+import Console
+
+
+## Exact unit price for a positive count. Round only for display.
+##
+## ```
+## Price.each(19.99, ~count = 3) == Some(1999 / 300)
+## Price.each(5, ~count = 2) == Some(2.5)
+## Price.each(5, ~count = 0) == None
+## ```
+fun each(total, ~count : Int) =
+    if count > 0 then
+        Some(total / count)
+    else
+        None
+
+
+fun read(args) =
+    match args with
+    | [amount, units] ->
+        let
+            Some(total) <- String.to_rational(amount)
+            Some(count) <- String.to_int(units)
+        in
+        each(total, ~count)
+    | _ -> None
+    end
+
+
+fun start() =
+    match read(Cli.arguments()) with
+    | None -> Cli.Failure("Expected a total and a positive count.")
+    | Some(price) ->
+        let
+            exact = Rational.to_string(price)
+            rounded = Rational.format(price, ~places = 2, ~mode = Rounding.NearestEven)
+        in
+        match Console.write_line(exact <> " per unit; to cents: " <> rounded) with
+        | Ok(Unit) -> Cli.Success
+        | Err(_) -> Cli.Failure("Cannot write the price.")
+        end
+    end
+
+
+main = Cli.program(start)

@@ -3,16 +3,14 @@ module Language.RationalTest exposing
     , cancellation
     , comparisons
     , division
+    , growth
     , normalisation
     , powers
     )
 
+import Language.Fractions as Fractions exposing (parts)
 import Order
 import Test
-
-
-fun parts(value) =
-    Pair(Rational.numerator(value), Rational.denominator(value))
 
 
 fun normalisation() =
@@ -79,6 +77,18 @@ fun arithmetic() =
                 ]
             )
     )
+
+
+# Every step halves the distance to one. Even after that distance is
+# too small for a Float, subtracting in either direction recovers it.
+fun growth() =
+    let
+        steps = 4096
+        scale = 2 ^ steps
+        x = Fractions.halfway(steps, 0)
+    in
+    [parts(x), parts(1 - x), parts(x - 1)]
+    |> Test.equal(~expected = [Pair(scale - 1, scale), Pair(1, scale), Pair(-1, scale)])
 
 
 fun cancellation() =

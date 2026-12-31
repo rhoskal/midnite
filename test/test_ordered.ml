@@ -380,6 +380,7 @@ let examples () =
       "Language/ArithmeticTest.nite";
       "Language/ArithmeticSafetyTest.nite";
       "Language/ConversionTest.nite";
+      "Language/Fractions.nite";
       "Language/LiteralTest.nite";
       "cli.t/loop.nite";
       "cli.t/evidence/functions.nite";

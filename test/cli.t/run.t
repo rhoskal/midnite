@@ -114,6 +114,13 @@ would be too large to store.
   $ midnite run exact.nite
   [9223372036854775807, 1, 1267650600228229401496703205376]
 
+Pass opaque fractions through JavaScript. Check both parts after a million
+small steps and after repeated halving has grown the denominator to 2^65536.
+
+  $ midnite build ../Language/Fractions.nite -o fractions.mjs
+  Compiled ../Language/Fractions.nite to fractions.mjs
+  $ node --input-type=module < rational_limits.mjs
+
 A binding evaluates its right side even if nothing uses the answer.
 Failure in the pure local call comes before the callback.
 

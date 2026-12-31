@@ -93,18 +93,28 @@ fun negate(value : Rational) : Rational =
 ## ```
 fun add(left : Rational, right : Rational) : Rational =
     let
-        # Use the least common denominator. Only the shared factor of
-        # the original denominators can still divide the new numerator.
+        a = numerator(left)
         b = denominator(left)
+        c = numerator(right)
         d = denominator(right)
-        common = gcd(b, d)
-        assert common > 0
-        scale = b div common
-        n = numerator(left) * (d div common) + numerator(right) * scale
-        factor = gcd(n, common)
-        assert factor > 0
     in
-    reduced(n div factor, ~over = scale * (d div factor))
+    # Adding a whole number preserves the reduced denominator.
+    if d == 1 then
+        reduced(a + c * b, ~over = b)
+    else if b == 1 then
+        reduced(a * d + c, ~over = d)
+    else
+        let
+            # With the least common denominator, any remaining factor
+            # to cancel must divide gcd(b, d).
+            common = gcd(b, d)
+            assert common > 0
+            scale = b div common
+            n = a * (d div common) + c * scale
+            factor = gcd(n, common)
+            assert factor > 0
+        in
+        reduced(n div factor, ~over = scale * (d div factor))
 
 
 ## Subtract the right value from the left.

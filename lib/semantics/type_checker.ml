@@ -4693,28 +4693,41 @@ let require_number env symbol need (operand : Ast.expr) ty =
                 (Printf.sprintf "`%s` needs %s, but this is %s" symbol what
                    (a ty))))
 
-let mixed_numbers env op (left : Ast.expr) expected (right : Ast.expr) actual
-    unmet =
-  let a = describing [ expected; actual ] in
-  (* Prefer converting the integer, even on the left. A decimal that is
-     still open can keep its exact default. *)
-  let l = Types.for_diagnostic expected and r = Types.for_diagnostic actual in
-  let hint =
+let different_operands env op (left : Ast.expr) left_type (right : Ast.expr)
+    right_type unmet =
+  let a = describing [ left_type; right_type ] in
+  let arithmetic = rule_of op = Preserving in
+  let action =
+    if arithmetic then "needs two numbers" else "compares two values"
+  in
+  (* Mark the operand the hint would change, even when it's on the left.
+     Prefer converting an integer to rounding a decimal. *)
+  let l = Types.for_diagnostic left_type
+  and r = Types.for_diagnostic right_type in
+  let at, hint =
     match (l, r) with
     | Int, (Rational | Float) | Rational, Float ->
-        conversion_hint left ~expected:r ~actual:l
+        (left, conversion_hint left ~expected:r ~actual:l)
+    | (Rational | Float), Int | Float, Rational ->
+        (right, conversion_hint right ~expected:l ~actual:r)
+    | _ when arithmetic ->
+        ( right,
+          mismatch_hint env right unmet ~expected:left_type ~actual:right_type
+        )
     | _ ->
-        first_hint
-          [
-            conversion_hint right ~expected:l ~actual:r;
-            mismatch_hint env right unmet ~expected ~actual;
-          ]
+        ( right,
+          first_hint
+            [
+              unmet;
+              quotes_hint right ~expected:left_type ~actual:right_type;
+              quotes_hint left ~expected:right_type ~actual:left_type;
+            ] )
   in
-  Diagnostics.fail right.location ?hint
+  Diagnostics.fail at.location ?hint
     (Printf.sprintf
-       "`%s` needs two numbers of the same type, but the left side is %s and \
-        the right side is %s"
-       (Ast.binary_op_symbol op) (a expected) (a actual))
+       "`%s` %s of the same type, but the left side is %s and the right side \
+        is %s"
+       (Ast.binary_op_symbol op) action (a left_type) (a right_type))
 
 (* The type of [expr]. Anything not known yet is a variable that later uses
    solve.
@@ -5046,7 +5059,7 @@ and infer_binary env (whole : Ast.expr) op (left : Ast.expr) (right : Ast.expr)
       | _ ->
           let other = number Numeric right in
           unify_at env right.location ~expected:base ~actual:other
-            ~otherwise:(mixed_numbers env op left base right other));
+            ~otherwise:(different_operands env op left base right other));
       Core.operate env.core whole
         (Preserve (representation env left.location base));
       base
@@ -5188,20 +5201,7 @@ and infer_binary env (whole : Ast.expr) op (left : Ast.expr) (right : Ast.expr)
          common type inferred at a call to [same?(x, y) = x == y]. *)
       let compared = joined env left.location left_type in
       unify_at env right.location ~expected:compared ~actual:right_type
-        ~otherwise:(fun unmet ->
-          let a = describing [ left_type; right_type ] in
-          Diagnostics.fail right.location
-            ?hint:
-              (first_hint
-                 [
-                   unmet;
-                   quotes_hint right ~expected:left_type ~actual:right_type;
-                   quotes_hint left ~expected:right_type ~actual:left_type;
-                 ])
-            (Printf.sprintf
-               "`%s` compares two values of the same type, but the left side \
-                is %s and the right side is %s"
-               symbol (a left_type) (a right_type)));
+        ~otherwise:(different_operands env op left left_type right right_type);
       (* If the left side was unknown until now, the right side is what says
          what is compared. *)
       check_comparable env op right compared;

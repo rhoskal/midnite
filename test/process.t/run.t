@@ -78,6 +78,29 @@ invalid value are different answers.
   $ NO_COLOR=1 midnite run command/lookup.nite --allow-env=X=Y 2>&1 | grep '^midnite:'
   midnite: option '--allow-env': expected a non-empty UTF-8 name without '='
 
+The same command accepts exact decimal input at the terminal and both
+integer and decimal totals in its examples. Only the price in cents rounds.
+An invalid amount or a count of zero is a command failure, not a crash.
+
+  $ midnite test command/Price.nite
+  The 3 examples of command/Price.nite are `True`
+  $ midnite docs command/Price.nite --format markdown -o prices
+  Documented command/Price.nite in prices
+  $ grep '^fun each' prices/Price.md
+  fun each(total : a, ~count : Int) : Option<Rational> where a : Exact
+  $ midnite run command/Price.nite -- 19.99 3
+  1999/300 per unit; to cents: 6.66
+  $ midnite run command/Price.nite -- 5.01 2
+  2.505 per unit; to cents: 2.50
+  $ midnite run command/Price.nite -- 9007199254740993.03 2
+  4503599627370496.515 per unit; to cents: 4503599627370496.52
+  $ midnite run command/Price.nite -- 19.99 0
+  Expected a total and a positive count.
+  [1]
+  $ midnite run command/Price.nite -- 1/0 2
+  Expected a total and a positive count.
+  [1]
+
 File and environment operations share a channel, not grants or answers.
 
   $ cat > grants.nite <<'EOF'

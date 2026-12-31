@@ -142,6 +142,24 @@ let test_constraints () =
   check bool "the type, not just its module" true
     ((item "NonZero" divisor).kind = Type)
 
+let test_numbers () =
+  let divide = item "divide" (inspect "main = Rational.div$") in
+  check (option string) "independent exact operands"
+    (Some
+       "fun divide(left : a, right : b) : Option<Rational> where a : Exact, b \
+        : Exact")
+    divide.detail;
+  let price = "main = 19.99 / 3 |> Rational.format(~places = 2, " in
+  let mode = inspect (price ^ "$") in
+  only [ "~mode" ] mode;
+  check string "formatting requires an explicit policy"
+    "fun format(value : Rational, ~places : Int, ~mode : Rounding.Mode) : \
+     String"
+    (signature mode).label;
+  only
+    [ "NearestAway"; "NearestEven"; "NearestTiesPositive" ]
+    (inspect (price ^ "~mode = Rounding.Ne$"))
+
 let test_scopes () =
   let block =
     {|fun outer(arg, _) =
@@ -385,6 +403,7 @@ let () =
             test_members;
           test_case "imports, defaults and exposing" `Quick test_imports;
           test_case "constraints in a where clause" `Quick test_constraints;
+          test_case "exact division and rounding modes" `Quick test_numbers;
           test_case "lexical scopes in unfinished code" `Quick test_scopes;
           test_case "token ranges, comments and literals" `Quick test_cursor;
           test_case "only the imports of the library module" `Quick test_library;

@@ -1794,8 +1794,8 @@ let () =
             (accepts "Float" "main : Float = 0x10 + 1.0");
           test_case "a hexadecimal Int cannot become a Float" `Quick
             (rejects
-               "3:12: `+` needs two numbers of the same type, but the left \
-                side is an Int and the right side is a Float"
+               "3:8: `+` needs two numbers of the same type, but the left side \
+                is an Int and the right side is a Float"
                "n = 0x10\nf : Float = 1\nmain = n + f");
           test_case "don't suggest a rounded or invalid Float literal" `Quick
             (fun () ->
@@ -1841,8 +1841,8 @@ let () =
                "main = 1 + True");
           test_case "a decimal beside an Int" `Quick
             (rejects
-               "2:12: `+` needs two numbers of the same type, but the left \
-                side is an Int and the right side is a Rational or Float"
+               "2:8: `+` needs two numbers of the same type, but the left side \
+                is an Int and the right side is a Rational or Float"
                "n = 1\nmain = n + 2.5");
           test_case "arithmetic on a decimal and an integer literal" `Quick
             (accepts "Rational" "main = 1.5 * 2");
@@ -1867,7 +1867,7 @@ let () =
                "main = 1 == True");
           test_case "ordering across types" `Quick
             (rejects
-               "3:12: `<` compares two values of the same type, but the left \
+               "3:8: `<` compares two values of the same type, but the left \
                 side is an Int and the right side is a Float"
                "i = 1\nf : Float = 2.0\nmain = i < f");
           test_case "ordering of bools" `Quick
@@ -1910,6 +1910,17 @@ let () =
           test_case "keep a decimal exact beside an integer value" `Quick
             (hints "convert this Int with `Int.to_rational(…)`"
                "count = 3\nmain = count * 19.99");
+          test_case "compare a quantity with a fraction in either order" `Quick
+            (fun () ->
+              List.iter
+                (fun comparison ->
+                  hints "convert this Int with `Int.to_rational(…)`"
+                    ("n = 1\nq = 1 / 3\nmain = " ^ comparison)
+                    ())
+                [ "n == q"; "q < n" ]);
+          test_case "point at the exact division beside a Float" `Quick
+            (hints "`/` gives a Rational; use `/.` for a Float"
+               "x : Float = 0.5\nmain = (1 / 3) * x");
           test_case "a Float result doesn't select approximate division" `Quick
             (hints "`/` gives a Rational; use `/.` for a Float"
                "main : Float = 1 / 3");
@@ -10084,8 +10095,8 @@ main = Pair(Pair(i / q, q / i), Pair(i /. f, f /. q))|});
                "price = 1.5\nquantity = 2\nmain = price * quantity");
           test_case "neither exact nor approximate values promote" `Quick
             (rejects
-               "3:12: `-` needs two numbers of the same type, but the left \
-                side is a Rational and the right side is a Float"
+               "3:8: `-` needs two numbers of the same type, but the left side \
+                is a Rational and the right side is a Float"
                "q = 1.0\nx : Float = 2\nmain = q - x");
           test_case "two independent promises don't guarantee one type" `Quick
             (rejects

@@ -2,6 +2,7 @@ module Language.IntegerTest exposing
     ( adjacent
     , arithmetic
     , division
+    , parity
     , patterns
     , powers
     )
@@ -57,6 +58,15 @@ fun division() =
             , Pair(n, 0)
             ]
     )
+
+
+fun parity() =
+    let
+        even = 2 ^ 4096
+        odd = even + 1
+    in
+    [even mod 2, -even mod 2, odd mod 2, -odd mod 2, odd mod -2, -odd mod -2]
+    |> Test.equal(~expected = [0, 0, 1, 1, -1, -1])
 
 
 fun patterns() =

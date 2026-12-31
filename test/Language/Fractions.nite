@@ -1,0 +1,31 @@
+module Language.Fractions exposing
+    ( add_cents
+    , halfway
+    , parts
+    , whole
+    )
+
+
+# The denominator always divides 100 when starting at zero.
+fun add_cents(n : Int, x : Rational) =
+    if n <= 0 then
+        x
+    else
+        add_cents(n - 1, x + 0.01)
+
+
+# From one the value is fixed. From zero the denominator doubles each turn.
+fun halfway(n : Int, x : Rational) =
+    if n <= 0 then
+        x
+    else
+        halfway(n - 1, (x + 1) / 2)
+
+
+# A caller needn't know how the backend represents a Rational.
+fun whole(n) =
+    Int.to_rational(n)
+
+
+fun parts(x) =
+    Pair(Rational.numerator(x), Rational.denominator(x))

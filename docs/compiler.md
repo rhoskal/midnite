@@ -353,7 +353,12 @@ changes. The same applies to generated provider names.
 - Keep [`Rational` arithmetic and comparisons](../test/Language/RationalTest.nite)
   exact. The numerator and denominator in lowest terms are observable, not
   the storage layout. Neither reading a decimal nor printing a fraction
-  should go through a `Float`.
+  should go through a `Float`. Compare [two loops](../test/Language/Fractions.nite):
+  adding cents from zero keeps the denominator at most 100. Replacing `x`
+  with `(x + 1) / 2` from zero needs `n` bits for the numerator and `n + 1`
+  for the denominator after `n` steps. The stack stays flat, but copying
+  those bits every turn is quadratic work. Start at one to hold both sizes
+  fixed without changing the loop.
 - Check [arithmetic preconditions](language.md#checking-divisors-and-exponents)
   on resolved types and bindings. Proofs don't select a representation.
   A [validated divisor](../test/Language/ArithmeticSafetyTest.nite) can
@@ -378,6 +383,14 @@ changes. The same applies to generated provider names.
   Check construction costs separately. Copying the whole UTF-8 prefix at
   every append in [`Json.quoted`](../stdlib/Json.nite) would copy about 20 GB
   for the CLI test's 100,000 moons, just 400 KB of text.
+
+To [time the fraction loops](../test/cli.t/rational_limits.mjs) on Node.js,
+measure the compiled calls separately from startup and checking the answers:
+
+```sh
+midnite build test/Language/Fractions.nite -o _build/costs/fractions.mjs
+(cd _build/costs && node --input-type=module - --measure) < test/cli.t/rational_limits.mjs
+```
 
 ## Predictable space
 
