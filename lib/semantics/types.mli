@@ -30,6 +30,9 @@ type need =
   | Eq  (** Its values support equality and inequality tests. *)
   | Comparable
       (** Its values have an order. A type with an order has [Eq] as well. *)
+  | Numeric  (** Integer literals, including in generic code. *)
+  | Exact  (** A numeric type without rounding: [Int] or [Rational]. *)
+  | Fractional  (** Decimal-point literals: [Rational] or [Float]. *)
   | Custom of string  (** A constraint declared in Midnite, by name. *)
 
 val constraint_name : need -> string
@@ -62,10 +65,10 @@ type supply
 val supply : unit -> supply
 (** Start numbering variables for one check. *)
 
-type parameter = private { number : int; needs : need list }
-(** The identity and constraints of an ordinary variable. Moving a variable to
-    another level or quantifying it keeps its number. Each instantiation gets a
-    fresh number in the caller's file. *)
+type parameter = private { number : int; needs : need list; rank : int }
+(** The identity, constraints and union rank of an ordinary variable. Moving a
+    variable to another level or quantifying it keeps its number. Each
+    instantiation gets a fresh number in the caller's file. *)
 
 type t =
   | Int
@@ -127,12 +130,18 @@ val rigid : supply -> level:int -> owner:string -> string -> t
     introduced by [owner], with no need until {!add_need} states one. *)
 
 val operations : need -> need list
-(** The operation itself followed by the others it promises on the same type. In
+(** The constraint itself followed by those it implies on the same type. In
     particular [Comparable] promises an order and an independent equality. *)
 
 val covers : need list -> need -> bool
 (** [covers held need] is whether a type that is known to meet [held] meets
-    [need] as well: [Comparable] covers [Eq], and each need covers itself. *)
+    [need] as well: [Comparable] covers [Eq], [Exact] and [Fractional] cover
+    [Numeric], and each need covers itself. *)
+
+val numeric_default : t -> t option
+(** The candidate for an unsolved numeric variable: [Rational] if it requires
+    [Fractional], otherwise [Int]. The caller must check all other constraints
+    and must not default variables eligible for generalization. *)
 
 val resolve : t -> t
 (** [resolve ty] is [ty] as far as it is known: a solved variable is replaced by
@@ -140,9 +149,15 @@ val resolve : t -> t
     parameters and the result of a function type, and the arguments of a named
     type, may still be solved variables. *)
 
-val fully_known : t -> bool
+val for_diagnostic : t -> t
+(** Show otherwise undetermined numeric parts at their defaults, without solving
+    them. Variables with custom prerequisites stay open. *)
+
+val fully_known : ?numeric_defaults:bool -> t -> bool
 (** No unsolved variables or inferred invocation rows remain, including inside
-    nested functions. Rigid and quantified variables count as known. *)
+    nested functions. Rigid and quantified variables count as known. For
+    diagnostic locations, [~numeric_defaults:true] checks the type as it would
+    appear in {!for_diagnostic} without copying it. *)
 
 val distinct : level:int -> t -> t
 (** [distinct ~level ty] has the same ordinary type as [ty], but can have

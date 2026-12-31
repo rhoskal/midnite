@@ -144,7 +144,9 @@ let exclusive n =
     let bindings = join n "\n" (fun i -> Printf.sprintf "%s = f(%d)" (x i) i) in
     "let\n" ^ bindings ^ "\nin " ^ join n " + " x
   in
-  make ("fun many(f, flag) = if flag then " ^ arm "x" ^ " else " ^ arm "y")
+  make
+    ("fun many(f : (Int) uses e -> Int, flag) = if flag then " ^ arm "x"
+   ^ " else " ^ arm "y")
 
 let reuse () =
   let expect n d = check int "slot count" n (width d) in
@@ -213,8 +215,9 @@ let nested left n =
   in
   let exits = if left then join n "" (fun _ -> " else f(1)") else "" in
   make
-    (Printf.sprintf "fun many(f) = let\n%s\nin 1 + (%s%s%s)" bindings tests
-       (join n " + " x) exits)
+    (Printf.sprintf
+       "fun many(f : (Int) uses e -> Int) = let\n%s\nin 1 + (%s%s%s)" bindings
+       tests (join n " + " x) exits)
 
 let growth generate () =
   verify (generate 12);

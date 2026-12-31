@@ -303,7 +303,7 @@ let test_binding_identity () =
 let check_identifiers (snapshot : Analysis.t) paths =
   let sites = Analysis.occurrences snapshot in
   let builtins =
-    ("Eq" :: Type_checker.builtin_type_names)
+    Type_checker.builtin_constraint_names @ Type_checker.builtin_type_names
     @ Type_checker.builtin_constructor_names
   in
   let scan path =

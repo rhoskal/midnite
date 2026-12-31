@@ -27,7 +27,7 @@ with the written one, including through a generic call after a suspension.
   # invariant: row
   # derives Eq where value : Comparable
   $ midnite check client.nite
-  fun check(low : Int, high : Int, row : Pair<Int, a>) : List<Bool>
+  fun check(low : a, high : a, row : Pair<a, b>) : List<Bool> where a : Numeric, a : Comparable
   fun again?(x : Filter<a, b>, y : Filter<a, b>, pause : () uses e -> Unit) uses e : Bool where b : Comparable
   main : Pair<List<List<Bool>>, Bool>
   $ midnite run client.nite

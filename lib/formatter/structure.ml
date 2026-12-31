@@ -57,8 +57,8 @@ let bound = function
 let rec pattern p =
   at
     (match p.node with
-    | (PatternWildcard | PatternInt _ | PatternString _ | PatternChar _) as p ->
-        p
+    | (PatternWildcard | PatternString _ | PatternChar _) as p -> p
+    | PatternNumber n -> PatternNumber (name n)
     | PatternName n -> PatternName (name n)
     | PatternPrefix (s, rest) -> PatternPrefix (s, pattern rest)
     | PatternList ps -> PatternList (List.map pattern ps)
@@ -75,7 +75,8 @@ and part = function
 let rec expr e =
   at
     (match e.node with
-    | (Int _ | Float _ | String _ | Char _) as e -> e
+    | Number n -> Number (name n)
+    | (String _ | Char _) as e -> e
     | Var n -> Var (name n)
     | Constructor n -> Constructor (name n)
     | QualifiedVar q -> QualifiedVar (qualified q)

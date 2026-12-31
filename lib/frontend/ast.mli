@@ -25,10 +25,8 @@ type doc = {
     {!Doc_comment} tells its parts. *)
 
 type unary_op =
-  | Negate  (** [-x] on an [Int] *)
-  | NegateFloat
-      (** [-.x] on a [Float]; also a [-] written in front of a [Float] literal,
-          as in [-1.5] *)
+  | Negate  (** [-x] on an [Int], or a sign on a numeric literal. *)
+  | NegateFloat  (** [-.x] on a [Float]. *)
   | Not  (** [not x] on a [Bool] *)
 
 type binary_op =
@@ -88,17 +86,23 @@ type type_expr_node =
 
 and type_expr = type_expr_node located
 
-type integer = { spelling : string; value : Z.t }
-(** The original digits, including any prefix and separators, and the exact
-    integer they denote. A minus belongs to both only in a pattern. In an
-    expression it is a separate [Unary] operator. *)
+type number =
+  | Integer of { spelling : string; value : Z.t }
+  | Decimal of string
+      (** The original digits, including any prefix, separators, point and
+          exponent. Keep an integer's exact value too. A minus belongs to the
+          number only in a pattern. In an expression it is a separate [Unary]
+          operator. *)
+
+val number_source : number -> string
+(** The literal as written, without whitespace after a pattern's minus. *)
 
 (** What a branch of a [match] takes apart, or a binding of a [let] block that
     has a pattern on its left. *)
 type pattern_node =
   | PatternWildcard  (** [_]: matches anything and names nothing. *)
   | PatternName of string located  (** A name: matches anything and names it. *)
-  | PatternInt of integer  (** An [Int] literal, such as [0] or [-1]. *)
+  | PatternNumber of number located  (** A literal such as [0] or [-1.5]. *)
   | PatternString of string
       (** A [String] literal, given as the text it stands for. *)
   | PatternChar of Uchar.t
@@ -134,8 +138,7 @@ and pattern_argument =
 
 (** Represents the structure of expressions before location annotation. *)
 type expr_node =
-  | Int of integer  (** An integer literal, without a sign. *)
-  | Float of float
+  | Number of number located  (** A numeric literal, without a sign. *)
   | String of string
       (** A string literal, given as the text it stands for, in UTF-8. *)
   | Char of Uchar.t

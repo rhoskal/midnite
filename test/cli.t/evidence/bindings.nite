@@ -26,7 +26,8 @@ main =
   , report(Tagged(4)) == Text("scores")
   # Char and Float can be the very same number in JavaScript.
   , encode('A') == Text("A")
-  , encode(65.0) == Text("65.0")
+  , encode(code) == Text("65.0")
   ]
 
+code : Float = 65.0
 title = "scores"

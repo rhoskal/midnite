@@ -64,6 +64,9 @@ let supplied = function
 let rec argument (arg : Evidence.argument) =
   match arg with
   | Bound id -> evidence id
+  | Representation Integers -> "Numeric Int"
+  | Representation Rationals -> "Numeric Rational"
+  | Representation Floats -> "Numeric Float"
   | Primitive -> "primitive"
   | Rational_order -> "Comparable Rational"
   | Equal ty -> (
@@ -208,8 +211,11 @@ let ordered (file : Type_checker.checked) decl =
     contract call.invocation wait
   in
   let list f xs = String.concat ", " (List.map f xs) in
-  let literal = function
+  let literal (value : literal) =
+    match value with
     | Int n -> Z.to_string n
+    | Rational n -> Q.to_string n ^ " : Rational"
+    | Generic n -> Q.to_string n.rational ^ " via " ^ evidence n.parameter
     | Float n -> string_of_float n
     | String s -> Printf.sprintf "%S" s
     | Char c -> Printf.sprintf "U+%04X" (Uchar.to_int c)
@@ -228,7 +234,8 @@ let ordered (file : Type_checker.checked) decl =
   let rec pattern = function
     | Wildcard -> "_"
     | Name b -> binding b
-    | Constant x -> literal x
+    | Constant (x, equal) ->
+        literal x ^ supplied (List.map argument (Option.to_list equal))
     | Prefix (s, rest) -> Printf.sprintf "%S <> %s" s (pattern rest)
     | Cons (a, b) -> pattern a ^ " :: " ^ pattern b
     | List_pattern xs -> "[" ^ list pattern xs ^ "]"

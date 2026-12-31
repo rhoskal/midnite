@@ -33,7 +33,7 @@ let wrap equality order given =
     (function
       | Eq -> offered equality
       | Comparable -> offered order
-      | Custom _ -> assert false)
+      | Numeric | Exact | Fractional | Custom _ -> assert false)
     [ Eq; Comparable ]
 
 (* End can hold an element, a box, a box of boxes, ... . Follow all those

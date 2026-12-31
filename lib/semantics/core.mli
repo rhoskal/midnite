@@ -113,6 +113,13 @@ val comparison : t -> Ast.expr -> Evidence.argument option
 (** The equality or order selected for this operator. [None] for a scalar
     instruction. A missing use raises [Not_found]. *)
 
+val number : t -> Ast.number Ast.located -> Literal.t
+(** The value of a numeric token, or its alternatives in generic code. *)
+
+val pattern_number :
+  t -> Ast.number Ast.located -> Literal.t * Evidence.argument option
+(** A numeric pattern and the equality selected for it, as in {!comparison}. *)
+
 val provider : t -> string Ast.located -> int list * reference
 (** At [f] in [implement ... = f], the evidence parameters of the implementation
     and the use of [f]. They need not take the same evidence. *)
@@ -180,6 +187,18 @@ val construct :
 
 val compare_with : pending -> Ast.expr -> Evidence.use -> unit
 (** Associate a comparison operator with its request for equality or order. *)
+
+val record_number :
+  pending ->
+  Ast.number Ast.located ->
+  Types.t ->
+  representation:Evidence.use ->
+  equal:Evidence.use ->
+  unit
+(** Remember a numeric literal and, in patterns, the equality it needs. *)
+
+val pattern_key : pending -> Ast.number Ast.located -> Q.t
+(** The key for a numeric pattern when checking coverage after inference. *)
 
 val field : pending -> string Ast.located -> int -> unit
 (** Record the position once the constructor is known. *)

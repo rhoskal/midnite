@@ -10,7 +10,7 @@ fun first(list) =
   | x :: _ -> Some(x)
   end
 
-fun or_zero(result) =
+fun or_zero(result) : Int =
   match result with
   | Ok(value) -> value
   | Err(_) -> 0

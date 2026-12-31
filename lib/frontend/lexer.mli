@@ -10,15 +10,14 @@
     The lexer never fails. Input it cannot make sense of becomes a [Token.Error]
     token carrying a message, and lexing continues after it.
 
-    A number is an [Int] token or a [Float] token that holds its value. [0b101],
-    [0o17] and [0x1F] are [Int]s in binary, octal and hexadecimal, and [1.5e-3]
-    is a [Float] with an exponent. Integers have no fixed width. A number with a
-    mistake in it is one error token: a digit outside its base, letters right
-    after it, an underscore that is not between two digits, or a [Float] that is
-    beyond the largest one or too small to tell from zero. So is a number with
-    an uppercase prefix or a point after a prefix, as in [0B101], [0O17], [0X1F]
-    and [0x1.8], and an exponent as the language does not write it, [1e3],
-    [1.0E3], [1.0e+3] and [1.0e], each with what to write instead.
+    A number is an [Int] token with its exact magnitude or a [Decimal] token
+    with its original digits. [0b101], [0o17] and [0x1F] are integers in binary,
+    octal and hexadecimal, and [1.5e-3] is a decimal with an exponent. A number
+    with a mistake in it is one error token: a digit outside its base, letters
+    right after it or an underscore that is not between two digits. So is one
+    with an uppercase prefix or a point after a prefix, as in [0B101], [0O17],
+    [0X1F] and [0x1.8], and an exponent as the language does not write it,
+    [1e3], [1.0E3], [1.0e+3] and [1.0e], each with what to write instead.
 
     A string literal is one token that holds the text its escapes stand for. In
     a multiline string the lexer removes the indentation of the closing triple

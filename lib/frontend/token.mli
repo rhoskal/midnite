@@ -8,9 +8,9 @@ type token_kind =
   | Int of Z.t
       (** The exact magnitude of an integer literal such as [42], [1_000],
           [0b101], [0o17] or [0x1F]. A minus is always a separate token. *)
-  | Float of float
-      (** A float literal such as [3.14] or, with an exponent, [1.5e-3]. The
-          payload is a number, and never an infinite one. *)
+  | Decimal
+      (** A literal with a point, such as [3.14] or [1.5e-3]. Keep the lexeme
+          intact: its type decides whether to round it. *)
   | String of string
       (** A string literal such as ["hello"]. The payload is the text it stands
           for, as UTF-8, with every escape replaced by its character. *)

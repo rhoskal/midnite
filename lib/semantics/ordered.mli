@@ -21,11 +21,8 @@ val name_type : name -> Core.ty
 type 'a typed = private { node : 'a; typ : Core.ty; location : Location.t }
 (** The type at this use, not necessarily the type at the definition. *)
 
-type literal =
-  | Int of Z.t  (** The exact integer, signed in a pattern. *)
-  | Float of float
-  | Char of Uchar.t
-  | String of string
+type literal = Literal.t
+(** A resolved literal, possibly reading a representation parameter. *)
 
 type operand =
   | Literal of literal
@@ -55,14 +52,21 @@ val target_type : target -> Core.ty
 type pattern =
   | Wildcard
   | Name of Core.binding
-  | Constant of literal
+  | Constant of literal * Evidence.argument option
+      (** The same equality as for an expression comparison. *)
   | Prefix of string * pattern
   | List_pattern of pattern list
   | Cons of pattern * pattern
   | Constructed of Core.constructor * pattern list
 
-val fold_bindings : ('a -> Core.binding -> 'a) -> 'a -> pattern -> 'a
-(** Visit the names introduced on matching a pattern, in order. *)
+val fold_bindings :
+  ?constant:('a -> literal -> Evidence.argument option -> 'a) ->
+  ('a -> Core.binding -> 'a) ->
+  'a ->
+  pattern ->
+  'a
+(** Visit the names introduced on matching a pattern, in order. [constant]
+    visits the inputs needed to test a literal. *)
 
 type body = private
   | Bind of name * operation typed * body

@@ -315,6 +315,16 @@ work the same way. Their field comparisons can transfer control even through
 another module's type parameter. This needs no run-time inspection of the
 representation of an unknown type.
 
+A [numeric parameter](language.md#numeric-constraints) supplies a choice of
+representation. `Exact` and `Fractional` restrict that choice, not the
+number of arguments. Resolve the original digits once the type is known;
+for a generic literal, keep the possible values and select at the call's
+representation. A numeric pattern needs equality too. In the
+[literal tests](../test/Language/LiteralTest.nite), `later` swaps two
+parameters across a wait and the returned closure needs both choices and
+both equalities. `which` distinguishes decimals that round together only
+when called at an exact type.
+
 For an [opaque type](language.md#giving-an-opaque-type-equality), use the
 owner's `Eq` declaration even in the owner's own code. Pass just the
 operations requested by that declaration. How a parameter occurs in
@@ -342,8 +352,10 @@ changes. The same applies to generated provider names.
   exact. The numerator and denominator in lowest terms are observable, not
   the storage layout. Neither reading a decimal nor printing a fraction
   should go through a `Float`.
-- Aim for binary64 `Float`. Specify rounding, powers and printing where
-  differences matter; binary64 alone doesn't settle them. An ordering tie
+- Round decimal-point literals in `Float` contexts directly to binary64,
+  nearest with ties to even. Preserve negative zero. An integer literal must
+  need no rounding. Specify powers and printing where differences matter;
+  binary64 alone doesn't settle them. An ordering tie
   doesn't imply [structural equality](language.md#comparing), even for two
   references to the same [reading containing `NaN`](../test/Library/OrderingTest.nite).
   Don't skip a comparison on the strength of sharing storage.

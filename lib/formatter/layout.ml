@@ -297,7 +297,7 @@ let rec pattern c (p : pattern) =
       match p.node with
       | PatternWildcard | PatternName _ | PatternString _ | PatternChar _ ->
           next c
-      | PatternInt _ -> number c
+      | PatternNumber _ -> number c
       | PatternPrefix (_, rest) ->
           (* The tree holds the prefix text but not the literal's own span. *)
           let head =
@@ -355,8 +355,7 @@ let arms c head print branches =
 let rec expr c (e : expr) =
   parentheses c e.location (fun () ->
       match e.node with
-      | Int _ -> number c
-      | Float _ | Char _ | String _ | Var _ | Constructor _ -> next c
+      | Number _ | Char _ | String _ | Var _ | Constructor _ -> next c
       | QualifiedVar q | QualifiedConstructor q -> qualified c q
       | List items -> brackets c (expr c) items
       | Unary (op, x) ->

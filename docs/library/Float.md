@@ -2,9 +2,13 @@
 
 A `Float` as a value of another type: an `Int` or a `String`.
 
-The arithmetic of a `Float` is in the operators with a dot: `+.`, `-.`,
-`*.`, `/.` and `^.`. Converting a `Float` to an `Int` stops the program
-if it is infinite or not a number. Every finite `Float` can be rounded.
+Use the dotted operators (`+.`, `-.`, `*.`, `/.`, `^.`) for binary64
+arithmetic. When an annotation, operator or function asks for a `Float`,
+a literal with a decimal point rounds to the nearest `Float`, with ties
+to even. An integer literal must fit exactly.
+
+Converting a `Float` to an `Int` stops the program if it is infinite or
+not a number. Every finite `Float` can be rounded.
 
 - `ceiling`: The nearest `Int` at or above the number.
 - `floor`: The nearest `Int` at or below the number.

@@ -39,11 +39,14 @@
 
     Constraints add leading arguments, one per promised operation. A function
     passed as a value binds those arguments first. [Comparable] promises both
-    comparison and equality. An implementation can use other implementations,
-    even in a module reached only through an imported signature. A constrained
-    function has only an internal export, prefixed with [$generic$]. A
-    JavaScript caller can use a Midnite wrapper that fixes the constrained types
-    instead. Values alone do not identify an implementation.
+    comparison and equality. A numeric constraint supplies the representation
+    for generic literals; a numeric pattern uses equality separately. Concrete
+    literals are already resolved, including any rounding to binary64. An
+    implementation can use other implementations, even in a module reached only
+    through an imported signature. A constrained function has only an internal
+    export, prefixed with [$generic$]. A JavaScript caller can use a Midnite
+    wrapper that fixes the constrained types instead. Values alone do not
+    identify an implementation.
 
     A call can pass the caller's handlers after its ordinary arguments. A known
     pure call needs no such argument, and a function that does not read it needs

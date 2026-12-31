@@ -30,7 +30,7 @@ let use live = function
 
 let rec evidence live (arg : Evidence.argument) =
   match arg with
-  | Primitive | Rational_order | Equal _ -> live
+  | Representation _ | Primitive | Rational_order | Equal _ -> live
   | Elements part -> evidence live part
   | Bound id -> Values.add (Evidence id) live
   | Provided { arguments; _ } -> List.fold_left evidence live arguments
@@ -43,9 +43,19 @@ let rec evidence live (arg : Evidence.argument) =
 let reference live (r : Core.reference) =
   List.fold_left evidence (use live (Source r.binding)) r.evidence
 
+let literal live (value : literal) =
+  match value with
+  | Generic { parameter; _ } -> Values.add (Evidence parameter) live
+  | Int _ | Rational _ | Float _ | String _ | Char _ -> live
+
+let constant live value equal =
+  let live = literal live value in
+  match equal with None -> live | Some arg -> evidence live arg
+
 let operand live = function
   | Read name -> use live name
-  | Literal _ | Constructor _ -> live
+  | Literal value -> literal live value
+  | Constructor _ -> live
 
 let atom live a = operand live a.node
 let atoms = List.fold_left atom
@@ -98,7 +108,7 @@ let analyze definition =
     let next = body caller destination in
     let before name rest = map (Values.remove (Local name)) (next rest) in
     let branch (pattern, path) =
-      map (fun live -> fold_bindings forget live pattern) (next path)
+      map (fun live -> fold_bindings ~constant forget live pattern) (next path)
     in
     match path with
     | Bind (name, step, rest) ->

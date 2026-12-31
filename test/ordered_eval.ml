@@ -10,7 +10,7 @@ end)
 
 type value =
   | Scalar of literal
-  | Ratio of Q.t
+  | Representation of Evidence.representation
   | Elements of value list
   | Data of (string option * string) * value list
   | Fn of (handlers -> value list -> value)
@@ -19,7 +19,9 @@ and handlers = (Core.id * value) list list
 
 let rec show = function
   | Scalar (Int n) -> Z.to_string n
-  | Ratio q -> Q.to_string q
+  | Scalar (Rational q) -> Q.to_string q
+  | Scalar (Generic _) -> failwith "unresolved numeric literal"
+  | Representation _ -> "<numeric representation>"
   | Scalar (Float n) -> string_of_float n
   | Scalar (Char c) -> Printf.sprintf "U+%04X" (Uchar.to_int c)
   | Scalar (String s) -> Printf.sprintf "%S" s
@@ -107,12 +109,28 @@ let binary (op : Ast.binary_op) a b =
   | Eq, _, _ -> bool (scalar_equal a b)
   | NotEq, _, _ -> bool (not (scalar_equal a b))
   | _, Scalar (Int x), Scalar (Int y) -> integer op x y
+  | DivFloat, Scalar (Float x), Scalar (Float y) -> Scalar (Float (x /. y))
+  | Lt, Scalar (Float x), Scalar (Float y) -> bool (x < y)
+  | LtEq, Scalar (Float x), Scalar (Float y) -> bool (x <= y)
+  | Gt, Scalar (Float x), Scalar (Float y) -> bool (x > y)
+  | GtEq, Scalar (Float x), Scalar (Float y) -> bool (x >= y)
   | Concat, Scalar (String x), Scalar (String y) -> Scalar (String (x ^ y))
   | Cons, x, Elements xs -> Elements (x :: xs)
   | Append, Elements xs, Elements ys -> Elements (xs @ ys)
   | _ -> failwith ("unsupported operator " ^ Ast.binary_op_symbol op)
 
-let rec matches env pattern value =
+let literal env (value : literal) =
+  match value with
+  | Generic n -> (
+      match List.assoc n.parameter env.implicit with
+      | Representation Integers -> Scalar (Int (Option.get n.integer))
+      | Representation Rationals -> Scalar (Rational n.rational)
+      | Representation Floats -> Scalar (Float (Option.get n.float))
+      | _ -> failwith "expected a numeric representation")
+  | x -> Scalar x
+
+let rec matches compare env pattern value =
+  let matches = matches compare in
   let ( let* ) = Option.bind in
   let rec parts env ps xs =
     match (ps, xs) with
@@ -125,7 +143,14 @@ let rec matches env pattern value =
   match (pattern, value) with
   | Wildcard, _ -> Some env
   | Name b, _ -> Some (add (Source b) value env)
-  | Constant x, Scalar y when x = y -> Some env
+  | Constant (x, equal), _ ->
+      let x = literal env x in
+      let same =
+        match equal with
+        | None -> scalar_equal value x
+        | Some arg -> compare env arg value x
+      in
+      if same then Some env else None
   | Prefix (prefix, p), Scalar (String s) when String.starts_with ~prefix s ->
       let n = String.length prefix in
       matches env p (Scalar (String (String.sub s n (String.length s - n))))
@@ -151,15 +176,18 @@ let rec perform id handlers args =
    not that call reaches pause. No timing or queueing is simulated here. *)
 let foreign (b : Core.binding) _ args =
   match (b.id.owner, b.name, args) with
-  | Some "Int", "to_rational", [ Scalar (Int n) ] -> Ratio (Q.of_bigint n)
+  | Some "Int", "to_rational", [ Scalar (Int n) ] ->
+      Scalar (Rational (Q.of_bigint n))
   | Some "Rational", "reduced", [ Scalar (Int n); Scalar (Int d) ] ->
       (* Don't let Q.make silently repair a broken library invariant. *)
       let q = Q.make n d in
       if Z.sign d <= 0 || not (Z.equal (Q.num q) n && Z.equal (Q.den q) d) then
         failwith "expected a reduced fraction with a positive denominator";
-      Ratio q
-  | Some "Rational", "numerator", [ Ratio q ] -> Scalar (Int (Q.num q))
-  | Some "Rational", "denominator", [ Ratio q ] -> Scalar (Int (Q.den q))
+      Scalar (Rational q)
+  | Some "Rational", "numerator", [ Scalar (Rational q) ] ->
+      Scalar (Int (Q.num q))
+  | Some "Rational", "denominator", [ Scalar (Rational q) ] ->
+      Scalar (Int (Q.den q))
   | Some "Task", "schedule", [ job ] -> apply [] job []
   | Some "Task", "pause", [ answer ] -> answer
   | _ -> failwith ("unsupported foreign function " ^ b.name)
@@ -186,11 +214,12 @@ let run (program : Type_checker.program) =
   let equal fn a b = truth (apply [] fn [ a; b ]) in
   let rec evidence env (arg : Evidence.argument) =
     match arg with
+    | Representation kind -> Representation kind
     | Bound id -> List.assoc id env.implicit
     | Equal Fraction ->
         predicate (fun a b ->
             match (a, b) with
-            | Ratio x, Ratio y -> Q.equal x y
+            | Scalar (Rational x), Scalar (Rational y) -> Q.equal x y
             | _ -> failwith "expected two rationals")
     | Equal _ -> predicate scalar_equal
     | Elements item ->
@@ -212,7 +241,12 @@ let run (program : Type_checker.program) =
             let sign =
               match (arg, args) with
               | Primitive, [ Scalar (Int x); Scalar (Int y) ] -> Z.compare x y
-              | Rational_order, [ Ratio x; Ratio y ] -> Q.compare x y
+              | Primitive, [ Scalar (Float x); Scalar (Float y) ] ->
+                  if Float.is_nan x then if Float.is_nan y then 0 else 1
+                  else if Float.is_nan y then -1
+                  else Float.compare x y
+              | Rational_order, [ Scalar (Rational x); Scalar (Rational y) ] ->
+                  Q.compare x y
               | _ -> failwith "unsupported primitive order"
             in
             let tag =
@@ -222,6 +256,7 @@ let run (program : Type_checker.program) =
             in
             Data ((Some "Order", tag), []))
   in
+  let matches = matches (fun env arg -> equal (evidence env arg)) in
   let reference env (use : Core.reference) =
     let fn = read env (Source use.binding) in
     match List.map (evidence env) use.evidence with
@@ -229,7 +264,7 @@ let run (program : Type_checker.program) =
     | inputs -> Fn (fun handlers args -> apply handlers fn (inputs @ args))
   in
   let operand env = function
-    | Literal x -> Scalar x
+    | Literal x -> literal env x
     | Read name -> read env name
     | Constructor c -> (
         match c.typ with
@@ -341,17 +376,23 @@ let run (program : Type_checker.program) =
         match at a with
         | Scalar (Int n) -> Scalar (Int (Z.neg n))
         | _ -> failwith "expected Int")
-    | Unary (NegateFloat, _) -> failwith "unsupported float arithmetic"
+    | Unary (NegateFloat, a) -> (
+        match at a with
+        | Scalar (Float n) -> Scalar (Float (-.n))
+        | _ -> failwith "expected Float")
     | Binary (op, a, b, None) -> binary op (at a) (at b)
     | Bind_evidence use -> reference !frame use
     | Binary (((Eq | NotEq) as op), a, b, Some arg) ->
         bool (equal (evidence !frame arg) (at a) (at b) = (op = Eq))
     | Binary (((Lt | LtEq | Gt | GtEq) as op), a, b, Some arg) -> (
-        match apply [] (evidence !frame arg) [ at a; at b ] with
-        | Data ((Some "Order", "Less"), []) -> bool (op = Lt || op = LtEq)
-        | Data ((Some "Order", "Equal"), []) -> bool (op = LtEq || op = GtEq)
-        | Data ((Some "Order", "Greater"), []) -> bool (op = Gt || op = GtEq)
-        | _ -> failwith "expected Order")
+        let nan = function Scalar (Float x) -> Float.is_nan x | _ -> false in
+        if nan (at a) || nan (at b) then bool false
+        else
+          match apply [] (evidence !frame arg) [ at a; at b ] with
+          | Data ((Some "Order", "Less"), []) -> bool (op = Lt || op = LtEq)
+          | Data ((Some "Order", "Equal"), []) -> bool (op = LtEq || op = GtEq)
+          | Data ((Some "Order", "Greater"), []) -> bool (op = Gt || op = GtEq)
+          | _ -> failwith "expected Order")
     | Binary (_, _, _, Some _) -> failwith "unexpected comparison evidence"
     | List xs -> Elements (List.map at xs)
     | Field (a, i) -> List.nth (fields a) i
@@ -449,7 +490,8 @@ let run (program : Type_checker.program) =
     in
     let fn = Core.binding entry.core (Ast.decl_name decl) in
     Printf.printf "Running %s\n%!" (Type_checker.test_id test);
-    match apply [] (Hashtbl.find globals fn.id) [] with
+    let args = List.map (evidence (empty entry.name)) test.evidence in
+    match apply [] (Hashtbl.find globals fn.id) args with
     | Data ((Some "Test", "Pass"), []) -> ()
     | other -> Alcotest.failf "%s: %s" (Type_checker.test_id test) (show other)
   in

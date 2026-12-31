@@ -1,6 +1,6 @@
 type token_kind =
   | Int of Z.t
-  | Float of float
+  | Decimal
   | String of string
   | Char of Uchar.t
   | LowerIdent of string
@@ -133,7 +133,7 @@ let char_literal character =
 let name_and_spelling kind =
   match kind with
   | Int _ -> ("Int", None)
-  | Float _ -> ("Float", None)
+  | Decimal -> ("Decimal", None)
   | String _ -> ("String", None)
   | Char _ -> ("Char", None)
   | LowerIdent _ -> ("LowerIdent", None)
@@ -199,7 +199,7 @@ let kind_name kind = fst (name_and_spelling kind)
 
 let describe (tok : token) =
   match (tok.kind, name_and_spelling tok.kind) with
-  | (Int _ | Float _), _ -> Printf.sprintf "the number `%s`" tok.lexeme
+  | (Int _ | Decimal), _ -> Printf.sprintf "the number `%s`" tok.lexeme
   | String text, _ -> Printf.sprintf "the string `%s`" (string_literal text)
   | Char character, _ ->
       Printf.sprintf "the character `%s`" (char_literal character)
@@ -217,7 +217,6 @@ let to_string (tok : token) : string =
   | EOF -> Printf.sprintf "EOF @ %s" location
   | Int n ->
       Printf.sprintf "Int(%s) [%s] @ %s" (Z.to_string n) tok.lexeme location
-  | Float f -> Printf.sprintf "Float(%g) [%s] @ %s" f tok.lexeme location
   | String text ->
       Printf.sprintf "String(%s) [%s] @ %s" text tok.lexeme location
   | Char character ->

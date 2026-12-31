@@ -15,4 +15,4 @@ fun describe(shape) =
   end
 
 # Private: no other file can use it.
-three = 3.0
+three : Float = 3.0

@@ -1,0 +1,207 @@
+module Language.LiteralTest exposing
+    ( contexts
+    , decimals
+    , defaults
+    , fixed_patterns
+    , floating_point
+    , patterns
+    , rounding
+    , suspended
+    )
+
+import Task
+import Test
+
+
+fun whole() =
+    -0x10
+
+
+fun large() =
+    9_007_199_254_740_993
+
+
+fun contexts() =
+    let
+        integer : Int = whole()
+        exact : Rational = whole()
+        approximate : Float = whole()
+        again : () -> Rational = large
+    in
+    [ integer == -16
+    , exact == -1.6e1
+    , approximate == -16.0
+    , large() == 2 ^ 53 + 1
+    , again() == 9007199254740993.0
+    , Rational.add(0.1, 0.2) == 0.3
+    ]
+    |> Test.equal(~expected = [True, True, True, True, True, True])
+
+
+fun decimals() =
+    let
+        fun parts(x) =
+            Pair(Rational.numerator(x), Rational.denominator(x))
+    in
+    [ parts(-0_019.9_0)
+    , parts(0.012_5e2)
+    , parts(1_250.0e-3)
+    , parts(-0.0e99999999999999999999)
+    , parts(1.0e-400)
+    , parts(1.0e400)
+    ]
+    |> Test.equal(
+        ~expected =
+            [ Pair(-199, 10)
+            , Pair(5, 4)
+            , Pair(5, 4)
+            , Pair(0, 1)
+            , Pair(1, 10 ^ 400)
+            , Pair(10 ^ 400, 1)
+            ]
+    )
+
+
+# The runner supplies the default representations and their equality.
+fun defaults() =
+    Test.equal(Pair([1, 0b10], [1, 0.125]), ~expected = Pair([1, 2], [1.0, 1.25e-1]))
+
+
+fun negative_zero() =
+    -0
+
+
+fun zero?(x) =
+    match x with
+    | -0.0 -> True
+    | _ -> False
+    end
+
+
+fun below_one?(x) =
+    x < 1
+
+
+fun floating_point() =
+    let
+        tiny : Float = -1.0e-400
+        infinity : Float = 1.0e400
+        nan = 0 /. 0
+        subnormal : Float = 5.0e-324
+    in
+    [ 1 /. negative_zero() == -1 /. 0
+    , 1 /. tiny == -1 /. 0
+    , infinity == 1 /. 0
+    , subnormal > 0
+    , zero?(tiny)
+    , zero?(0 /. 1)
+    , zero?(nan)
+    , nan == nan
+    , below_one?(nan)
+    , zero?(-1.0e-400)
+    ]
+    |> Test.equal(
+        ~expected = [True, True, True, True, True, True, False, False, False, False]
+    )
+
+
+# The first decimal is exactly halfway between two consecutive Floats.
+fun halfway() =
+    1.00000000000000011102230246251565404236316680908203125
+
+
+fun rounding() =
+    let
+        tie : Float = halfway()
+        above : Float = 1.00000000000000011102230246251565404236316680908203126
+        wide : Float = 9_007_199_254_740_994
+    in
+    [halfway() > 1, tie == 1, above > 1, wide == 9007199254740994.0]
+    |> Test.equal(~expected = [True, True, True, True])
+
+
+# The two patterns are distinct for Rational. For Float the first wins.
+fun which(xs) =
+    match xs with
+    | [Some(0.1)] -> "first"
+    | [Some(0.10000000000000001)] -> "second"
+    | [Some(-1.6e1)] -> "negative"
+    | _ -> "other"
+    end
+
+
+fun patterns() =
+    let
+        rounded : Float = 0.10000000000000001
+    in
+    [ which([Some(rounded)])
+    , which([Some(0.10000000000000001)])
+    , which([Some(whole())])
+    , which([Some(0.10000000000000002)])
+    ]
+    |> Test.equal(~expected = ["first", "second", "negative", "other"])
+
+
+fun pick(x : a) : a where a : Exact, a : Eq, a : Fractional =
+    match x with
+    | 0 -> 9007199254740993
+    | _ -> -0.125
+    end
+
+
+fun fixed_patterns() =
+    let
+        fun exact(x : Rational) =
+            match x with
+            | -0.0125e1 -> "eighth"
+            | 0x20_0000_0000_0001 -> "wide"
+            | _ -> "other"
+            end
+
+        fun rounded(x : Float) =
+            match x with
+            | 0.10000000000000001 -> "tenth"
+            | -1.0e400 -> "infinite"
+            | _ -> "other"
+            end
+    in
+    [ exact(Rational.multiply(-0.25, 0.5))
+    , exact(pick(0))
+    , exact(pick(1))
+    , rounded(0.1)
+    , rounded(-1 /. 0)
+    , rounded(0 /. 0)
+    ]
+    |> Test.equal(
+        ~expected = ["eighth", "wide", "eighth", "tenth", "infinite", "other"]
+    )
+
+
+# The representation and equality for each parameter must survive the wait
+# and the closure must capture them. A recursive turn swaps the two sets.
+fun later(
+    x : a,
+    y : b,
+    n : Int
+) uses Task.Concurrent : () -> Bool where a : Numeric, a : Eq, b : Numeric, b : Eq =
+    let
+        Unit = Task.yield()
+    in
+    if n == 0 then
+        fn () ->
+            match x with
+            | -0o20 -> y == 1
+            | _ -> False
+            end
+    else
+        later(y, x, n - 1)
+
+
+fun suspended() =
+    let
+        one : Float = 1
+        other : Rational = whole()
+        saved = Task.simulate(fn () -> later(one, other, 3))
+        direct = Task.simulate(fn () -> later(whole(), one, 2))
+    in
+    Test.equal([saved(), direct()], ~expected = [True, True])

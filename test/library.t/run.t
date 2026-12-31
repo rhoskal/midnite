@@ -179,7 +179,7 @@ error as well.
   type Report = Report(List<Int>, List<Option<String>>, List<Result<String, String>>)
   # derives Eq
   fun half(n : Int) : Result<Int, String>
-  fun or_zero(option : Option<Int>) : Int
+  fun or_zero(option : Option<a>) : a where a : Numeric
   fun explained(result : Result<a, String>) : Result<a, String>
   main : Report
 

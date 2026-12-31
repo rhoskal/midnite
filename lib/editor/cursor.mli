@@ -27,7 +27,7 @@ val qualifier : t -> string option
 val named : t -> bool
 val followed_by_equals : t -> bool
 val piped : t -> bool
-val context : t -> [ `Expression | `Upper | `Pattern | `None ]
+val context : t -> [ `Expression | `Upper | `Constraint | `Pattern | `None ]
 
 val argument : t -> Ast.expr -> Ast.argument list -> (int * bool) option
 (** If the cursor is inside the arguments of this callee, return the index of

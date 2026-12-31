@@ -373,8 +373,8 @@ does above, but its entire definition can't be an `fn`. Use `fun` instead.
 | Type | Examples |
 |---|---|
 | `Int` | `42`, `-7`, `1_000_000`, `0b101`, `0o17`, `0x1F` |
-| `Rational` | `Int.to_rational(3)` |
-| `Float` | `3.14`, `-1.5`, `1_000.5`, `1.0e-3` |
+| `Rational` | `3.14`, `-1.5`, `1_000.5`, `1.0e-3` |
+| `Float` | `1 /. 3`, `0.1 +. 0.2`, `Int.to_float(7)` |
 | `Bool` | `True`, `False` |
 | `String` | `"hello"`, `""`, `"a\nb"` |
 | `Char` | `'a'`, `'\n'`, `'\u{1F600}'` |
@@ -382,6 +382,29 @@ does above, but its entire definition can't be an `fn`. Use `fun` instead.
 | `List<a>` | `[1, 2, 3]`, `[]` |
 
 ### Numbers
+
+Numbers are exact by default. A literal takes its type from the surrounding
+program. If nothing else decides, `2` is an `Int` and `2.0` is a `Rational`.
+A point rules out `Int`, even when the number is whole.
+
+```midnite
+price = 19.99 # Rational
+
+
+quantities = [1, 2, 0.5] # List<Rational>
+
+
+measurement : Float = 19.99 # rounded to binary64
+
+
+main = Pair(Rational.add(0.1, 0.2), 0.1 +. 0.2)
+```
+
+This prints `Pair(0.3, 0.30000000000000004)`. The dotted operator asks for
+`Float`s. A literal can take the type a function wants, as in
+`Rational.multiply(price, 2)`. A value that already has a type **doesn't
+convert implicitly**. For `count : Int`, write
+`Rational.multiply(price, Int.to_rational(count))`.
 
 An `Int` is a signed integer of arbitrary precision. There is no largest
 or smallest `Int`. Intermediate results are exact too: `2 ^ 100 + 1 - 2 ^ 100`
@@ -394,15 +417,19 @@ resources stops rather than rounding or wrapping the answer.
 - A high bit never implies a minus sign. `0xFFFF_FFFF_FFFF_FFFF` is
   `18446744073709551615`, not `-1`. Put `-` before a number to negate it,
   in any base. The pattern `-0x1_0000_0000_0000_0000` matches `-2 ^ 64`.
-- `Float` literals need digits on both sides of the point. An optional
-  lowercase `e` takes an optional `-` and decimal digits, with no `+` or
-  underscores in the exponent. Write `1.0e3`, not `1e3`. Literals round to
-  the nearest representable number; overflow to infinity and rounding a
-  nonzero literal to zero are errors.
+- A decimal point needs a digit on each side. An optional lowercase `e`
+  takes an optional `-` and decimal digits, with no `+` or underscores in
+  the exponent. Write `1.0e3`, not `1e3`. The compiler limits the exponent
+  of a nonzero literal that needs an exact value to −1,000,000 through
+  1,000,000. Zero needs no expansion.
 
-The three numeric types never mix implicitly. [`Int.to_float`](library/Int.md)
-can lose precision or give an infinity. For example, `2 ^ 53 + 1` and
-`2 ^ 53` are different integers but convert to the same `Float`.
+In a `Float` context a decimal-point literal rounds directly to the nearest
+binary64 value, breaking ties toward the even neighbour. It can overflow
+to infinity or underflow to signed zero. An **integer literal must be exact**:
+`9007199254740993` can't be a `Float`, but `9007199254740994` can.
+[`Int.to_float`](library/Int.md) explicitly allows rounding or overflow.
+For example, `2 ^ 53 + 1` and `2 ^ 53` are different integers but convert
+to the same `Float`.
 To convert any finite `Float` back, choose [`Float.round`](library/Float.md)
 (halves away from zero), `floor`, `ceiling` or `truncate`.
 
@@ -410,17 +437,17 @@ To convert any finite `Float` back, choose [`Float.round`](library/Float.md)
 
 A [`Rational`](library/Rational.md) is an exact ratio of integers. Its
 numerator and denominator are in lowest terms, the denominator is positive
-and zero is `0/1`. Use `Int.to_rational` for a whole number or
-`Rational.from_ratio(1, ~over = 3)` for a fraction. A zero denominator
-gives `None`. A decimal literal like `19.99` is a `Float`; to keep the
-exact decimal, read the digits with `String.to_rational`.
+and zero is `0/1`. For fractions that need more than a finite decimal,
+use `Rational.from_ratio(1, ~over = 3)` or divide two rationals. Both
+give `None` for a zero denominator.
 
 ```midnite
+price = 19.99
+
+
 main =
     let
-        Some(third) <- Rational.from_ratio(1, ~over = 3)
-        Some(price) <- String.to_rational("19.99")
-        share = Rational.multiply(price, third)
+        Some(share) <- Rational.divide(price, 3)
     in
     Some(Rational.subtract(price, share))
 ```
@@ -428,7 +455,7 @@ main =
 This prints `Some(1999/150)`. `midnite run` and `Rational.to_string` use a
 terminating decimal when possible (`0.125`, `5.0`, `19.9`) and a reduced
 fraction otherwise. The result doesn't remember how many decimal places
-were written: `"19.90"` and `"19.9"` give the same number.
+were written: `19.90` and `19.9` give the same number.
 `Rational.to_int` gives `None` unless the value is a whole number.
 
 Use `Rational.add`, `Rational.subtract`, `Rational.multiply` and
@@ -573,8 +600,10 @@ adds only in the `else` branch. `match` and `handle` stop at `end`.
 - `div` rounds down. A nonzero `mod` has the divisor's sign: `-7 div 2`
   is `-4` and `-7 mod 2` is `1`. For any nonzero `b`,
   `a == b * (a div b) + a mod b`.
-- `-1.5` negates a `Float` literal. Otherwise use `-.` for a `Float`, as
-  in `-.x`. Powers bind more tightly: `-2 ^ 2` is `-4`, `(-2) ^ 2` is `4`.
+- A literal can take a minus sign in any numeric type. To negate an
+  existing value, write `-n` for `Int`, `Rational.negate(q)` for `Rational`
+  or `-.x` for `Float`. Powers bind more tightly: `-2 ^ 2` is `-4`,
+  `(-2) ^ 2` is `4`.
   An integer exponent must be nonnegative. `0 ^ 0` is `1`.
 
 ### Bitwise
@@ -755,11 +784,17 @@ parentheses group them.
 
 | Pattern | Matches |
 |---|---|
-| `-1`, `True`, `'a'`, `"yes"` | That exact value. No `Float` patterns or ranges. |
+| `-1`, `0.5`, `True`, `'a'`, `"yes"` | A value equal to the literal. No ranges. |
 | `Some(Pair(x, _))` | A `Some` holding a pair; binds the first part |
 | `[]`, `[x, y]` | Exactly zero or two elements |
 | `x :: y :: rest` | At least two elements; `rest` is the remaining list |
 | `"id:" <> id` | A string starting with `id:`; `id` is the remaining string, possibly empty |
+
+A numeric pattern follows the same [literal rules](#numbers) as an
+expression and compares with `==` at the subject's type. `1`, `0x1` and
+`1.0` match the same `Rational`. For a `Float`, the two zeros match each
+other, and different decimal spellings can round to the same value. `NaN`
+never matches a number. Always include a catch-all for numbers.
 
 For a prefix pattern use a nonempty string literal on the left and a name
 or `_` on the right. `<>` binds more tightly than `::` as in the example.
@@ -884,9 +919,48 @@ constraint can be stronger than the body needs; callers must still meet it.
 
 `where` goes at the end of a signature, before any `=`. Separate constraints
 with commas. Each names one variable introduced by that signature. A
-variable can have several constraints, but don't repeat one or state both
-`Eq` and `Comparable`.
-[Effect bounds](#bounds-on-effect-variables) can share the clause.
+variable can have several constraints, but don't repeat one or state one
+that another includes. [Effect bounds](#bounds-on-effect-variables) can
+share the clause.
+
+#### Numeric constraints
+
+| Constraint | Types | When a literal needs it |
+|---|---|---|
+| `Numeric` | `Int`, `Rational`, `Float` | An integer such as `1` |
+| `Exact` | `Int`, `Rational` | An integer a `Float` can't represent exactly |
+| `Fractional` | `Rational`, `Float` | A decimal point, as in `1.0` |
+
+`Exact` and `Fractional` each include `Numeric`. Neither includes the
+other. These constraints are built in: you can't implement them for your
+own types. They don't imply `Eq` or `Comparable`. For example, matching
+`0` also needs equality:
+
+```midnite
+fun zero?(x : a) : Bool where a : Numeric, a : Eq =
+    match x with
+    | 0 -> True
+    | _ -> False
+    end
+
+
+fun half() =
+    0.5
+
+
+values = List.map([], zero?)
+
+
+main = Pair(half(), Float.round(half()))
+```
+
+`half` has the inferred signature `fun half() : a where a : Fractional`.
+Its first call defaults to `Rational`; the second returns a `Float` because
+`Float.round` needs one. A numeric type that can't stay generic defaults to
+`Int`, or to `Rational` if it needs `Fractional`. This applies even without
+any digits: in `values` the input list is a `List<Int>`. The default must
+meet **all** the constraints. Midnite doesn't search for another type or
+pick a type for an unrelated unknown like the element of `[]`.
 
 #### Giving an opaque type equality
 
@@ -2038,8 +2112,9 @@ Run `midnite test` from the directory containing `test/`. No manifest or
 `main` is needed. Each `*Test.nite` module under `test/` is a suite. List
 at least one test in its header. Each value listed directly must be a test:
 a pure `fun` taking no arguments and returning a [`Test.Check`](library/Test.md)
-of a known type. A private function with that shape is an error, to catch
-accidentally omitted tests.
+of a known type. The runner applies the usual [numeric defaults](#numeric-constraints)
+when calling the test. A private function with that shape is an error, to
+catch accidentally omitted tests.
 
 The [usual rules for public signatures](#what-a-module-exposes) apply. For
 example, if `reads` returns `Test.Check<Result<Edit, String>>` and the suite
@@ -2300,8 +2375,10 @@ passed.
 For `fun next(n) = n + 1`, call `next(41n)` and expect `42n`, not `42`.
 A generic function like `fun first(xs) = List.first(xs)` works too. But
 `fun same?(x, y) = x == y` needs `Eq`, and JavaScript values don't identify
-the right comparison. For **any** type constraint, inferred or written,
-export a wrapper that settles the constrained types. For example, write
+the right comparison. Even `fun one() = 1` needs `Numeric`; write
+`fun one() : Int = 1` to choose the representation. For **any** type
+constraint, inferred or written, export a wrapper that settles the
+constrained types. For example, write
 `fun same_ints?(x : Int, y : Int) = same?(x, y)` or
 `fun sort_dates(xs : List<Date.Date>) = List.sort(xs)`. Leave names starting
 with `$` to the compiler.

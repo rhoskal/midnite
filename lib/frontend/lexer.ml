@@ -213,7 +213,7 @@ let well_formed_digits digits =
 
 let without_underscores text = String.concat "" (String.split_on_char '_' text)
 
-(* What stands where the exponent of a [Float] would: the [e], in either
+(* What stands where the exponent of a decimal would: the [e], in either
    case, the sign if there is one, the digits with any underscores between
    them, and whether a point with a digit follows those, as in [1.0e2.5]. *)
 type exponent = {
@@ -226,8 +226,6 @@ type exponent = {
 (* Only after checking the spelling. All four bases give an exact magnitude;
    a leading zero without a prefix still means decimal. *)
 let integer lexeme = Token.Int (Z.of_string lexeme)
-let largest_float = "1.7976931348623157e308"
-let smallest_float = "5.0e-324"
 
 let number lexer =
   let start = mark lexer in
@@ -235,7 +233,7 @@ let number lexer =
   advance_while lexer is_digit_or_underscore;
   (* A [.] only belongs to the number when a digit follows it, which leaves
      [1..5] and [1.max] to the parser. *)
-  let is_float =
+  let has_point =
     match (peek lexer 0, peek lexer 1) with
     | Some '.', Some c when is_digit c ->
         advance lexer 1;
@@ -293,26 +291,6 @@ let number lexer =
         Token.Error
           (Printf.sprintf "`%s` is not a valid number: %s" lexeme reason)
       in
-      (* The [Float] that [digits] write, which have no underscores left. A
-         literal writes a number that a [Float] holds: none that is beyond
-         the largest one, and none but zero that would be read as zero. *)
-      let float_of digits =
-        let value = float_of_string digits in
-        if value = Float.infinity then
-          Token.Error
-            (Printf.sprintf
-               "the Float `%s` is too large; the largest Float is %s" lexeme
-               largest_float)
-        else if
-          value = 0.0 && String.exists (fun c -> '1' <= c && c <= '9') mantissa
-        then
-          Token.Error
-            (Printf.sprintf
-               "the Float `%s` is too small to tell from zero; the smallest \
-                Float above zero is %s"
-               lexeme smallest_float)
-        else Token.Float value
-      in
       let well_formed =
         List.for_all well_formed_digits (String.split_on_char '.' mantissa)
       in
@@ -323,15 +301,15 @@ let number lexer =
         | None ->
             if not well_formed then
               invalid "underscores can only go between digits"
-            else if is_float then float_of (without_underscores mantissa)
+            else if has_point then Token.Decimal
             else integer lexeme
-        | Some { letter; sign; power; has_point } ->
+        | Some { letter; sign; power; has_point = fractional_power } ->
             let digits = without_underscores power in
             (* The number with everything put right that can be: its point,
                a lowercase [e], no [+], and no underscore after the [e]. *)
             let rewritten =
               Printf.sprintf "%s%se%s%s" mantissa
-                (if is_float then "" else ".0")
+                (if has_point then "" else ".0")
                 (if sign = Some '-' then "-" else "")
                 digits
             in
@@ -342,18 +320,20 @@ let number lexer =
               invalid
                 "an exponent has at least one digit after its `e`, as in \
                  `1.0e3`"
-            else if has_point then invalid "an exponent is a whole number"
+            else if fractional_power then
+              invalid "an exponent is a whole number"
             else if not well_formed then
               invalid "underscores can only go between digits"
-            else if not is_float then
-              write "a Float keeps its point, with a digit on each side of it"
+            else if not has_point then
+              write
+                "an exponent needs a decimal point with a digit on each side"
             else if letter <> 'e' then
               write "the `e` of an exponent is lowercase"
             else if sign = Some '+' then
               write "an exponent takes a `-` or no sign"
             else if String.contains power '_' then
               write "an exponent takes no underscores"
-            else float_of (without_underscores rewritten))
+            else Token.Decimal)
 
 (* The letter after the [0], the digits it allows and how to describe the
    base in a message. [called] includes the article, as in [an octal digit]. *)
@@ -433,8 +413,7 @@ let based_number lexer base =
       else if has_point then
         invalid
           (Printf.sprintf
-             "%s number is an Int and has no point; a Float is written in \
-              decimal"
+             "%s number has no point; write a literal with a point in decimal"
              base.called)
       else if digits = "" then
         invalid

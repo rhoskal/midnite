@@ -1,7 +1,7 @@
-(** Resolving a constraint to a pure function. Each type constructor has at most
-    one implementation of a given constraint. Looking up an implementation can
-    only ask about immediate type arguments, so resolution terminates even for a
-    recursive type. *)
+(** Resolving a constraint to a pure operation or numeric representation. Each
+    type constructor has at most one implementation of a given constraint.
+    Looking up an implementation can only ask about immediate type arguments, so
+    resolution terminates even for a recursive type. *)
 
 open Common
 
@@ -55,7 +55,14 @@ type primitive =
   | Byte_sequence
       (** The primitive types with a built-in equality operation. *)
 
+type representation =
+  | Integers
+  | Rationals
+  | Floats  (** The closed set of choices for a numeric type parameter. *)
+
 type argument =
+  | Representation of representation
+      (** Select a literal's representation, independently of [Eq] and order. *)
   | Primitive
       (** The shared ordering of integers, floats, characters and strings. *)
   | Rational_order  (** Exact comparison of ratios, not of their components. *)
@@ -96,9 +103,10 @@ val scope : unit -> scope
 (** Start a function or implementation. A recursive use can refer to this scope
     before we know the function's constraints. *)
 
-val runtime : ('a * Types.need) list -> ('a * Types.need) list
-(** Expand each promised constraint to the operations a caller must supply, in
-    argument order. Used at both definitions and calls. *)
+val runtime : (Types.t * Types.need) list -> (Types.t * Types.need) list
+(** Expand the promises on successive formal parameters into the operations a
+    caller must supply. [Exact] and [Fractional] on one parameter need only one
+    numeric representation. Used at definitions and calls. *)
 
 val bind : pending -> scope -> (Types.t * Types.need) list -> int list
 (** Bind the generalized constraints and return the implicit parameters in

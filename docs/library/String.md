@@ -265,8 +265,8 @@ separators. For untrusted input, bound the exponent as well as the
 length: even `"1e1000000"` needs a million zeros.
 
 ```
-String.to_rational("-2/4") == String.to_rational("-0.5")
-String.to_rational("1.25e2") == Some(Int.to_rational(125))
+String.to_rational("-2/4") == Some(-0.5)
+String.to_rational("1.25e2") == Some(125)
 String.to_rational("1/0") == None
 String.to_rational("NaN") == None
 ```

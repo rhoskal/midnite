@@ -45,11 +45,13 @@ let head = function
   | Named (name, args) -> (name, args)
   | Function _ | Variable _ -> invalid_arg "Evidence: not a type constructor"
 
-let inputs instance args =
+let per_parameter instance args f =
   List.map2
-    (fun arg needs -> List.map (fun need -> (arg, need)) needs)
+    (fun arg needs -> f (List.map (fun need -> (arg, need)) needs))
     args instance.parameters
   |> List.concat
+
+let inputs instance args = per_parameter instance args Fun.id
 
 type primitive =
   | Integer
@@ -60,7 +62,10 @@ type primitive =
   | Boolean
   | Byte_sequence
 
+type representation = Integers | Rationals | Floats
+
 type argument =
+  | Representation of representation
   | Primitive
   | Rational_order
   | Equal of primitive
@@ -83,6 +88,11 @@ type selection =
 let select instances need ty =
   let equal p = Some (Builtin (Equal p)) in
   match (need, ty) with
+  | (Numeric | Exact), Int -> Some (Builtin (Representation Integers))
+  | (Numeric | Exact | Fractional), Rational ->
+      Some (Builtin (Representation Rationals))
+  | (Numeric | Fractional), Float -> Some (Builtin (Representation Floats))
+  | (Numeric | Exact | Fractional), _ -> None
   | Comparable, (Int | Float | Char | String) -> Some (Builtin Primitive)
   | Comparable, Rational -> Some (Builtin Rational_order)
   | Eq, Int -> equal Integer
@@ -105,10 +115,27 @@ let requirements instances need ty =
   | Some (List_equality _) -> Some [ [ Eq ] ]
   | Some (Instance (i, _)) -> Some i.parameters
 
+(* Promises come in parameter order. Exact and Fractional on one parameter
+   need just one representation. Compare the original variables, not their
+   solutions: two parameters can both be instantiated at the same type. *)
 let runtime needs =
+  let represented = ref None in
+  let already_supplied ty =
+    match (!represented, ty) with
+    | Some (Variable previous), Variable current -> previous == current
+    | Some previous, _ -> previous == ty
+    | None, _ -> false
+  in
   List.concat_map
     (fun (ty, promise) ->
-      List.map (fun op -> (ty, op)) (Types.operations promise))
+      match promise with
+      | Numeric | Exact | Fractional ->
+          if already_supplied ty then []
+          else (
+            represented := Some ty;
+            [ (ty, Numeric) ])
+      | Eq | Comparable | Custom _ ->
+          List.map (fun op -> (ty, op)) (Types.operations promise))
     needs
 
 (* A function can be called before we know which constraints it will
@@ -198,7 +225,11 @@ let resolve pending instances ~mention =
           | Some (Builtin arg) -> arg
           | Some (List_equality item) -> Elements (child (item, Eq))
           | Some (Instance (({ from_module; provider; _ } as rule), args)) ->
-              let arguments = List.map child (runtime (inputs rule args)) in
+              (* Here we have the actual arguments, so keep parameter
+                 boundaries even when two arguments are identical. *)
+              let arguments =
+                List.map child (per_parameter rule args runtime)
+              in
               if from_module = None then mention owner provider;
               Provided { from_module; provider; arguments })
     in

@@ -126,6 +126,16 @@ let test_imports () =
   only [] (inspect "main = List. $");
   only [] (inspect "main = object.$")
 
+let test_constraints () =
+  let first = inspect "fun f(x : a) : a where a : $ = x" in
+  List.iter
+    (fun n -> contains n first)
+    [ "Eq"; "Comparable"; "Numeric"; "Exact"; "Fractional" ];
+  excludes "Bool" first;
+  only [ "Fractional" ] (inspect "fun f(x : a) : a where a : Eq, a : Fr$ = x");
+  only [ "Show" ] (imported "fun f(x : a) : a where a : S.$ = x");
+  excludes "Numeric" (inspect "fun f(x : Nu$) = x")
+
 let test_scopes () =
   let block =
     {|fun outer(arg, _) =
@@ -368,6 +378,7 @@ let () =
           test_case "public terms under their actual module names" `Quick
             test_members;
           test_case "imports, defaults and exposing" `Quick test_imports;
+          test_case "constraints in a where clause" `Quick test_constraints;
           test_case "lexical scopes in unfinished code" `Quick test_scopes;
           test_case "token ranges, comments and literals" `Quick test_cursor;
           test_case "only the imports of the library module" `Quick test_library;

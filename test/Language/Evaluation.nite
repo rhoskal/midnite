@@ -81,18 +81,18 @@ fun chain(note) =
     |> choose(note, "second")(note("b"))
 
 
-fun parts(note) =
+fun parts(note : (Int) uses e -> Int) =
     Pair(note(1) + note(2) * note(3), note(4) :: note(5) :: [note(6), note(7)])
 
 
 type Point = Point(x : Int, y : Int, z : Int)
 
 
-fun update(note) =
+fun update(note : (Int) uses e -> Int) =
     Point(..Point(x = note(1), y = note(2), z = note(3)), x = note(4), z = note(5))
 
 
-fun branches(note) =
+fun branches(note : (Int) uses e -> Int) =
     if (note(1) == 1 or note(2) == 2) /= (note(3) == 0 and note(4) == 4) then
         match note(5) with
         | 0 -> note(6)
@@ -110,7 +110,7 @@ fun patterns(note) =
 
 
 # The inner pair still needs x after note(2), the outer one still needs y.
-fun nested_choices(note, x, y) =
+fun nested_choices(note : (Int) uses e -> Int, x : Int, y) =
     Pair(
         if note(0) == 0 then
             Pair(
@@ -128,7 +128,7 @@ fun nested_choices(note, x, y) =
 
 # If pick waits twice, its caller still needs x. Only one arm of pick has
 # work of its own after the second wait.
-fun pending_caller(note, x) =
+fun pending_caller(note : (Int) uses e -> Int, x) =
     let
         fun pick() =
             if note(1) == 1 then
@@ -180,7 +180,7 @@ fun callbacks(note) =
     )
 
 
-fun searches(note) =
+fun searches(note : (Int) uses e -> Int) =
     let
         fun even?(n) =
             note(n) mod 2 == 0
@@ -240,7 +240,7 @@ fun fallible_argument(note) =
 
 
 # The two failures have different destinations and different success types.
-fun nested_argument(step, note) =
+fun nested_argument(step : (Int) uses e -> Result<Int, a>, note : (Int) uses f -> Int) =
     Pair(
         let
             Ok(x) <- step(1)

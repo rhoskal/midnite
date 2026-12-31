@@ -18,7 +18,9 @@
 (** A pattern, reduced to what decides which values it matches. *)
 type pattern =
   | Anything  (** A name or [_]. *)
-  | Number of Z.t  (** An [Int] literal, independent of its spelling. *)
+  | Number of Q.t
+      (** The value the pattern tests, including any rounding to binary64.
+          Numeric counterexamples always use whole numbers. *)
   | Text of string  (** A [String] literal, as the text it stands for. *)
   | Character of Uchar.t  (** A [Char] literal. *)
   | Prefix of string

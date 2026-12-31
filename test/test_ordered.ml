@@ -98,6 +98,10 @@ let verify (file : Type_checker.checked) =
           | Source b ->
               if b.kind = Value then same b.typ typ;
               require (b.parameters = []) "unbound evidence on a value")
+      | Literal (Generic { parameter; _ }) ->
+          require
+            (Scope.mem (Evidence parameter) scope)
+            "out-of-scope numeric representation"
       | Literal _ -> ()
       | Constructor c -> same c.typ typ
     in
@@ -106,7 +110,7 @@ let verify (file : Type_checker.checked) =
       match arg with
       | Bound id ->
           require (Scope.mem (Evidence id) scope) "out-of-scope evidence"
-      | Primitive | Rational_order | Equal _ -> ()
+      | Representation _ | Primitive | Rational_order | Equal _ -> ()
       | Elements item -> evidence scope item
       | Provided { arguments; _ } -> List.iter (evidence scope) arguments
       | Let (bindings, result) ->
@@ -178,7 +182,15 @@ let verify (file : Type_checker.checked) =
           atom scope subject;
           List.fold_left
             (fun common (p, arm) ->
-              Scope.inter common (next (fold_bindings add scope p) arm))
+              let constant scope (x : literal) equal =
+                (match x with
+                | Generic { parameter; _ } -> evidence scope (Bound parameter)
+                | _ -> ());
+                Option.iter (evidence scope) equal;
+                scope
+              in
+              Scope.inter common
+                (next (fold_bindings ~constant add scope p) arm))
             scope branches
       | Unpack (p, value, rest) ->
           atom scope value;
@@ -350,6 +362,7 @@ let examples () =
     (fun path -> verify (fixture path))
     [
       "Language/EvaluationTest.nite";
+      "Language/LiteralTest.nite";
       "cli.t/loop.nite";
       "cli.t/evidence/functions.nite";
       "cli.t/tasks/state.nite";
@@ -492,6 +505,9 @@ let () =
             (execute "Language/EvaluationTest.nite");
           test_case "execute arbitrary-precision integer tests" `Quick
             (execute "Language/IntegerTest.nite");
+          test_case "execute numeric literals and patterns with trimmed frames"
+            `Quick
+            (execute "Language/LiteralTest.nite");
           test_case "execute exact rational tests" `Quick
             (execute "Language/RationalTest.nite");
           test_case "execute equality tests with trimmed frames" `Quick

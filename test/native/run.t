@@ -156,11 +156,11 @@ well under eight times the C, whichever way the choices nest.
   $ bytes() {
   >   awk -v shape="$1" -v n="$2" 'BEGIN {
   >     if (shape == "steps") {
-  >       print "fun many(f, x0) = Pair(let"
+  >       print "fun many(f, x0 : Int) = Pair(let"
   >       for (i = 1; i <= n; ++i) printf "  Ok(x%d) <- f(x%d)\n", i, i - 1
   >       print "in Ok(x" n "), f(0))"
   >     } else {
-  >       print "fun many(f, flag) = Pair("
+  >       print "fun many(f : (Int) uses e -> Int, flag) = Pair("
   >       for (i = 1; i <= n; ++i)
   >         printf (shape == "then" ? "if flag then " : "if flag then f(1) else ")
   >       printf "f(0)"

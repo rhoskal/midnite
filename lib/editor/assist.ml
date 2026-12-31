@@ -168,7 +168,7 @@ let inside cursor (program : Ast.program) =
     | PatternPrefix (_, p) -> pattern p
     | PatternConstructor (_, ps) | PatternQualified (_, ps) ->
         List.iter (fun a -> pattern (Ast.pattern_argument_value a)) ps
-    | PatternWildcard | PatternInt _ | PatternString _ | PatternChar _ -> ()
+    | PatternWildcard | PatternNumber _ | PatternString _ | PatternChar _ -> ()
   in
   let local l =
     let rhs = Ast.local_body l in
@@ -245,7 +245,8 @@ let suggestions cursor (scope : Check.scope) =
     let result = ref [] in
     let add c = result := c :: !result in
     let expressions = context = `Expression in
-    let upper = context = `Upper in
+    let constraint_only = context = `Constraint in
+    let upper = context = `Upper || constraint_only in
     let file (syntax : Ast.program) ~visible ~visible_upper =
       let value doc (name : string Ast.located) params =
         if expressions && visible name.node then begin
@@ -259,9 +260,12 @@ let suggestions cursor (scope : Check.scope) =
           | None -> add (written ?doc name.node params)
         end
       in
-      let type_name doc (name : string Ast.located) =
-        if upper && visible_upper name.node then
-          add (candidate ?doc Type name.node)
+      let type_name ?(constraint_name = false) doc (name : string Ast.located) =
+        if
+          upper
+          && (constraint_name || not constraint_only)
+          && visible_upper name.node
+        then add (candidate ?doc Type name.node)
       in
       let op (o : Ast.operation) = value o.doc o.name (Direct o.params) in
       List.iter
@@ -278,7 +282,7 @@ let suggestions cursor (scope : Check.scope) =
         syntax.effects;
       List.iter
         (fun (c : Ast.capability) ->
-          type_name c.doc c.name;
+          type_name ~constraint_name:true c.doc c.name;
           op c.member)
         syntax.capabilities;
       List.iter
@@ -301,7 +305,9 @@ let suggestions cursor (scope : Check.scope) =
       if upper then
         List.iter
           (fun name -> add (candidate Type name))
-          Check.builtin_type_names
+          (if constraint_only then
+             "Comparable" :: Check.builtin_constraint_names
+           else Check.builtin_type_names)
       else
         List.iter
           (fun name -> add (candidate Constructor name))

@@ -90,6 +90,11 @@
     - The definition of a top-level value must be pure and settle its whole
       type, including the requirements of any functions it holds. A local value
       can leave part of its type to the rest of the declaration it is in.
+    - Integer literals require [Numeric], or [Exact] when they would round as a
+      [Float]. Literals with a point require [Fractional]. Generalize eligible
+      function variables first. Remaining numeric unknowns default to [Int], or
+      [Rational] for [Fractional], subject to every other constraint. Numeric
+      patterns also require [Eq]. Check their coverage after resolution.
     - A comparison works on two values of one type: a [Comparable] type for [<]
       and its relatives, and an [Eq] type for [==] and [/=]. {!Equality} derives
       the prerequisites of structural equality from the fields of the
@@ -210,6 +215,9 @@ val string_of_ty : ty -> string
 type need = Types.need =
   | Eq  (** Two values of the type can be tested for being equal. *)
   | Comparable  (** The values of the type have an order. *)
+  | Numeric  (** [Int], [Rational] or [Float]. *)
+  | Exact  (** [Int] or [Rational]. *)
+  | Fractional  (** [Rational] or [Float]. *)
   | Custom of string  (** A constraint declared in Midnite. *)
 
 type constructor_declaration = {
@@ -416,6 +424,8 @@ type test = {
   runs : string;  (** The function to call, without arguments. *)
   written_at : Location.t;  (** Where the test returns its check. *)
   payload : ty;  (** The concrete type of the values in a [Test.Different]. *)
+  evidence : Evidence.argument list;
+      (** The runner's implicit arguments after numeric defaulting. *)
 }
 (** A checked test function. Like a documentation example it is pure; unlike an
     example it belongs to an ordinary module with its own imports. *)
@@ -473,11 +483,15 @@ val check_program :
 
     For a test suite entry, require at least one name from {!test_names}. Each
     must name a pure [fun] taking no arguments and returning the standard
-    [Test.Check] of a concrete type. This follows ordinary inference and does
-    not change what any import exposes. *)
+    [Test.Check] of a concrete type after numeric defaulting at the call. This
+    follows ordinary inference and does not change what any import exposes. *)
 
 val builtin_type_names : string list
 (** Types available without a declaration or import, even in the library. *)
+
+val builtin_constraint_names : string list
+(** Constraints with no source declaration. [Comparable] is also available
+    everywhere but has a declaration in [Order]. *)
 
 val builtin_constructor_names : string list
 (** Built-in constructors that have names. List syntax is not a name. *)

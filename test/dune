@@ -47,6 +47,7 @@
  (deps
   Language/EqualityTest.nite
   Language/IntegerTest.nite
+  Language/LiteralTest.nite
   Language/RationalTest.nite
   Language/Evaluation.nite
   Language/EvaluationTest.nite

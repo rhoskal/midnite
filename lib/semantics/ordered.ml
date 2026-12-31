@@ -15,12 +15,7 @@ let compare_name a b =
   | Temporary _, Source _ -> 1
 
 type 'a typed = { node : 'a; typ : Core.ty; location : Location.t }
-
-type literal =
-  | Int of Z.t
-  | Float of float
-  | Char of Uchar.t
-  | String of string
+type literal = Literal.t
 
 type operand =
   | Literal of literal
@@ -49,27 +44,33 @@ let target_type = function
 type pattern =
   | Wildcard
   | Name of Core.binding
-  | Constant of literal
+  | Constant of literal * Evidence.argument option
   | Prefix of string * pattern
   | List_pattern of pattern list
   | Cons of pattern * pattern
   | Constructed of Core.constructor * pattern list
 
-let rec fold_bindings f acc = function
-  | Wildcard | Constant _ -> acc
-  | Name binding -> f acc binding
-  | Prefix (_, rest) -> fold_bindings f acc rest
-  | Cons (first, rest) -> fold_bindings f (fold_bindings f acc first) rest
-  | List_pattern parts | Constructed (_, parts) ->
-      List.fold_left (fold_bindings f) acc parts
+let fold_bindings ?(constant = fun acc _ _ -> acc) f =
+  let rec visit acc = function
+    | Wildcard -> acc
+    | Constant (literal, equal) -> constant acc literal equal
+    | Name binding -> f acc binding
+    | Prefix (_, rest) -> visit acc rest
+    | Cons (first, rest) -> visit (visit acc first) rest
+    | List_pattern parts | Constructed (_, parts) ->
+        List.fold_left visit acc parts
+  in
+  visit
 
 let rec pattern core (p : Ast.pattern) =
   match p.node with
   | PatternWildcard -> Wildcard
   | PatternName token -> Name (Core.binding core token)
-  | PatternInt n -> Constant (Int n.value)
-  | PatternString s -> Constant (String s)
-  | PatternChar c -> Constant (Char c)
+  | PatternNumber n ->
+      let value, equal = Core.pattern_number core n in
+      Constant (value, equal)
+  | PatternString s -> Constant (String s, None)
+  | PatternChar c -> Constant (Char c, None)
   | PatternPrefix (s, rest) -> Prefix (s, pattern core rest)
   | PatternList parts -> List_pattern (List.map (pattern core) parts)
   | PatternCons (first, rest) -> Cons (pattern core first, pattern core rest)
@@ -194,8 +195,9 @@ let lower core decl =
     let emit op = finish (typed expr op) in
     let literal x = emit (Atom (Literal x)) in
     match expr.node with
-    | Int n -> literal (Int n.value)
-    | Float n -> literal (Float n)
+    | Number n -> literal (Core.number core n)
+    | Unary (Negate, { node = Number n; _ }) ->
+        literal (Literal.negate (Core.number core n))
     | String s -> literal (String s)
     | Char c -> literal (Char c)
     | Var _ | QualifiedVar _ ->

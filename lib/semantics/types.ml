@@ -1,8 +1,11 @@
-type need = Eq | Comparable | Custom of string
+type need = Eq | Comparable | Numeric | Exact | Fractional | Custom of string
 
 let constraint_name = function
   | Eq -> "Eq"
   | Comparable -> "Comparable"
+  | Numeric -> "Numeric"
+  | Exact -> "Exact"
+  | Fractional -> "Fractional"
   | Custom name -> name
 
 type row = { id : Requirements.variable; level : int }
@@ -16,14 +19,14 @@ let uses = function [] -> "" | names -> " uses " ^ String.concat ", " names
 
 type binder = { spelling : string; declared_by : string option }
 type supply = int ref
-type parameter = { number : int; needs : need list }
+type parameter = { number : int; needs : need list; rank : int }
 
 let supply () = ref 0
 
 let parameter supply needs =
   let number = !supply in
   incr supply;
-  { number; needs }
+  { number; needs; rank = 0 }
 
 type t =
   | Int
@@ -60,7 +63,10 @@ let quantified supply spelling =
   let name = { spelling; declared_by = None } in
   Variable (ref (Quantified (Some name, parameter supply [])))
 
-let operations = function Comparable -> [ Comparable; Eq ] | need -> [ need ]
+let operations = function
+  | Comparable -> [ Comparable; Eq ]
+  | (Exact | Fractional) as need -> [ need; Numeric ]
+  | need -> [ need ]
 
 let covers held need =
   List.exists (fun promise -> List.mem need (operations promise)) held
@@ -71,20 +77,40 @@ let including held need =
 
 let rename_need name = function
   | Custom n -> Custom (name n)
-  | (Eq | Comparable) as need -> need
+  | (Eq | Comparable | Numeric | Exact | Fractional) as need -> need
 
 let rec resolve ty =
   match ty with
   | Variable { contents = Solved (_, ty) | Separate ty } -> resolve ty
   | _ -> ty
 
-let rec fully_known ty =
+let numeric_default ty =
   match resolve ty with
-  | Variable { contents = Unsolved _ } | Function (_, Row _, _) -> false
-  | Named (_, args) -> List.for_all fully_known args
-  | Function (params, Uses _, result) ->
-      List.for_all fully_known params && fully_known result
-  | Int | Rational | Float | Char | String | Bytes | Variable _ -> true
+  | Variable { contents = Unsolved (_, p) } when covers p.needs Numeric ->
+      Some (if covers p.needs Fractional then Rational else Int)
+  | _ -> None
+
+(* A custom prerequisite could rule out the default. Keep that variable
+   open in messages and explain the requirement instead. *)
+let diagnostic_default v =
+  match !v with
+  | Unsolved (_, p)
+    when not (List.exists (function Custom _ -> true | _ -> false) p.needs) ->
+      numeric_default (Variable v)
+  | _ -> None
+
+let fully_known ?(numeric_defaults = false) ty =
+  let rec known ty =
+    match resolve ty with
+    | Variable ({ contents = Unsolved _ } as v) ->
+        numeric_defaults && Option.is_some (diagnostic_default v)
+    | Function (_, Row _, _) -> false
+    | Named (_, args) -> List.for_all known args
+    | Function (params, Uses _, result) ->
+        List.for_all known params && known result
+    | Int | Rational | Float | Char | String | Bytes | Variable _ -> true
+  in
+  known ty
 
 let distinct ~level ty = Variable (ref (Solved (level, ty)))
 
@@ -126,6 +152,12 @@ let rec map ~name ~variable ty =
         | Row _ -> invocation
       in
       Function (List.map copy params, invocation, copy result)
+
+(* Don't leave an unexplained [a] in [List<a>] just because [1] hasn't
+   defaulted yet. *)
+let for_diagnostic ty =
+  let variable v = Option.value (diagnostic_default v) ~default:(Variable v) in
+  map ~name:Fun.id ~variable ty
 
 let rename name ty =
   (* A constraint keeps its position even if the importer gives it a new
@@ -308,13 +340,28 @@ let unification ~commit ~requirements expected actual =
               | _ -> assert false)
             pending
     in
-    absorb ty;
+    (* A number can't be a pair, even if that pair would also make the
+       type infinite. Report the unmet constraint first. *)
     List.iter require p.needs;
+    absorb ty;
     set variable (Solved (level, ty))
   in
   let rec same expected actual =
     match (resolve expected, resolve actual) with
     | Variable one, Variable other when one == other -> ()
+    | ( Variable ({ contents = Unsolved (level, p) } as one),
+        Variable ({ contents = Unsolved (other_level, q) } as other) )
+      when level = other_level ->
+        (* Repeated comparisons with fresh literals would otherwise make
+           the path from the same parameter grow on every use. Link by
+           rank, keeping the order of constraints independent of the root. *)
+        let needs = List.fold_left including q.needs p.needs in
+        let root, child, keep =
+          if p.rank > q.rank then (one, other, p) else (other, one, q)
+        in
+        let rank = if p.rank = q.rank then keep.rank + 1 else keep.rank in
+        set root (Unsolved (level, { keep with rank; needs }));
+        set child (Solved (level, Variable root))
     | Variable ({ contents = Unsolved (level, p) } as variable), ty
     | ty, Variable ({ contents = Unsolved (level, p) } as variable) ->
         solve variable level p ty

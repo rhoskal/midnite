@@ -177,8 +177,15 @@ let implementation context owner id =
   if owner = None then context.use_provider id;
   resolved context owner id
 
+let representation (kind : Evidence.representation) =
+  match kind with
+  | Integers -> Js.String "Int"
+  | Rationals -> Js.String "Rational"
+  | Floats -> Js.String "Float"
+
 let rec evidence context (arg : Evidence.argument) =
   match arg with
+  | Representation kind -> representation kind
   | Bound id -> Js.Ident (implicit_name id)
   | Let (bindings, result) ->
       let bind (id, arg) = Js.Const (implicit_name id, evidence context arg) in
@@ -209,13 +216,14 @@ let field_at index = Printf.sprintf "$%d" index
 let built_by target constructor =
   Js.Binary (Js.StrictEqual, Js.Member (target, tag), Js.String constructor)
 
-(* Patterns can carry a sign. The printer needs to see the unary operator. *)
-let integer (n : Ast.integer) : Js.expr =
-  let magnitude = Js.BigInt (Z.to_string (Z.abs n.value)) in
-  if Z.sign n.value < 0 then Js.Unary (Js.Negate, magnitude) else magnitude
+(* The printer needs to see the sign as a unary operator. *)
+let integer n =
+  let magnitude = Js.BigInt (Z.to_string (Z.abs n)) in
+  if Z.sign n < 0 then Js.Unary (Js.Negate, magnitude) else magnitude
 
-(* A [Float] literal. The lexer takes none that is not a number a [Float]
-   holds, so [value] is never infinite. *)
+let ratio n d = Js.Object [ ("n", n); ("d", d) ]
+
+(* The magnitude of a finite binary64 literal. *)
 let float_literal value =
   if Float.is_integer value && Float.abs value < 1e15 then
     Printf.sprintf "%.1f" value
@@ -227,6 +235,37 @@ let float_literal value =
       else shortest (precision + 1)
     in
     shortest 1
+
+let number (literal : Literal.t) =
+  let rational q = ratio (integer (Q.num q)) (integer (Q.den q)) in
+  let float f =
+    let magnitude =
+      if Float.is_infinite f then Js.Ident "Infinity"
+      else Js.Number (float_literal (Float.abs f))
+    in
+    if Float.sign_bit f then Js.Unary (Js.Negate, magnitude) else magnitude
+  in
+  match literal with
+  | Int n -> integer n
+  | Rational q -> rational q
+  | Float f -> float f
+  | Generic n ->
+      let choose kind alternative otherwise =
+        match alternative with
+        | None -> otherwise
+        | Some value ->
+            let test =
+              Js.Binary
+                ( Js.StrictEqual,
+                  Js.Ident (implicit_name n.parameter),
+                  representation kind )
+            in
+            Js.Conditional (test, value, otherwise)
+      in
+      rational n.rational
+      |> choose Floats (Option.map float n.float)
+      |> choose Integers (Option.map integer n.integer)
+  | Char _ | String _ -> invalid_arg "Codegen: not a number"
 
 let binary context (op : Ast.binary_op) left right =
   let operator op = Js.Binary (op, left, right) in
@@ -258,7 +297,6 @@ let foreign_calls : (string * (context -> Js.expr list -> Js.expr)) list =
   let convert name _ arguments = Js.Call (Js.Ident name, arguments) in
   (* The library reduces fractions before packing them. An integer is
      already in lowest terms over one. *)
-  let ratio n d = Js.Object [ ("n", n); ("d", d) ] in
   let part key _ = function
     | [ value ] -> Js.Member (value, key)
     | _ -> invalid_arg "Codegen: expected one Rational"
@@ -517,7 +555,15 @@ let rec pattern_tests context (target : Js.expr) (pattern : Ast.pattern) :
   match pattern.node with
   | PatternWildcard -> ([], [])
   | PatternName identifier -> ([], [ Js.Const (name identifier.node, target) ])
-  | PatternInt n -> ([ Js.Binary (Js.StrictEqual, target, integer n) ], [])
+  | PatternNumber token ->
+      let literal, equal = Core.pattern_number context.core token in
+      let value = number literal in
+      let test =
+        match equal with
+        | None -> Js.Binary (Js.StrictEqual, target, value)
+        | Some arg -> Js.Call (evidence context arg, [ target; value ])
+      in
+      ([ test ], [])
   | PatternChar character ->
       ( [
           Js.Binary
@@ -603,11 +649,14 @@ let equal context (arg : Evidence.argument) a b =
           List.map (evidence context) arguments @ [ a; b ] )
   | Equal (Fraction | Byte_sequence) | Bound _ | Let _ ->
       Js.Call (evidence context arg, [ a; b ])
-  | Primitive | Rational_order -> invalid_arg "Codegen: order used for equality"
+  | Representation _ | Primitive | Rational_order ->
+      invalid_arg "Codegen: expected equality"
 
 let rec expression context (expr : Ast.expr) : Js.expr =
   match expr.node with
-  | Int n -> integer n
+  | Number n -> number (Core.number context.core n)
+  | Unary (Negate, { node = Number n; _ }) ->
+      number (Literal.negate (Core.number context.core n))
   | Char character ->
       (* A [Char] is the number of its character. *)
       Js.Number (string_of_int (Uchar.to_int character))
@@ -625,7 +674,6 @@ let rec expression context (expr : Ast.expr) : Js.expr =
             (List.map (evidence context) supplied))
   | Constructor name | QualifiedConstructor { name; _ } ->
       constructor_reference context (Core.constructor context.core name)
-  | Float value -> Js.Number (float_literal value)
   | String text -> Js.String text
   | List [] -> helper context Runtime.Empty
   | List elements ->
@@ -1231,7 +1279,7 @@ let structural_providers (file : Type_checker.checked) =
    [others] includes the indirect imports that can supply evidence. [down]
    is how many directories the ES module is written below the one that holds
    the program, which is where its imports start from. *)
-let program ~(others : Type_checker.checked list) ~down
+let program ?(tests = []) ~(others : Type_checker.checked list) ~down
     (checked : Type_checker.checked) : Js.stmt list * string list =
   let use_provider, emit, equality_exports = structural_providers checked in
   let context =
@@ -1265,6 +1313,22 @@ let program ~(others : Type_checker.checked list) ~down
         context.temporaries := 0;
         declaration context decl)
       declarations
+  in
+  (* Bind a generic test at the runner's concrete types here, where even
+     private implementations are visible. Keep its ordinary generic export. *)
+  let test_entries =
+    List.filter_map
+      (fun (test : Type_checker.test) ->
+        if checked.name <> Some test.suite || test.evidence = [] then None
+        else
+          let id = "$test$" ^ exported test.runs in
+          let call =
+            bind_evidence
+              (Js.Ident (name test.runs))
+              (List.map (evidence context) test.evidence)
+          in
+          Some (Js.Const (id, call), (id, exported test.runs)))
+      tests
   in
   let equalities = emit context in
   (* A module of the program is imported whether the file uses it or not: its
@@ -1364,7 +1428,9 @@ let program ~(others : Type_checker.checked list) ~down
       supplied
   in
   let exports =
-    match exports @ providers @ equality_exports with
+    match
+      exports @ providers @ equality_exports @ List.map snd test_entries
+    with
     | [] -> []
     | exports -> [ Js.Export exports ]
   in
@@ -1377,7 +1443,7 @@ let program ~(others : Type_checker.checked list) ~down
     @ imports @ helpers
     @ List.map constructor constructors
     @ List.map snd operations @ members @ bindings @ equalities @ compiled
-    @ exports,
+    @ List.map fst test_entries @ exports,
     List.map
       (fun (other : Type_checker.checked) -> Option.get other.name)
       imported )
@@ -1397,12 +1463,14 @@ type compiled = {
    is part of it imports it. [roots] are the modules that the runner itself
    imports. A file comes after the modules it imports, so going from the last
    backwards meets every importer before what it imports. *)
-let sources ~roots ~(others : Type_checker.checked list) ~down
+let sources ?tests ~roots ~(others : Type_checker.checked list) ~down
     (files : Type_checker.checked list) =
   let sources =
     List.map
       (fun (file : Type_checker.checked) ->
-        let statements, imported = program ~others ~down:(down file) file in
+        let statements, imported =
+          program ?tests ~others ~down:(down file) file
+        in
         (file, Js.to_string statements, imported))
       files
   in
@@ -1426,7 +1494,7 @@ let sources ~roots ~(others : Type_checker.checked list) ~down
       else kept)
     [] (List.rev sources)
 
-let compile ~entry_in_place ~roots (checked : Type_checker.program) =
+let compile ?tests ~entry_in_place ~roots (checked : Type_checker.program) =
   let entry_file =
     match List.rev checked.modules with
     | entry :: _ -> entry
@@ -1443,7 +1511,8 @@ let compile ~entry_in_place ~roots (checked : Type_checker.program) =
     | Some _ | None -> 0
   in
   match
-    List.rev (sources ~roots ~others:checked.modules ~down checked.modules)
+    List.rev
+      (sources ?tests ~roots ~others:checked.modules ~down checked.modules)
   with
   | [] -> invalid_arg "Codegen: a program has at least one file"
   | (_, entry) :: others ->
@@ -1976,7 +2045,7 @@ let generate_tests (checked : Type_checker.program)
     (tests : Type_checker.test list) =
   Diagnostics.catch (fun () ->
       let entry = module_file (List.hd (List.rev checked.modules)) in
-      let compiled = compile ~entry_in_place:true ~roots:[] checked in
+      let compiled = compile ~tests ~entry_in_place:true ~roots:[] checked in
       let payloads =
         List.map (fun (test : Type_checker.test) -> test.payload) tests
       in

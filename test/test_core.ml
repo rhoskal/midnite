@@ -79,7 +79,7 @@ let instances () =
   let file =
     entry
       {|fun both(step) =
-  let fun apply(f) = f(1) + 1 in Pair(apply(fn (x) -> x), apply(step))
+  let fun apply(f : (Int) uses e -> Int) = f(1) + 1 in Pair(apply(fn (x) -> x), apply(step))
 main = 0|}
   in
   match (Ast.decl_body (fn file "both")).node with
@@ -174,7 +174,7 @@ main = both()|}
 let evidence () =
   let file =
     entry
-      {|fun compare(n, observe) =
+      {|fun compare(n : Int, observe) =
   let fun before(a, b) = a < b in observe((before)(n, 1))
 main = 0|}
   in
@@ -186,6 +186,61 @@ main = 0|}
         (use.evidence = [ Primitive; Equal Integer ]);
       check bool "no handlers" false invoke.handlers
   | _ -> fail "expected a generic helper"
+
+let numeric_evidence () =
+  let file =
+    entry
+      {|fun choose(x : a, y : b) : a where a : Exact, a : Eq, a : Fractional, b : Numeric =
+  if x == 0 then 0.5 else x
+fun both(x : Rational) = choose(x, x)
+main = both(0)|}
+  in
+  let use, _ = named file.core (Ast.decl_body (fn file "both")) in
+  check int "one representation per parameter and a separate equality" 3
+    (List.length use.binding.parameters);
+  check bool "two parameters can receive the same representation" true
+    (use.evidence
+    = [ Representation Rationals; Equal Fraction; Representation Rationals ]);
+  let file =
+    entry
+      {|type Box<a, b> = Box(a, b)
+implement Eq for Box<a, b> where a : Fractional, a : Exact, b : Fractional = same?
+fun same?(_, _) = True
+fun both(x : Rational) = Box(x, x) == Box(x, x)
+main = both(0)|}
+  in
+  let impl, provider = List.hd (Type_checker.providers file) in
+  let parameters, _ = Core.provider file.core provider in
+  check int "one representation per provider parameter" 2
+    (List.length parameters);
+  check bool "coincident actual arguments don't change the calling convention"
+    true
+    (Core.comparison file.core (Ast.decl_body (fn file "both"))
+    = Some
+        (Provided
+           {
+             from_module = None;
+             provider = impl.binding;
+             arguments = [ Representation Rationals; Representation Rationals ];
+           }))
+
+let default_from_comparison () =
+  List.iter
+    (fun items ->
+      let file =
+        entry
+          (Printf.sprintf
+             {|type Box<a> = Box(List<a>)
+implement Eq for Box<a> where a : Fractional = same?
+fun same?(_, _) = True
+main = Box(%s) == Box([])|}
+             items)
+      in
+      let body = Ast.decl_body (List.hd file.values) in
+      match Core.comparison file.core body with
+      | Some (Provided { arguments = [ Representation Rationals ]; _ }) -> ()
+      | _ -> failf "expected the comparison to select Rational for %s" items)
+    [ "[]"; "[1]" ]
 
 (* Two distinct uses can have the same diagnostic location. Give the two
    comparisons one span without changing their operands or their scopes. *)
@@ -501,6 +556,10 @@ let () =
             function_value;
           test_case "aliases and handler heads" `Quick aliases;
           test_case "a parenthesized constrained callee" `Quick evidence;
+          test_case "one numeric representation per parameter" `Quick
+            numeric_evidence;
+          test_case "a comparison can change the numeric default" `Quick
+            default_from_comparison;
           test_case "one span, two orders" `Quick orders;
           test_case "an implementation adapts its provider" `Quick provider;
         ] );

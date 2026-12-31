@@ -47,8 +47,9 @@ fail at a missing rule. A conjunction takes the union. `Comparable` covers
 `Eq(Filter<r, v>)` is `Comparable(v)`.
 
 Why is this the weakest sufficient requirement? Treat each parameter as a
-set of available operations, closed under `Comparable` implying `Eq`.
-At a variable the request is exactly a membership test. At a constructor
+set of available operations, closed under `Comparable` implying `Eq` and
+under `Exact` and `Fractional` each implying `Numeric`. Numeric constraints
+don't supply comparisons. At a variable the request is a membership test. At a constructor
 its only rule is available exactly when **all** the smaller tests succeed.
 By induction the conjunction of the remaining tests is necessary and
 sufficient. This is relative to the signatures and operations in the

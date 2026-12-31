@@ -8,7 +8,7 @@ number that way, and a text in hexadecimal is not read as a number.
   type Report = Report(sum : Int, negative : Int, face : Option<Char>, capital : Bool, described : List<String>, written : String, read : Option<Int>)
   # derives Eq
   fun capital?(char : Char) : Bool
-  fun describe(code : Int) : String
+  fun describe(code : a) : String where a : Numeric, a : Comparable
   main : Report
 
 A binary or octal pattern matches the same Int in any base. A zero alone
@@ -68,7 +68,7 @@ The prefix is lowercase, and the digits have to belong to its base.
   > half = 0x1.8
   > EOF
   $ midnite check bases.nite
-  bases.nite:1:8: error: `0x1.8` is not a valid number: a hexadecimal number is an Int and has no point; a Float is written in decimal
+  bases.nite:1:8: error: `0x1.8` is not a valid number: a hexadecimal number has no point; write a literal with a point in decimal
   
    1 | half = 0x1.8
      |        ^^^^^
@@ -157,9 +157,9 @@ of an input decimal never pass through a Float.
   $ midnite run fractions.nite
   -1267650600228229401496703205376.0
 
-A Float can have an exponent after its digits, and it keeps its point. A
-large Float is still written the way JavaScript writes it, which a literal
-does not take and `String.to_float` reads.
+A decimal literal needs a point before the exponent. The Float fields here
+choose binary64. A large Float can print in JavaScript exponent notation,
+which a literal does not take and `String.to_float` reads.
 
   $ midnite run exponents.nite
   Report(thousand = 1000.0, thousandth = 0.0025, negative = -1000500.0, avogadro = 6.02214076e+23, written = ["1e+21", "1e-7"], read = [Some(1000.0), Some(1000.0)], same = True)
@@ -175,7 +175,7 @@ number as it does.
   > main = 1e3
   > EOF
   $ midnite run exponent.nite
-  exponent.nite:1:8: error: `1e3` is not a valid number: a Float keeps its point, with a digit on each side of it; write `1.0e3`
+  exponent.nite:1:8: error: `1e3` is not a valid number: an exponent needs a decimal point with a digit on each side; write `1.0e3`
   
    1 | main = 1e3
      |        ^^^
@@ -186,7 +186,7 @@ number as it does.
   > large = 1E+21
   > EOF
   $ midnite check exponent.nite
-  exponent.nite:1:9: error: `1E+21` is not a valid number: a Float keeps its point, with a digit on each side of it; write `1.0e21`
+  exponent.nite:1:9: error: `1E+21` is not a valid number: an exponent needs a decimal point with a digit on each side; write `1.0e21`
   
    1 | large = 1E+21
      |         ^^^^^
@@ -205,31 +205,27 @@ number as it does.
   midnite: could not compile exponent.nite
   [123]
 
-A literal writes a number that a Float holds: none beyond the largest, and
-none but zero that would be read as zero.
+The same digits are exact by default and round only in a Float context.
+Even an exponent outside binary64 is not a lexical error.
 
   $ cat > exponent.nite << EOF
-  > main = 1.0e400
+  > large = 1.0e400
+  > small = -1.0e-400
+  > main = Rational.multiply(large, small)
   > EOF
+  $ midnite check exponent.nite
+  large : Rational
+  small : Rational
+  main : Rational
   $ midnite run exponent.nite
-  exponent.nite:1:8: error: the Float `1.0e400` is too large; the largest Float is 1.7976931348623157e308
-  
-   1 | main = 1.0e400
-     |        ^^^^^^^
-  
-  midnite: could not compile exponent.nite
-  [123]
+  -1.0
   $ cat > exponent.nite << EOF
-  > main = -1.0e-400
+  > large : Float = 1.0e400
+  > small : Float = -1.0e-400
+  > main = Pair(large, 1 /. small)
   > EOF
   $ midnite run exponent.nite
-  exponent.nite:1:9: error: the Float `1.0e-400` is too small to tell from zero; the smallest Float above zero is 5.0e-324
-  
-   1 | main = -1.0e-400
-     |         ^^^^^^^^
-  
-  midnite: could not compile exponent.nite
-  [123]
+  Pair(Infinity, -Infinity)
 
 Functions are values. They can be passed, returned and written in place with
 `fn`, and the module exports them as JavaScript functions.

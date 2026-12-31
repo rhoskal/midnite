@@ -170,7 +170,8 @@ let test_wide_integer digits () =
 }
 |}
     (Printf.sprintf
-       "fun f(n) = match n with | %s -> 1 | -%s -> 2 | _ -> 0 end\nmain = f(1)"
+       "fun f(n : Int) : Int = match n with | %s -> 1 | -%s -> 2 | _ -> 0 end\n\
+        main = f(1)"
        digits digits)
     ()
 
@@ -400,9 +401,8 @@ let test_runner_prints_main () =
   in
   ends_with "console.log(String($entry.main));\n" "main = 1";
   ends_with "console.log($entry.main ? \"True\" : \"False\");\n" "main = True";
-  ends_with "console.log($rational_to_string($entry.main));\n"
-    "main = Int.to_rational(1)";
-  ends_with "console.log($float_to_string($entry.main));\n" "main = 1.5";
+  ends_with "console.log($rational_to_string($entry.main));\n" "main = 1.5";
+  ends_with "console.log($float_to_string($entry.main));\n" "main : Float = 1.5";
   (* A String is what the program has to say, so it is printed as it is. *)
   ends_with "console.log($entry.main);\n" {|main = "hello"|}
 
@@ -686,7 +686,7 @@ let test_runner_shows_declared_types () =
   let suffix =
     Runtime.source Runtime.Show
     ^ {|
-console.log($show($entry.main, ["Slot", "Float"], { Slot: { Full: ["Full", [0]], Empty: ["Empty", []] } }));
+console.log($show($entry.main, ["Slot", "Rational"], { Slot: { Full: ["Full", [0]], Empty: ["Empty", []] } }));
 |}
   in
   check bool "ends with the helper and the call" true
@@ -747,13 +747,15 @@ let test_runner_brings_the_float_helper () =
   let has_helper source =
     contains "function $float_to_string(value) {" (runner source)
   in
-  check bool "a Float" true (has_helper "main = 1.5");
-  check bool "a list, which may hold one" true (has_helper "main = [1.5]");
+  check bool "a Float" true (has_helper "main : Float = 1.5");
+  check bool "a list, which may hold one" true
+    (has_helper "main : List<Float> = [1.5]");
+  check bool "a Rational" false (has_helper "main = 1.5");
   check bool "an Int" false (has_helper "main = 1");
   check bool "a Bool" false (has_helper "main = True");
   check bool "a String" false (has_helper {|main = "a"|});
   check bool "the module on its own" false
-    (contains "$float_to_string" (javascript "main = 1.5"))
+    (contains "$float_to_string" (javascript "main : Float = 1.5"))
 
 (* The launcher runs the program on a thread whose stack it asks for, and
    turns what goes wrong there into one line. *)
@@ -1028,7 +1030,7 @@ let test_example_locals () =
         ( "Steps.nite",
           {|## ```
 ## let fun next(f : (Int) -> Int) = f(1) + 1 in next(Steps.inc) == 3
-## let fun next(f) : Int = f(2) + 1 in next(Steps.inc) == 4
+## let fun next(f) : Int = f(1 + 1) + 1 in next(Steps.inc) == 4
 ## ```
 module Steps exposing (inc)
 fun inc(x) = x + 1|}
@@ -1037,7 +1039,7 @@ fun inc(x) = x + 1|}
   in
   let js = List.assoc "Steps.examples.mjs" compiled.modules in
   check bool "first example" true (contains "f(1n)" js);
-  check bool "second example" true (contains "f(2n)" js);
+  check bool "second example" true (contains "f(1n + 1n)" js);
   check bool "no continuation in either" false (contains "function*" js)
 
 let test_check_sequence () =
@@ -1195,7 +1197,7 @@ const main = positive$q(1n);
 
 export { positive$q, main };
 |}
-               "fun positive?(n) = n > 0\nmain = positive?(1)");
+               "fun positive?(n : Int) = n > 0\nmain = positive?(1)");
           test_case "one beside a name that JavaScript reserves" `Quick
             (generates
                {|function class$q(n) {
@@ -1219,7 +1221,7 @@ export { class$q, class$ as class, main };
 }
 |}
                "fun any_small?(list) =\n\
-               \  let fun small?(n) = n < 10 in\n\
+               \  let fun small?(n : Int) = n < 10 in\n\
                \  List.any?(list, small?)\n\
                 main = any_small?([1])");
           test_case "one that calls itself as the last thing it does" `Quick
@@ -1241,7 +1243,7 @@ export { class$q, class$ as class, main };
   }
 }
 |}
-               "fun all_zero?(list) =\n\
+               "fun all_zero?(list : List<Int>) =\n\
                \  match list with\n\
                \  | [] -> True\n\
                \  | first :: rest -> first == 0 and all_zero?(rest)\n\
@@ -1577,7 +1579,7 @@ main = 0|});
   })());
 }
 |}
-               {|fun choose(step, observe) =
+               {|fun choose(step : (Int) uses e -> a, observe) =
   let fun get() = step in observe(get()(1))
 main = 0|});
           test_case "a local loop calls a captured pure step directly" `Quick
@@ -1819,6 +1821,8 @@ main = [later(3)]|});
             (compiles_to "(-2.0) ** 2.0" "(-2.0) ^. 2.0");
           test_case "negated power" `Quick
             (compiles_to "-(2.0 ** 2.0)" "-2.0 ^. 2.0");
+          test_case "a floating power sets the base type before negation" `Quick
+            (compiles_to "-(2.0 ** 2.0)" "-2 ^. 2");
           test_case "or inside and" `Quick
             (compiles_to "true && (false || true)" "True and (False or True)");
           test_case "and inside or" `Quick
@@ -2070,21 +2074,21 @@ export { before$q, main };
 |}
                {|fun before?(a : String, b : String) = a < b
 main = before?("a", "b") and "b" <= "a" and "b" > "a" and "a" >= "a"|});
-          test_case "an order of numbers beside one of Strings is JavaScript's"
-            `Quick
-            (compiles_to {|$compare("a", "b") < 0 && 1n < 2n && 1.5 >= 2.5|}
+          test_case "integer and rational order beside String order" `Quick
+            (compiles_to
+               {|$compare("a", "b") < 0 && 1n < 2n && $relation($order_rational, { n: 3n, d: 2n }, { n: 5n, d: 2n }) >= 0|}
                {|"a" < "b" and 1 < 2 and 1.5 >= 2.5|});
           test_case "an order that is settled later as one of Ints" `Quick
             (generates
                {|function f(a, b) {
-  return a < b && a === 0n;
+  return a < b && a + 0n === 0n;
 }
 
 const main = f(1n, 2n);
 
 export { f, main };
 |}
-               "fun f(a, b) = a < b and a == 0\nmain = f(1, 2)");
+               "fun f(a, b) = a < b and a + 0 == 0\nmain = f(1, 2)");
           test_case "a Char pattern tests the number" `Quick
             (generates
                {|function kind(char) {
@@ -2101,7 +2105,7 @@ const main = kind(97);
 
 export { kind, main };
 |}
-               {|fun kind(char) = match char with | 'a' -> 1 | '\n' -> 2 | _ -> 0 end
+               {|fun kind(char) : Int = match char with | 'a' -> 1 | '\n' -> 2 | _ -> 0 end
 main = kind('a')|});
           test_case "a Char pattern in front of a list" `Quick
             (generates
@@ -2314,8 +2318,8 @@ const main = f($empty);
 
 export { f, main };
 |}
-               "fun f(l) = match l with | (a :: _) :: _ -> a | [] :: _ -> 1 | \
-                [] -> 2 end\n\
+               "fun f(l) : Int = match l with | (a :: _) :: _ -> a | [] :: _ \
+                -> 1 | [] -> 2 end\n\
                 main = f([])");
           test_case "a String is tested with ===" `Quick
             (generates
@@ -2333,7 +2337,7 @@ const main = f("a");
 
 export { f, main };
 |}
-               {|fun f(s) = match s with | "a" -> 1 | "é\n\"" -> 2 | _ -> 0 end
+               {|fun f(s) : Int = match s with | "a" -> 1 | "é\n\"" -> 2 | _ -> 0 end
 main = f("a")|});
           test_case "a String and a list inside a constructor" `Quick
             (generates
@@ -2748,7 +2752,7 @@ main = 3 |> down(~steps = 0)|});
   }
 }
 |}
-               {|fun all_zero?(list) =
+               {|fun all_zero?(list : List<Int>) =
   match list with
   | [] -> True
   | first :: rest -> first == 0 and rest |> all_zero?()
@@ -2987,7 +2991,7 @@ main = flags([Box(value = 0, flag = True)])|});
 }
 |}
                {|type Job = Job(run : () -> Unit, count : Int)
-fun once(job) = let Unit = Job(..job, count = 1).run() in 1
+fun once(job) : Int = let Unit = Job(..job, count = 1).run() in 1
 main = once(Job(run = fn () -> Unit, count = 0))|});
         ] );
       ( "patterns in a let",
@@ -3021,7 +3025,9 @@ main = to_int(UserId(7))|});
   })());
 }
 |}
-               "fun both(f) = let Unit = f(1) Unit.Unit = f(2) in 3\nmain = 0");
+               "fun both(f : (Int) uses e -> Unit) uses e : Int = let Unit = \
+                f(1) Unit.Unit = f(2) in 3\n\
+                main = 0");
           test_case "a value that is not a name is worked out once" `Quick
             (generates
                {|import * as $Pair from "./midnite/Pair.mjs";
@@ -3311,7 +3317,7 @@ const main = pick(Green);
 export { Red, Green, pick, main };
 |}
                {|type Colour = Red | Green
-fun pick(c) = match c with | Red -> 1 | Green -> 2 end
+fun pick(c) : Int = match c with | Red -> 1 | Green -> 2 end
 main = pick(Green)|});
           test_case "nested patterns test and bind through the fields" `Quick
             (generates
@@ -3381,7 +3387,7 @@ const main = name(3n);
 
 export { name, main };
 |}
-               {|fun name(n) = match n with | 0 -> 10 | -1 -> 20 | other -> other end
+               {|fun name(n : Int) = match n with | 0 -> 10 | -1 -> 20 | other -> other end
 main = name(3)|});
           test_case "Bool patterns test the value itself" `Quick
             (generates
@@ -3397,7 +3403,7 @@ const main = f(1n < 2n);
 
 export { f, main };
 |}
-               {|fun f(b) = match b with | True -> 1 | False -> 0 end
+               {|fun f(b) : Int = match b with | True -> 1 | False -> 0 end
 main = f(1 < 2)|});
           test_case "nested Int and Bool patterns" `Quick
             (generates
@@ -3429,7 +3435,7 @@ export { Full, Empty, Both, f, main };
 |}
                {|type Slot<a> = Full(a) | Empty
 type Both<a, b> = Both(a, b)
-fun f(p) =
+fun f(p) : Int =
   match p with
   | Both(Full(0), True) -> 1
   | Both(Full(n), _) -> n
@@ -3578,7 +3584,7 @@ const main = f(Full(1n));
 export { Full, Empty, f, main };
 |}
                {|type Slot<a> = Full(a) | Empty
-fun f(o) = if (match o with | Full(_) -> True | Empty -> False end) then 1 else 2
+fun f(o) : Int = if (match o with | Full(_) -> True | Empty -> False end) then 1 else 2
 main = f(Full(1))|});
           test_case "as the body of an fn" `Quick
             (generates
@@ -3661,7 +3667,7 @@ const main = f(Empty, Full(2n));
 export { Full, Empty, f, main };
 |}
                {|type Slot<a> = Full(a) | Empty
-fun f(o, p) =
+fun f(o, p) : Int =
   match o with
   | Full(x) -> x
   | Empty ->
@@ -3711,7 +3717,7 @@ const main = f(Full(1n)) + g(2n);
 export { Full, Empty, f, g, main };
 |}
                {|type Slot<a> = Full(a) | Empty
-fun f(o) = match o with | _ -> 1 end
+fun f(o) : Int = match o with | _ -> 1 end
 fun g(o) = match o with | whole -> whole end
 main = f(Full(1)) + g(2)|});
         ] );
@@ -3833,7 +3839,7 @@ main = contains([1, 2], 2)|});
   }
 }
 |}
-               {|fun all_positive(list) =
+               {|fun all_positive(list : List<Int>) =
   match list with
   | [] -> True
   | first :: rest -> first > 0 and all_positive(rest)
@@ -3994,7 +4000,7 @@ main = delayed(3, [])|});
   }
 }
 |}
-               {|fun through(n, f) = if n == 0 then f(0) else through(n - 1, fn(x) -> f(x) + n)
+               {|fun through(n, f : (Int) uses e -> Int) = if n == 0 then f(0) else through(n - 1, fn(x) -> f(x) + n)
 main = through(3, fn(x) -> x)|});
           test_case "one that an fn reads and that stays the same is not copied"
             `Quick
@@ -4053,7 +4059,7 @@ main = local_loop(3)|});
   }
 }
 |}
-               {|fun count_down(_, n) = if n == 0 then 0 else count_down(n, n - 1)
+               {|fun count_down(_, n) : Int = if n == 0 then 0 else count_down(n, n - 1)
 main = count_down(0, 3)|});
           test_case "names that JavaScript reserves" `Quick
             (defines "class$"
@@ -4241,13 +4247,13 @@ main = same(1, 1) and differ(True, False)|});
   return $relation($e1, x, x) < 0 || n === 0n;
 }
 
-const main = f($order, $equal_scalar, 1.5, 0n);
+const main = f($order, $equal_scalar, 1.5 / 1.0, 0n);
 
 export { f as $generic$f, main };
 |}
                )
-               {|fun f(x, n) = x < x or n == 0
-main = f(1.5, 0)|});
+               {|fun f(x, n : Int) = x < x or n == 0
+main = f(1.5 /. 1.0, 0)|});
         ] );
       ( "underscore",
         [
@@ -4257,7 +4263,7 @@ main = f(1.5, 0)|});
   return x;
 }
 
-const main = first(1n, 2.0, true) + ((_) => 1n)(2n);
+const main = first(1n, { n: 2n, d: 1n }, true) + ((_) => 1n)(2n);
 
 export { first, main };
 |}
@@ -4820,7 +4826,7 @@ export { both, main };
 |}
                [
                  ( "main.nite",
-                   "fun both(a, b) =\n\
+                   "fun both(a, b) : Int =\n\
                    \  match Pair(a, b) with\n\
                    \  | Pair(True, True) -> 1\n\
                    \  | _ -> 0\n\
@@ -4991,7 +4997,7 @@ export { or_zero, main };
 |}
                [
                  ( "main.nite",
-                   "fun or_zero(option) = Option.with_default(option, \
+                   "fun or_zero(option) : Int = Option.with_default(option, \
                     ~fallback = 0)\n\
                     main = 1" );
                ]);
@@ -5021,8 +5027,8 @@ export { value, main };
 |}
                [
                  ( "main.nite",
-                   "fun value(option) = match option with | Some(x) -> x | \
-                    None -> 0 end\n\
+                   "fun value(option) : Int = match option with | Some(x) -> x \
+                    | None -> 0 end\n\
                     main = 1" );
                ]);
           test_case "a file that only matches is one file" `Quick
@@ -5697,7 +5703,7 @@ export { main };
                "type Shape = Circle(Float) | Dot\nmain = Dot");
           test_case "a type of the standard library" `Quick
             (shows
-               {|console.log($show($entry.main, ["Option", "Float"], { Option: { Some: ["Some", [0]], None: ["None", []] } }));|}
+               {|console.log($show($entry.main, ["Option", "Rational"], { Option: { Some: ["Some", [0]], None: ["None", []] } }));|}
                "main = Some(1.5)");
           test_case "a type of the standard library with two parameters" `Quick
             (shows

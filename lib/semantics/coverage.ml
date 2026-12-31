@@ -1,6 +1,6 @@
 type pattern =
   | Anything
-  | Number of Z.t
+  | Number of Q.t
   | Text of string
   | Character of Uchar.t
   | Prefix of string
@@ -198,11 +198,11 @@ let rec uncovered ~siblings rows width =
           | numbers ->
               (* The smallest number from zero up that no row names. *)
               let rec unused candidate =
-                if List.mem (Number candidate) numbers then
-                  unused (Z.succ candidate)
-                else candidate
+                let number = Number (Q.of_bigint candidate) in
+                if List.mem number numbers then unused (Z.succ candidate)
+                else number
               in
-              Number (unused Z.zero)
+              unused Z.zero
         in
         Option.map
           (fun rest -> first :: rest)
@@ -233,7 +233,7 @@ let rec front found pattern =
 let rec to_string pattern =
   match pattern with
   | Anything -> "_"
-  | Number number -> Z.to_string number
+  | Number number -> Q.to_string number
   | Text text -> Frontend.Token.string_literal text
   | Character character -> Frontend.Token.char_literal character
   | Prefix start ->

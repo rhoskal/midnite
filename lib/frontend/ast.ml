@@ -47,12 +47,16 @@ type type_expr_node =
 
 and type_expr = type_expr_node located
 
-type integer = { spelling : string; value : Z.t }
+type number =
+  | Integer of { spelling : string; value : Z.t }
+  | Decimal of string
+
+let number_source = function Integer n -> n.spelling | Decimal text -> text
 
 type pattern_node =
   | PatternWildcard
   | PatternName of string located
-  | PatternInt of integer
+  | PatternNumber of number located
   | PatternString of string
   | PatternChar of Uchar.t
   | PatternPrefix of string * pattern
@@ -68,8 +72,7 @@ and pattern_argument =
   | PatternField of string located * pattern
 
 type expr_node =
-  | Int of integer
-  | Float of float
+  | Number of number located
   | String of string
   | Char of Uchar.t
   | List of expr list
@@ -320,7 +323,7 @@ let field_names (constructor : constructor_decl) =
 
 let children (expr : expr) : expr list =
   match expr.node with
-  | Int _ | Float _ | String _ | Char _ | Var _ | Constructor _ | QualifiedVar _
+  | Number _ | String _ | Char _ | Var _ | Constructor _ | QualifiedVar _
   | QualifiedConstructor _ ->
       []
   | List elements -> elements
@@ -408,7 +411,7 @@ let rec pattern_source (pattern : pattern) =
   match pattern.node with
   | PatternWildcard -> unused
   | PatternName name -> name.node
-  | PatternInt n -> n.spelling
+  | PatternNumber n -> number_source n.node
   | PatternString text -> Token.string_literal text
   | PatternChar character -> Token.char_literal character
   | PatternPrefix (text, rest) ->

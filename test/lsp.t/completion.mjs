@@ -56,7 +56,7 @@ await session(async ({ request, notify, publication }) => {
   });
   const fresh = await complete(2, 15);
   assert.deepEqual(fresh.map(i => i.label), ["fresh?"]);
-  assert.equal(fresh[0].detail, "fun fresh?(n : Int) : Bool");
+  assert.equal(fresh[0].detail, "fun fresh?(n : a) : Bool where a : Numeric, a : Eq");
   notify("textDocument/didChange", {
     textDocument: { uri: dependency, version: 2 },
     contentChanges: [{ range: range(1, 21, 23), text: '"now"' }],

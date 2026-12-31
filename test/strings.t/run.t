@@ -286,7 +286,7 @@ and a literal in quotes where a number is needed is told to lose them.
   > main = String.to_int(5)
   > EOF
   $ midnite run twice.nite
-  twice.nite:1:22: error: argument 1 of `String.to_int` must be a String, but this is an Int
+  twice.nite:1:22: error: argument 1 of `String.to_int` must be a String, but this is a number
   
    1 | main = String.to_int(5)
      |                      ^

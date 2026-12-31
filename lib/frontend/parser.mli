@@ -133,9 +133,9 @@
     type, constraint or group in a list of names, and reports them everywhere
     else.
 
-    A prefix [-] written in front of a [Float] literal negates a [Float], so
-    [-1.5] means the same as [-.1.5]. Before an integer a minus is always a
-    unary operator in an expression and part of the literal in a pattern.
+    A prefix [-] is a unary operator in an expression, so powers still bind more
+    tightly. In a pattern the sign belongs to the number. A point in a literal
+    does not decide its type.
 
     A doc comment is lines that start with [##], and it is not a token: the
     lexer hands its lines over beside the token that follows them. The header of

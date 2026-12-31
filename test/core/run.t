@@ -10,13 +10,13 @@ accept callbacks that need the caller's handlers.
   > main = 0
   > EOF
   $ ./calls.exe example.nite both
-  fun both : ((Int) uses e -> Int) uses e -> Pair.Pair<Int, Int>
+  fun both [#2] : ((t1) uses e -> Int) uses e -> Pair.Pair<Int, Int>
     fun inc : (Int) -> Int
-    fun apply : ((Int) uses e -> Int) uses e -> Int
-      4:20  value f@4:15 : (Int) uses e -> Int  (handlers, may suspend)
+    fun apply [#1] : ((t2) uses e -> Int) uses e -> Int
+      4:20  value f@4:15 : (t2) uses e -> Int  (handlers, may suspend)
       4:28  fun inc@3:9 : (Int) -> Int  (immediate)
-    5:11  fun apply@4:9 : ((Int) -> Int) -> Int  (handlers, may suspend)
-    5:23  fun apply@4:9 : ((Int) uses e -> Int) uses e -> Int  (handlers, may suspend)
+    5:11  fun apply@4:9 [Numeric Int] : ((Int) -> Int) -> Int  (handlers, may suspend)
+    5:23  fun apply@4:9 [#2] : ((t1) uses e -> Int) uses e -> Int  (handlers, may suspend)
     5:6  constructor Pair.Pair : (Int, Int) -> Pair.Pair<Int, Int>  (immediate)
 
 The value accepts jobs that can wait. The allowance chosen for the list
@@ -318,12 +318,12 @@ The transfer itself does not read count, but the next turn can pass count
 as a value. Keep it across step without making it capture itself.
 
   $ ./calls.exe --ordered example.nite carried
-  fun carried(step, done)  (handlers, may suspend)  captures []
-    fun count(n)  (handlers, may suspend)  captures [step, done]
-      %1 = n == 0
+  fun carried [#1, #2](step, done)  (handlers, may suspend)  captures []
+    fun count(n)  (handlers, may suspend)  captures [step, done, #1, #2]
+      %1 = n == 0 via #1 [#2]
       if %1
         return done(count)  (handlers, forward)
       else
-        %2 = step(n)  (handlers, resume [step, done, count])
+        %2 = step(n)  (handlers, resume [step, done, count, #1, #2])
         recur count(%2)
-    return count(3)  (handlers, forward)
+    return count(3 via #1)  (handlers, forward)

@@ -315,3 +315,28 @@ order of the tests still comes from the header.
   FAIL  ModelTest.code
   expected: Item(code = 1)
   actual:   Item(code = 0)
+
+The runner defaults an instance of a generic test. Neither a call in its
+own suite nor an importing suite is forced to use the runner's type.
+
+  $ mkdir -p numbers/test
+  $ cat > numbers/test/DigitsTest.nite <<'EOF'
+  > module DigitsTest exposing (exact, rounded)
+  > import Test
+  > fun exact() = Test.equal(0.10000000000000001, ~expected = 0.1)
+  > fun rounded() : Test.Check<Float> = exact()
+  > EOF
+  $ cat > numbers/test/CallerTest.nite <<'EOF'
+  > module CallerTest exposing (rounded)
+  > import DigitsTest
+  > import Test
+  > fun rounded() : Test.Check<Float> = DigitsTest.exact()
+  > EOF
+  $ midnite test numbers 2> details
+  2 tests passed
+  1 test failed
+  [1]
+  $ grep -E '^(FAIL|expected:|actual:)' details
+  FAIL  DigitsTest.exact
+  expected: 0.1
+  actual:   0.10000000000000001

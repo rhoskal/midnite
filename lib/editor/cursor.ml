@@ -27,7 +27,7 @@ type t = {
   named : bool;
   followed_by_equals : bool;
   piped : bool;
-  context : [ `Expression | `Upper | `Pattern | `None ];
+  context : [ `Expression | `Upper | `Constraint | `Pattern | `None ];
   previous : int;
   stack : delimiter list;
 }
@@ -97,6 +97,18 @@ let in_comment source previous offset =
   in
   loop (offset - 1)
 
+(* A colon in a where clause asks for a constraint, not a type. There
+   may be other constraints or effect bounds before this one. *)
+let rec in_where = function
+  | { kind = Where; _ } :: _ -> true
+  | {
+      kind = LowerIdent _ | UpperIdent _ | Colon | Comma | Dot | LParen | RParen;
+      _;
+    }
+    :: rest ->
+      in_where rest
+  | _ -> false
+
 let at ~filename source offset =
   let lexer = Lexer.create source filename in
   let rec scan stack previous =
@@ -151,6 +163,7 @@ let at ~filename source offset =
           | { kind = Dot | DotDot | Tilde | Import | Module | As | Fun; _ } :: _
             ->
               `None
+          | { kind = Colon; _ } :: rest when in_where rest -> `Constraint
           | {
               kind =
                 ( Colon
@@ -164,7 +177,7 @@ let at ~filename source offset =
           | { kind = Bar; _ } :: _ -> `Pattern
           | {
               kind =
-                RParen | RBracket | Int _ | Float _ | Char _ | String _ | End;
+                RParen | RBracket | Int _ | Decimal | Char _ | String _ | End;
               _;
             }
             :: _ ->
@@ -210,7 +223,7 @@ let recover ~filename source t =
   in
   let name =
     match t.context with
-    | `Upper | `Pattern -> "Missing"
+    | `Upper | `Constraint | `Pattern -> "Missing"
     | _ when t.named || after_named -> "~missing"
     | _ when t.piped -> "missing()"
     | _ -> "missing"

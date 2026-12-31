@@ -31,7 +31,7 @@ fun split(f, x, y) =
 
 
 # Each turn needs both old parameters, even if the test waited.
-fun exchange(f, x, y) =
+fun exchange(f : (a) uses e -> Int, x, y) =
     if f(x) == 0 then
         y
     else
