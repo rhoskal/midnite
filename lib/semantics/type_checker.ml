@@ -9,6 +9,7 @@ module Name_set = Set.Make (String)
 let primitive_types : (string * Types.t) list =
   [
     ("Int", Int);
+    ("Rational", Rational);
     ("Float", Float);
     ("String", String);
     ("Char", Char);
@@ -446,6 +447,7 @@ let with_article show ty =
   match (resolve ty, in_words ty) with
   | _, Some words -> words
   | Int, None -> "an Int"
+  | Rational, None -> "a Rational"
   | Float, None -> "a Float"
   | String, None -> "a String"
   | Char, None -> "a Char"
@@ -790,6 +792,9 @@ let other_names =
     (("Int", "parse"), ("String", "to_int"));
     (("Int", "from_string"), ("String", "to_int"));
     (("Int", "of_string"), ("String", "to_int"));
+    (("Rational", "parse"), ("String", "to_rational"));
+    (("Rational", "from_string"), ("String", "to_rational"));
+    (("Rational", "from_int"), ("Int", "to_rational"));
     (("String", "toFloat"), ("String", "to_float"));
     (("Float", "parse"), ("String", "to_float"));
     (("Float", "from_string"), ("String", "to_float"));
@@ -1446,9 +1451,9 @@ let rec resolve_type ?(in_a_type = false) ?(positive = true)
                         "the type of two values together is `Pair`, as in \
                          `Pair<Int, String>`"
                     | _ ->
-                        "the built-in types are `Int`, `Float`, `Bool`, \
-                         `String`, `Char`, `Bytes` and `List`; any other type \
-                         is declared with `type`"))
+                        "the built-in types are `Int`, `Rational`, `Float`, \
+                         `Bool`, `String`, `Char`, `Bytes` and `List`; any \
+                         other type is declared with `type`"))
               (Printf.sprintf "there is no type named `%s`" name)
       in
       let given = List.length arguments in
@@ -2028,7 +2033,7 @@ type rule =
   | Fixed of Types.t * Types.t
       (** Both operands have the first type; result is the second. *)
   | Equality  (** Operands of the same type, whatever it is. *)
-  | Ordering  (** Two [Int]s, two [Float]s, two [Char]s or two [String]s. *)
+  | Ordering  (** Two values of the same [Comparable] type. *)
   | In_front
       (** An element on the left and a list of such elements on the right; the
           result is a list of the same type. *)
@@ -2130,6 +2135,13 @@ let conversion_hint (expr : Ast.expr) ~expected ~actual =
     when resolve element = Int || is_unknown element ->
       Some "`Bytes.to_list(…)` gives the bytes as a `List<Int>`"
   | Int, Char -> Some "convert this Char with `Char.to_int(…)`"
+  | Rational, Int -> Some "convert this Int with `Int.to_rational(…)`"
+  | Int, Rational ->
+      Some "`Rational.to_int(…)` gives `None` if the value isn't a whole number"
+  | Rational, String ->
+      Some "use `String.to_rational(…)` and handle `None` for invalid input"
+  | String, Rational ->
+      Some "convert this Rational with `Rational.to_string(…)`"
   | Float, Int -> Some (to_float_advice expr)
   | Int, Float ->
       Some
@@ -2242,7 +2254,7 @@ let type_variable_hint env ~expected ~actual =
              "`%s` and `%s` are type variables, and each can stand for a \
               different type"
              (show expected) (show actual))
-    | None, (Int | Float | Named _) ->
+    | None, (Int | Rational | Float | Named _) ->
         Some
           (Printf.sprintf
              "`%s` is a type variable%s, so it can stand for any type; write \
@@ -2390,7 +2402,7 @@ let infinite_type (at : Location.t) variable ty =
     match resolve ty with
     | Function _ -> true
     | Named (_, arguments) -> List.exists has_function arguments
-    | Int | Float | String | Char | Bytes | Variable _ -> false
+    | Int | Rational | Float | String | Char | Bytes | Variable _ -> false
   in
   Diagnostics.fail at
     ~hint:
@@ -2524,7 +2536,8 @@ let unmet_hint env ~expected ~actual ({ need; needed_by; cause } : Types.unmet)
        leave room for the hint that points out that use. *)
     match (need, resolve cause.lacking) with
     | ( (Comparable | Custom _),
-        (Int | Float | String | Char | Bytes | Named _ | Function _) )
+        (Int | Rational | Float | String | Char | Bytes | Named _ | Function _)
+      )
       when cause.via = [] && is_variable needed_by (resolve actual) ->
         None
     | _ -> reason
@@ -2660,7 +2673,7 @@ let check_comparable env (op : Ast.binary_op) (operand : Ast.expr) ty =
                     (Printf.sprintf
                        "the constructors of `%s` are not in scope here; use a \
                         comparison function or compare keys of type `Int`, \
-                        `Float`, `Char` or `String`"
+                        `Rational`, `Float`, `Char` or `String`"
                        name)
               | Named (name, _) when name <> "Bool" ->
                   let declared = Names.find name env.types in
@@ -3003,6 +3016,7 @@ let read_field env ~level ~called_with (value : Ast.expr)
                        (listed names)));
             ])
   | Int -> not_a_record [ as_a_function "Int" ]
+  | Rational -> not_a_record [ as_a_function "Rational" ]
   | Float -> not_a_record [ as_a_function "Float" ]
   | String -> not_a_record [ as_a_function "String" ]
   | Char -> not_a_record [ as_a_function "Char" ]
@@ -3305,8 +3319,12 @@ let unknown_constructor env (name : string Ast.located) ~matched =
   Diagnostics.fail name.location
     ~hint:
       (if name.node = "String" then
-         "`String` is a type, not a constructor; `Int.to_string(…)` and \
-          `Float.to_string(…)` turn a number into a String"
+         "`String` is a type, not a constructor; `Int.to_string(…)`, \
+          `Rational.to_string(…)` and `Float.to_string(…)` turn a number into \
+          a String"
+       else if name.node = "Rational" then
+         "`Rational` is a type, not a constructor; use `Int.to_rational(…)` or \
+          `Rational.from_ratio(…)`"
        else if name.node = "Bytes" then
          "`Bytes` is a type, not a constructor; use `Bytes.from_list(…)` or \
           `Bytes.from_string(…)`"
@@ -3843,10 +3861,11 @@ let rec check_pattern ?subject ?(in_binding = false) env (pattern : Ast.pattern)
               (first_hint
                  [
                    (match resolve matched with
-                   | Float ->
+                   | (Float | Rational) as ty ->
                        Some
-                         "a Float cannot be matched against a number; match a \
-                          name and compare it in the branch"
+                         (a ty
+                        ^ " cannot be matched against a number; match a name \
+                           and compare it in the branch")
                    | _ -> None);
                    unmet;
                    why ();
@@ -5111,11 +5130,13 @@ and infer_call ?expected ?(piped : Ast.expr option) env (at : Location.t)
         | _ -> None)
     | _ -> None
   in
-  (* The functions of [Int], of [Float] and of [Char] that take a value of
-     one of those types and give one back are conversions. *)
+  (* Only conversions can be redundant. Don't offer to remove an
+     arithmetic operation that happens to return its input type. *)
   let conversion =
     match imported_function with
-    | Some ((("Int" | "Float" | "Char") as from), name, _) -> Some (from, name)
+    | Some ((("Int" | "Float" | "Char") as from), name, _)
+    | Some (("Rational" as from), (("to_int" | "to_string") as name), _) ->
+        Some (from, name)
     | _ -> None
   in
   let converts = Option.is_some conversion in
@@ -5129,15 +5150,20 @@ and infer_call ?expected ?(piped : Ast.expr option) env (at : Location.t)
             match
               (resolve argument_type, resolve result, imported_function)
             with
-            | Int, Int, _ | Float, Float, _ | String, String, _ | Char, Char, _
-              ->
+            | Int, Int, _
+            | Rational, Rational, _
+            | Float, Float, _
+            | String, String, _
+            | Char, Char, _ ->
                 converts
             | Char, Named (_, [ made ]), _ ->
                 (* [Int.to_char], which gives an [Option]. *)
                 converts && resolve made = Char
-            | ( ((Int | Float) as given),
+            | ( ((Int | Rational | Float) as given),
                 Named (_, [ made ]),
-                Some ("String", ("to_int" | "to_float"), _) ) ->
+                Some ("String", ("to_int" | "to_rational" | "to_float"), _) )
+            | (Int as given), Named (_, [ made ]), Some ("Rational", "to_int", _)
+              ->
                 resolve made = given
             | Bytes, _, Some ("Bytes", ("from_string" | "from_list"), _)
             | String, _, Some ("Bytes", "to_string", _) ->
@@ -5150,13 +5176,9 @@ and infer_call ?expected ?(piped : Ast.expr option) env (at : Location.t)
           (* The function that does the same for what is given. *)
           let twin =
             match (conversion, resolve argument_type) with
-            | Some (from, "to_string"), ((Int | Float | Char) as given) ->
-                let its_module =
-                  match given with
-                  | Int -> "Int"
-                  | Float -> "Float"
-                  | _ -> "Char"
-                in
+            | ( Some (from, "to_string"),
+                ((Int | Rational | Float | Char) as given) ) ->
+                let its_module = Types.printer [ given ] given in
                 if its_module = from then None
                 else
                   Some
@@ -5941,7 +5963,7 @@ let variances ~own (types : declared Names.t)
     match (Names.find name constructors).scheme with
     | Function (fields, _, Named (owner, parameters)) ->
         let rec visit positive path = function
-          | Int | Float | String | Char | Bytes -> ()
+          | Int | Rational | Float | String | Char | Bytes -> ()
           | Function (args, _, result) ->
               List.iter (visit (not positive) path) args;
               visit positive path result
@@ -7058,7 +7080,7 @@ let check_exposed_types ~upper (env : env) (program : Ast.program)
   (* The first private type of this file that [ty] mentions. *)
   let rec private_in ty =
     match resolve ty with
-    | Int | Float | String | Char | Bytes | Variable _ -> None
+    | Int | Rational | Float | String | Char | Bytes | Variable _ -> None
     | Function (params, _, result) ->
         List.find_map private_in (params @ [ result ])
     | Named (name, arguments) ->
@@ -7793,6 +7815,7 @@ let check_declarations ?example_of ?(progress = fun _ _ -> ()) ~variables
 
 type ty =
   | Int
+  | Rational
   | Float
   | String
   | Char
@@ -7926,6 +7949,7 @@ type program = {
 let rec string_of_ty (ty : ty) =
   match ty with
   | Int -> "Int"
+  | Rational -> "Rational"
   | Float -> "Float"
   | String -> "String"
   | Char -> "Char"
@@ -7945,6 +7969,7 @@ let export_as ?(requirements = fun _ -> []) show (ty : Types.t) : ty =
   let rec convert (part : Types.t) : ty =
     match Types.resolve part with
     | Types.Int -> Int
+    | Types.Rational -> Rational
     | Types.Float -> Float
     | Types.String -> String
     | Types.Char -> Char
@@ -8141,7 +8166,7 @@ let suite_tests ~(modules : modules) ~known_as ~functions ~signatures
   in
   let rec concrete ty =
     match Types.resolve ty with
-    | Int | Float | String | Char | Bytes -> true
+    | Int | Rational | Float | String | Char | Bytes -> true
     | Variable _ | Function (_, Row _, _) -> false
     | Named (_, args) -> List.for_all concrete args
     | Function (params, Uses (groups, _), result) ->

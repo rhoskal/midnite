@@ -10,6 +10,7 @@ end)
 
 type value =
   | Scalar of literal
+  | Ratio of Q.t
   | Elements of value list
   | Data of (string option * string) * value list
   | Fn of (handlers -> value list -> value)
@@ -18,6 +19,7 @@ and handlers = (Core.id * value) list list
 
 let rec show = function
   | Scalar (Int n) -> Z.to_string n
+  | Ratio q -> Q.to_string q
   | Scalar (Float n) -> string_of_float n
   | Scalar (Char c) -> Printf.sprintf "U+%04X" (Uchar.to_int c)
   | Scalar (String s) -> Printf.sprintf "%S" s
@@ -149,6 +151,15 @@ let rec perform id handlers args =
    not that call reaches pause. No timing or queueing is simulated here. *)
 let foreign (b : Core.binding) _ args =
   match (b.id.owner, b.name, args) with
+  | Some "Int", "to_rational", [ Scalar (Int n) ] -> Ratio (Q.of_bigint n)
+  | Some "Rational", "reduced", [ Scalar (Int n); Scalar (Int d) ] ->
+      (* Don't let Q.make silently repair a broken library invariant. *)
+      let q = Q.make n d in
+      if Z.sign d <= 0 || not (Z.equal (Q.num q) n && Z.equal (Q.den q) d) then
+        failwith "expected a reduced fraction with a positive denominator";
+      Ratio q
+  | Some "Rational", "numerator", [ Ratio q ] -> Scalar (Int (Q.num q))
+  | Some "Rational", "denominator", [ Ratio q ] -> Scalar (Int (Q.den q))
   | Some "Task", "schedule", [ job ] -> apply [] job []
   | Some "Task", "pause", [ answer ] -> answer
   | _ -> failwith ("unsupported foreign function " ^ b.name)
@@ -176,6 +187,11 @@ let run (program : Type_checker.program) =
   let rec evidence env (arg : Evidence.argument) =
     match arg with
     | Bound id -> List.assoc id env.implicit
+    | Equal Fraction ->
+        predicate (fun a b ->
+            match (a, b) with
+            | Ratio x, Ratio y -> Q.equal x y
+            | _ -> failwith "expected two rationals")
     | Equal _ -> predicate scalar_equal
     | Elements item ->
         let eq = evidence env item in
@@ -190,17 +206,21 @@ let run (program : Type_checker.program) =
         let owner = if from_module = None then env.owner else from_module in
         let make = Hashtbl.find providers (owner, provider) in
         make (List.map (evidence env) arguments)
-    | Primitive ->
+    | Primitive | Rational_order ->
         Fn
-          (fun _ -> function
-            | [ Scalar (Int x); Scalar (Int y) ] ->
-                let tag =
-                  if Z.lt x y then "Less"
-                  else if Z.gt x y then "Greater"
-                  else "Equal"
-                in
-                Data ((Some "Order", tag), [])
-            | _ -> failwith "unsupported primitive order")
+          (fun _ args ->
+            let sign =
+              match (arg, args) with
+              | Primitive, [ Scalar (Int x); Scalar (Int y) ] -> Z.compare x y
+              | Rational_order, [ Ratio x; Ratio y ] -> Q.compare x y
+              | _ -> failwith "unsupported primitive order"
+            in
+            let tag =
+              if sign < 0 then "Less"
+              else if sign > 0 then "Greater"
+              else "Equal"
+            in
+            Data ((Some "Order", tag), []))
   in
   let reference env (use : Core.reference) =
     let fn = read env (Source use.binding) in
@@ -326,7 +346,13 @@ let run (program : Type_checker.program) =
     | Bind_evidence use -> reference !frame use
     | Binary (((Eq | NotEq) as op), a, b, Some arg) ->
         bool (equal (evidence !frame arg) (at a) (at b) = (op = Eq))
-    | Binary (_, _, _, Some _) -> failwith "unsupported order"
+    | Binary (((Lt | LtEq | Gt | GtEq) as op), a, b, Some arg) -> (
+        match apply [] (evidence !frame arg) [ at a; at b ] with
+        | Data ((Some "Order", "Less"), []) -> bool (op = Lt || op = LtEq)
+        | Data ((Some "Order", "Equal"), []) -> bool (op = LtEq || op = GtEq)
+        | Data ((Some "Order", "Greater"), []) -> bool (op = Gt || op = GtEq)
+        | _ -> failwith "expected Order")
+    | Binary (_, _, _, Some _) -> failwith "unexpected comparison evidence"
     | List xs -> Elements (List.map at xs)
     | Field (a, i) -> List.nth (fields a) i
     | Update (c, base, changes) ->

@@ -47,6 +47,7 @@
  (deps
   Language/EqualityTest.nite
   Language/IntegerTest.nite
+  Language/RationalTest.nite
   Language/Evaluation.nite
   Language/EvaluationTest.nite
   cli.t/evidence/Codec.nite

@@ -106,7 +106,7 @@ let verify (file : Type_checker.checked) =
       match arg with
       | Bound id ->
           require (Scope.mem (Evidence id) scope) "out-of-scope evidence"
-      | Primitive | Equal _ -> ()
+      | Primitive | Rational_order | Equal _ -> ()
       | Elements item -> evidence scope item
       | Provided { arguments; _ } -> List.iter (evidence scope) arguments
       | Let (bindings, result) ->
@@ -492,6 +492,8 @@ let () =
             (execute "Language/EvaluationTest.nite");
           test_case "execute arbitrary-precision integer tests" `Quick
             (execute "Language/IntegerTest.nite");
+          test_case "execute exact rational tests" `Quick
+            (execute "Language/RationalTest.nite");
           test_case "execute equality tests with trimmed frames" `Quick
             (execute "Language/EqualityTest.nite");
           test_case "compare opaque keys after trimming the caller" `Quick

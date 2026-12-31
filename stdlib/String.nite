@@ -19,6 +19,7 @@ module String exposing
     , to_int
     , to_list
     , to_lower
+    , to_rational
     , to_upper
     , trim
     , trim_end
@@ -28,6 +29,7 @@ module String exposing
 import Char
 import List
 import Option exposing (Option(..))
+import Rational
 
 
 ## The number of characters.
@@ -217,6 +219,29 @@ foreign fun int?(text : String) : Bool
 
 ## The `Int` that a text writes, for a text that `int?` is `True` for.
 foreign fun as_int(text : String) : Int
+
+
+## Read an integer, decimal or ratio exactly. A zero denominator or
+## an invalid spelling gives `None`.
+##
+## An integer or a decimal with digits on both sides of the point can
+## end in `e` or `E` and a signed or unsigned exponent. A ratio takes
+## two integers separated by `/`. No spaces, leading `+` or digit
+## separators. For untrusted input, bound the exponent as well as the
+## length: even `"1e1000000"` needs a million zeros.
+##
+## ```
+## String.to_rational("-2/4") == String.to_rational("-0.5")
+## String.to_rational("1.25e2") == Some(Int.to_rational(125))
+## String.to_rational("1/0") == None
+## String.to_rational("NaN") == None
+## ```
+fun to_rational(text : String) : Option<Rational> =
+    read_ratio(text, Rational.from_ratio, ~invalid = None)
+
+
+# Leave reduction and the denominator's sign to Rational.
+foreign fun read_ratio(text : String, ratio : (Int, Int) -> a, ~invalid : a) : a
 
 
 ## The `Float` nearest to the number that the text writes, or `None` when

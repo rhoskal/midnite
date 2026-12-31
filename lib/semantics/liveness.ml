@@ -30,7 +30,7 @@ let use live = function
 
 let rec evidence live (arg : Evidence.argument) =
   match arg with
-  | Primitive | Equal _ -> live
+  | Primitive | Rational_order | Equal _ -> live
   | Elements part -> evidence live part
   | Bound id -> Values.add (Evidence id) live
   | Provided { arguments; _ } -> List.fold_left evidence live arguments

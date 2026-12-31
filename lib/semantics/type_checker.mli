@@ -113,11 +113,11 @@
       list, and an element in front of a list. A list literal, [::] and the
       patterns for lists are those constructors under their own syntax, so a
       list is checked, compared and covered the way a declared type is.
-    - [String] is not: like [Int] and [Float] it is a type that no declaration
-      could describe. A [String] can be tested for being equal, and two of them
-      have an order: that of the first characters in which they differ. A
-      pattern for the start of one, ["http:" <> rest], matches a [String] and
-      names a [String].
+    - [String] is not: like [Int], [Rational] and [Float] it is a type that no
+      declaration could describe. A [String] can be tested for being equal, and
+      two of them have an order: that of the first characters in which they
+      differ. A pattern for the start of one, ["http:" <> rest], matches a
+      [String] and names a [String].
     - [Char] is one more of those. It has the order of the numbers of its
       characters, and a [Char] literal is a pattern, as an [Int] literal is.
     - [Bytes] is built in too. Two sequences of bytes can be tested for
@@ -187,6 +187,7 @@ open Frontend
 (** A type, as it is written in source. *)
 type ty =
   | Int
+  | Rational
   | Float
   | String
   | Char

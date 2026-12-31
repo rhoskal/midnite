@@ -2,14 +2,14 @@
 
     A helper exists where JavaScript has no operator with the meaning Midnite
     needs: [Int] division rounded down and its remainder, checked exponents and
-    shift counts, conversions from [Float] to [Int], the text of a [Float],
-    structural equality, immutable bytes, what builds a list, and what counts
-    the characters of a [String], which JavaScript holds in units of UTF-16,
-    splits one, trims it, changes its case or says whether it writes a number.
-    Other helpers dispatch operations, save suspended callers and schedule owned
-    jobs with real or simulated time. Runners use the same value printer for the
-    result of a program and for test diagnostics. A module only includes the
-    helpers it uses.
+    shift counts, conversions from [Float] to [Int], the text of a [Rational] or
+    [Float], structural equality, immutable bytes, what builds a list, and what
+    counts the characters of a [String], which JavaScript holds in units of
+    UTF-16, splits one, trims it, changes its case or says whether it writes a
+    number. Other helpers dispatch operations, save suspended callers and
+    schedule owned jobs with real or simulated time. Runners use the same value
+    printer for the result of a program and for test diagnostics. A module only
+    includes the helpers it uses.
 
     Helper names start with [$], which cannot appear in a Midnite name. *)
 
@@ -24,10 +24,14 @@ type helper =
       (** [$int(value)]: a whole [Float] as an [Int]; fails on non-integers,
           including [NaN] and infinities. *)
   | Round  (** [$round(value)]: the nearest [Int], halves away from zero. *)
+  | Rational_to_string
+      (** [$rational_to_string(value)]: the shortest exact decimal with a point,
+          or a reduced fraction if the decimal would repeat. *)
   | Float_to_string
       (** [$float_to_string(value)]: a [Float] as text, always with a decimal
           point or an exponent. *)
   | Equal_scalar  (** Scalar equality passed as a value. *)
+  | Equal_rational  (** Equality of two reduced fractions. *)
   | Equal_bytes  (** Byte sequence equality by content. *)
   | Equal_list  (** List comparison with the supplied element operation. *)
   | Equal_tail
@@ -86,6 +90,11 @@ type helper =
   | Is_int
       (** [$is_int(text)]: whether a [String] writes an [Int]: a [-] or none and
           then decimal digits. *)
+  | Decimal
+      (** The decimal spelling shared by the rational and float readers. *)
+  | Read_ratio
+      (** [$read_ratio(text, ratio, invalid)]: read a decimal or integer ratio
+          without rounding, passing both integers to [ratio] on success. *)
   | Is_float
       (** [$is_float(text)]: whether a [String] writes a [Float] that is not
           infinite: what [$is_int] reads, then a point with digits after it or
@@ -97,6 +106,8 @@ type helper =
           two numbers it is a [NaN]. *)
   | Order
       (** [$order(a, b)]: the primitive implementation of [Order.compare]. *)
+  | Order_rational
+      (** [$order_rational(a, b)]: order by exact cross products. *)
   | Relation
       (** [$relation(compare, a, b)]: the sign to test against zero at a
           relational operator. With a primitive [NaN] it is a [NaN]. *)

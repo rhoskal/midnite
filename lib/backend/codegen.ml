@@ -187,6 +187,8 @@ let rec evidence context (arg : Evidence.argument) =
       in
       Js.Call (Js.Arrow ([], Js.Block body), [])
   | Primitive -> helper context Runtime.Order
+  | Rational_order -> helper context Runtime.Order_rational
+  | Equal Fraction -> helper context Runtime.Equal_rational
   | Equal Byte_sequence -> helper context Runtime.Equal_bytes
   | Equal _ -> helper context Runtime.Equal_scalar
   | Elements part ->
@@ -254,6 +256,13 @@ let binary context (op : Ast.binary_op) left right =
    rather than called by name. *)
 let foreign_calls : (string * (context -> Js.expr list -> Js.expr)) list =
   let convert name _ arguments = Js.Call (Js.Ident name, arguments) in
+  (* The library reduces fractions before packing them. An integer is
+     already in lowest terms over one. *)
+  let ratio n d = Js.Object [ ("n", n); ("d", d) ] in
+  let part key _ = function
+    | [ value ] -> Js.Member (value, key)
+    | _ -> invalid_arg "Codegen: expected one Rational"
+  in
   (* A [bigint] has as many copies of the sign bit on the left as it needs. *)
   let bitwise op _ = function
     | [ n; mask ] -> Js.Binary (op, n, mask)
@@ -321,10 +330,21 @@ let foreign_calls : (string * (context -> Js.expr list -> Js.expr)) list =
         | _ -> invalid_arg "Codegen: Bitwise.bnot takes one argument" );
     ("Bitwise.shift_left", shift ShiftLeft);
     ("Bitwise.shift_right", shift ShiftRight);
+    ( "Int.to_rational",
+      fun _ -> function
+        | [ n ] -> ratio n (Js.BigInt "1")
+        | _ -> invalid_arg "Codegen: Int.to_rational takes one argument" );
     ("Int.to_float", convert "Number");
     ("Int.to_string", convert "String");
     (* [Int.to_char] checks the scalar value before calling [as_char]. *)
     ("Int.as_char", convert "Number");
+    ( "Rational.reduced",
+      fun _ -> function
+        | [ n; d ] -> ratio n d
+        | _ -> invalid_arg "Codegen: Rational.reduced takes two arguments" );
+    ("Rational.numerator", part "n");
+    ("Rational.denominator", part "d");
+    ("Rational.to_string", runtime Rational_to_string);
     ("Char.to_int", convert "BigInt");
     ( "Char.to_string",
       fun _ arguments ->
@@ -378,6 +398,7 @@ let foreign_calls : (string * (context -> Js.expr list -> Js.expr)) list =
        spelling first, and never read an [Int] through [Number]. *)
     ("String.int?", runtime Is_int);
     ("String.as_int", convert "BigInt");
+    ("String.read_ratio", runtime Read_ratio);
     ("String.float?", runtime Is_float);
     ("String.as_float", convert "Number");
     ( "String.to_list",
@@ -580,9 +601,9 @@ let equal context (arg : Evidence.argument) a b =
       Js.Call
         ( implementation context from_module provider,
           List.map (evidence context) arguments @ [ a; b ] )
-  | Equal Byte_sequence | Bound _ | Let _ ->
+  | Equal (Fraction | Byte_sequence) | Bound _ | Let _ ->
       Js.Call (evidence context arg, [ a; b ])
-  | Primitive -> invalid_arg "Codegen: order used for equality"
+  | Primitive | Rational_order -> invalid_arg "Codegen: order used for equality"
 
 let rec expression context (expr : Ast.expr) : Js.expr =
   match expr.node with
@@ -1543,6 +1564,7 @@ let rec described ?(example = false) ~parameters (ty : Type_checker.ty) :
     Js.expr =
   match ty with
   | Int -> Js.String "Int"
+  | Rational -> Js.String "Rational"
   | Float -> Js.String "Float"
   | String -> Js.String "String"
   | Char -> Js.String "Char"
@@ -1572,7 +1594,7 @@ let shown_types ?(for_test = false) (printed : Type_checker.printed_type list)
   let reached = Hashtbl.create 16 in
   let rec reach (ty : Type_checker.ty) =
     match ty with
-    | Int | Float | String | Char | Bytes | Variable _ -> ()
+    | Int | Rational | Float | String | Char | Bytes | Variable _ -> ()
     | Function (parameters, _, result) ->
         List.iter reach parameters;
         reach result
@@ -1639,18 +1661,21 @@ let print_main ~entry (checked : Type_checker.program) =
     | _ -> invalid_arg "Codegen: the entry has no main to print"
   in
   let main = Js.Member (Js.Ident entry_namespace, "main") in
-  let float_to_string = Js.Ident (Runtime.name Runtime.Float_to_string) in
+  let number helper =
+    (Js.Call (Js.Ident (Runtime.name helper), [ main ]), [ helper ])
+  in
   (* A [main] that is a [String] is what the program has to say, so the text
      itself is printed. Anything else is printed the way it is written, a
      string inside it included, and a [Char] on its own as well. Printing a
-     [Float], on its own or inside another value, goes through the helper
-     that [float_to_string] compiles to. *)
+     [Rational] or [Float], on its own or inside another value, uses the
+     same helper as its [to_string]. *)
   let printed, needs =
     match main_type with
     | Int -> (Js.Call (Js.Ident "String", [ main ]), [])
     | Named ("Bool", []) ->
         (Js.Conditional (main, Js.String "True", Js.String "False"), [])
-    | Float -> (Js.Call (float_to_string, [ main ]), [ Runtime.Float_to_string ])
+    | Rational -> number Rational_to_string
+    | Float -> number Float_to_string
     | String -> (main, [])
     | (Named _ | Char | Bytes) as ty ->
         ( Js.Call

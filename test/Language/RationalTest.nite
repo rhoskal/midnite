@@ -1,0 +1,217 @@
+module Language.RationalTest exposing
+    ( arithmetic
+    , cancellation
+    , comparisons
+    , division
+    , normalisation
+    , powers
+    )
+
+import Order
+import Test
+
+
+fun parts(value) =
+    Pair(Rational.numerator(value), Rational.denominator(value))
+
+
+fun normalisation() =
+    let
+        common = 2 ^ 4096 * 3 ^ 200 + 1
+
+        fun ratio(n, d) =
+            Rational.from_ratio(n * common, ~over = d * common)
+            |> Option.map(parts)
+    in
+    [ ratio(12, 18)
+    , ratio(-12, 18)
+    , ratio(12, -18)
+    , ratio(-12, -18)
+    , ratio(0, -18)
+    , ratio(12, 0)
+    , ratio(0, 0)
+    , Some(parts(Int.to_rational(-common)))
+    ]
+    |> Test.equal(
+        ~expected =
+            [ Some(Pair(2, 3))
+            , Some(Pair(-2, 3))
+            , Some(Pair(-2, 3))
+            , Some(Pair(2, 3))
+            , Some(Pair(0, 1))
+            , None
+            , None
+            , Some(Pair(-common, 1))
+            ]
+    )
+
+
+fun arithmetic() =
+    let
+        result =
+            let
+                Some(a) <- Rational.from_ratio(-1, ~over = 6)
+                Some(b) <- Rational.from_ratio(1, ~over = 10)
+            in
+            Some(
+                List.map(
+                    [ Rational.add(a, b)
+                    , Rational.subtract(a, b)
+                    , Rational.multiply(a, b)
+                    , Rational.negate(a)
+                    , Rational.add(a, Rational.negate(a))
+                    , Rational.multiply(b, Int.to_rational(0))
+                    ],
+                    parts
+                )
+            )
+    in
+    Test.equal(
+        result,
+        ~expected =
+            Some(
+                [ Pair(-1, 15)
+                , Pair(-4, 15)
+                , Pair(-1, 60)
+                , Pair(1, 6)
+                , Pair(0, 1)
+                , Pair(0, 1)
+                ]
+            )
+    )
+
+
+fun cancellation() =
+    let
+        big = 2 ^ 4096
+        large = 5 ^ 2048
+        result =
+            let
+                Some(a) <- Rational.from_ratio(-3 * big, ~over = 7 * large)
+                Some(b) <- Rational.from_ratio(14 * large, ~over = 9 * big)
+                Some(c) <- Rational.from_ratio(14 * large, ~over = -9 * big)
+                Some(quotient) <- Rational.divide(b, c)
+            in
+            Some(
+                [ parts(Rational.multiply(a, b))
+                , parts(quotient)
+                , parts(Rational.add(b, c))
+                ]
+            )
+    in
+    Test.equal(result, ~expected = Some([Pair(-2, 3), Pair(-1, 1), Pair(0, 1)]))
+
+
+fun division() =
+    let
+        zero = Int.to_rational(0)
+        result =
+            let
+                Some(x) <- Rational.from_ratio(7, ~over = -3)
+                Some(y) <- Rational.from_ratio(5, ~over = 2)
+            in
+            Some(
+                List.map(
+                    [ Rational.divide(x, y)
+                    , Rational.divide(y, x)
+                    , Rational.divide(x, x)
+                    , Rational.divide(zero, x)
+                    , Rational.divide(x, zero)
+                    , Rational.divide(zero, zero)
+                    ],
+                    fn (answer) -> Option.map(answer, parts)
+                )
+            )
+    in
+    Test.equal(
+        result,
+        ~expected =
+            Some(
+                [ Some(Pair(-14, 15))
+                , Some(Pair(-15, 14))
+                , Some(Pair(1, 1))
+                , Some(Pair(0, 1))
+                , None
+                , None
+                ]
+            )
+    )
+
+
+fun powers() =
+    let
+        zero = Int.to_rational(0)
+        huge = 2 ^ 100 + 1
+
+        fun raised(base, n) =
+            Rational.power(base, ~exponent = n)
+            |> Option.map(parts)
+
+        result =
+            let
+                Some(x) <- Rational.from_ratio(-2, ~over = 3)
+            in
+            Some(
+                [ raised(x, 3)
+                , raised(x, -3)
+                , raised(x, -2)
+                , raised(zero, 0)
+                , raised(zero, -1)
+                , raised(Int.to_rational(-1), -huge)
+                , raised(zero, huge)
+                ]
+            )
+    in
+    Test.equal(
+        result,
+        ~expected =
+            Some(
+                [ Some(Pair(-8, 27))
+                , Some(Pair(-27, 8))
+                , Some(Pair(9, 4))
+                , Some(Pair(1, 1))
+                , None
+                , Some(Pair(-1, 1))
+                , Some(Pair(0, 1))
+                ]
+            )
+    )
+
+
+# The cross products differ by one, but both fractions would round to 1.
+fun comparisons() =
+    let
+        n = 10 ^ 400
+
+        fun before?(x, y) =
+            x < y and x /= y
+
+        result =
+            let
+                Some(a) <- Rational.from_ratio(n - 1, ~over = n)
+                Some(b) <- Rational.from_ratio(n, ~over = n + 1)
+                Some(same) <- Rational.from_ratio(2 - 2 * n, ~over = -2 * n)
+            in
+            Some(
+                [ a == same
+                , b /= same
+                , a < b
+                , b > a
+                , same >= a
+                , a <= same
+                , before?(a, b)
+                , before?(Rational.negate(b), Rational.negate(a))
+                , Order.compare(b, a) == Order.Greater
+                , Order.compare(a, same) == Order.Equal
+                , [Pair(b, a)] == [Pair(b, same)]
+                , [Pair(b, a)] /= [Pair(b, b)]
+                ]
+            )
+    in
+    Test.equal(
+        result,
+        ~expected =
+            Some(
+                [True, True, True, True, True, True, True, True, True, True, True, True]
+            )
+    )

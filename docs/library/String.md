@@ -21,6 +21,7 @@ Lengths and positions count characters, not bytes.
 - `to_int`: Read an optional `-` followed by one or more decimal digits. Return `None` for any other spelling. No digits are rounded or discarded.
 - `to_list`: The characters, in order.
 - `to_lower`: The text in lowercase, using the default rules of Unicode 18.0.0, not the machine's language. The letters around a Greek `Σ` decide its form.
+- `to_rational`: Read an integer, decimal or ratio exactly. A zero denominator or an invalid spelling gives `None`.
 - `to_upper`: The text in uppercase, using the default rules of Unicode 18.0.0, not the machine's language. One character can become several.
 - `trim`: The text without the white space at its start and at its end. White space is what `Char.whitespace?` says it is.
 - `trim_end`: The text without the white space at its end.
@@ -246,6 +247,28 @@ the machine's language. The letters around a Greek `Σ` decide its form.
 String.to_lower("Hello!") == "hello!"
 String.to_lower("ΟΣ ΟΣΑ") == "ος οσα"
 String.to_lower("İ") == "i\u{307}"
+```
+
+## `to_rational`
+
+```midnite
+fun to_rational(text : String) : Option<Rational>
+```
+
+Read an integer, decimal or ratio exactly. A zero denominator or
+an invalid spelling gives `None`.
+
+An integer or a decimal with digits on both sides of the point can
+end in `e` or `E` and a signed or unsigned exponent. A ratio takes
+two integers separated by `/`. No spaces, leading `+` or digit
+separators. For untrusted input, bound the exponent as well as the
+length: even `"1e1000000"` needs a million zeros.
+
+```
+String.to_rational("-2/4") == String.to_rational("-0.5")
+String.to_rational("1.25e2") == Some(Int.to_rational(125))
+String.to_rational("1/0") == None
+String.to_rational("NaN") == None
 ```
 
 ## `to_upper`

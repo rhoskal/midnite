@@ -47,6 +47,7 @@ val requirements : instances -> Types.requirements
 
 type primitive =
   | Integer
+  | Fraction
   | Real
   | Character
   | Text
@@ -55,7 +56,9 @@ type primitive =
       (** The primitive types with a built-in equality operation. *)
 
 type argument =
-  | Primitive  (** The built-in ordering of numbers, characters and strings. *)
+  | Primitive
+      (** The shared ordering of integers, floats, characters and strings. *)
+  | Rational_order  (** Exact comparison of ratios, not of their components. *)
   | Equal of primitive  (** Equality at a known primitive type. *)
   | Elements of argument  (** List equality given the element equality. *)
   | Bound of int

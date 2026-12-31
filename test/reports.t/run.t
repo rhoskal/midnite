@@ -4,7 +4,7 @@ The failure message is clipped between characters, outside its quotes.
 
   $ midnite test > report 2>&1
   [1]
-  $ test "$(wc -c < report)" -lt 6000
+  $ test "$(wc -c < report)" -lt 7000
   $ grep -E '^(difference at|expected:|actual:|left:|right:)' report
   difference at list index 9999 → field payload → Some argument 1
   expected: 'b'
@@ -36,6 +36,11 @@ The failure message is clipped between characters, outside its quotes.
   actual:   -…0000000000000001
   expected: …0000000000000000 (larger)
   actual:   …0000000000000000 (smaller)
+  expected: Some(-0.5)
+  actual:   Some(1/3)
+  difference at list index 1 → Some argument 1 → denominator
+  expected: …0000000000000003
+  actual:   …0000000000000001
   left:  <Trace.Token>
   right: <Trace.Token>
   difference at list index 9999 → field payload → Some argument 1
@@ -55,7 +60,7 @@ NaN is not equal to itself.
   src/Trace.nite:5:4: error: this example stops the program: division by zero
   $ tail -4 report
   1 test passed
-  12 tests failed
+  14 tests failed
   1 documentation example passed
   4 documentation examples failed
 
@@ -68,6 +73,10 @@ The limit is for diagnostics, not values printed by a program.
   $ midnite run long.nite > printed
   $ test "$(wc -c < printed)" -eq 10003
   $ grep -Eq '^-10+1$' printed
+  $ echo 'main = String.to_rational("1e-10000")' > long.nite
+  $ midnite run long.nite > printed
+  $ test "$(wc -c < printed)" -eq 10009
+  $ grep -Eq '^Some\(0\.0+1\)$' printed
 
 Even an exit status of zero doesn't mean cases passed. Try no report, an
 incomplete failure report, a duplicate index and a truncated last record.

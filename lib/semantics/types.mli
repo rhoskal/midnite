@@ -69,6 +69,7 @@ type parameter = private { number : int; needs : need list }
 
 type t =
   | Int
+  | Rational  (** An exact ratio of integers. *)
   | Float
   | String
   | Char  (** One character: a Unicode scalar value. *)

@@ -338,6 +338,10 @@ changes. The same applies to generated provider names.
   converting to a host index, byte or timer interval. Compare the
   [portable tests](../test/Language/IntegerTest.nite) and the
   [JavaScript boundary](../test/cli.t/integer_limits.mjs).
+- Keep [`Rational` arithmetic and comparisons](../test/Language/RationalTest.nite)
+  exact. The numerator and denominator in lowest terms are observable, not
+  the storage layout. Neither reading a decimal nor printing a fraction
+  should go through a `Float`.
 - Aim for binary64 `Float`. Specify rounding, powers and printing where
   differences matter; binary64 alone doesn't settle them. An ordering tie
   doesn't imply [structural equality](language.md#comparing), even for two

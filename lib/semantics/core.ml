@@ -6,6 +6,7 @@ type variable = string option * int
 
 type ty =
   | Int
+  | Rational
   | Float
   | String
   | Char
@@ -197,7 +198,7 @@ let freeze ~owner ~known_as =
     Dynarray.add_last types ty;
     index
   in
-  let int = add Int and float = add Float in
+  let int = add Int and rational = add Rational and float = add Float in
   let string = add String and char = add Char and bytes = add Bytes in
   let intern shape =
     match Shapes.find_opt shapes shape with
@@ -219,6 +220,7 @@ let freeze ~owner ~known_as =
     let rec index ty =
       match Types.resolve ty with
       | Int -> int
+      | Rational -> rational
       | Float -> float
       | String -> string
       | Char -> char

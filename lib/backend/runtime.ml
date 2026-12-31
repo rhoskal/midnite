@@ -5,8 +5,10 @@ type helper =
   | Shift_count
   | To_int
   | Round
+  | Rational_to_string
   | Float_to_string
   | Equal_scalar
+  | Equal_rational
   | Equal_bytes
   | Equal_list
   | Equal_tail
@@ -30,9 +32,12 @@ type helper =
   | To_upper
   | To_lower
   | Is_int
+  | Decimal
+  | Read_ratio
   | Is_float
   | Compare
   | Order
+  | Order_rational
   | Relation
   | Perform
   | Step
@@ -63,11 +68,12 @@ type helper =
 
 let all =
   [
-    Div; Mod; Pow; Shift_count; To_int; Round; Float_to_string;
-    Equal_scalar; Equal_bytes; Equal_list; Equal_tail;
+    Div; Mod; Pow; Shift_count; To_int; Round; Rational_to_string; Float_to_string;
+    Equal_scalar; Equal_rational; Equal_bytes; Equal_list; Equal_tail;
     Empty; Cons; List; Append; Bytes;
     Length; Offset; Show; Difference; Take; Drop; Split; Unescape; Space; Trim_start; Trim_end;
-    Case_map; To_upper; To_lower; Is_int; Is_float; Compare; Order; Relation;
+    Case_map; To_upper; To_lower; Is_int; Decimal; Read_ratio; Is_float;
+    Compare; Order; Order_rational; Relation;
     Perform; Step; Serial; Together; Map_jobs;
     Race; Pause; Delay; Ensure; Scheduler; Schedule; Sleep; Run;
     Arguments; Now; Line_reader; Write_line;
@@ -84,8 +90,10 @@ let name helper =
   | Shift_count -> "$shift_count"
   | To_int -> "$int"
   | Round -> "$round"
+  | Rational_to_string -> "$rational_to_string"
   | Float_to_string -> "$float_to_string"
   | Equal_scalar -> "$equal_scalar"
+  | Equal_rational -> "$equal_rational"
   | Equal_bytes -> "$equal_bytes"
   | Equal_list -> "$equal_list"
   | Equal_tail -> "$equal_tail"
@@ -109,9 +117,12 @@ let name helper =
   | To_upper -> "$to_upper"
   | To_lower -> "$to_lower"
   | Is_int -> "$is_int"
+  | Decimal -> "$decimal"
+  | Read_ratio -> "$read_ratio"
   | Is_float -> "$is_float"
   | Compare -> "$compare"
   | Order -> "$order"
+  | Order_rational -> "$order_rational"
   | Relation -> "$relation"
   | Perform -> "$perform"
   | Step -> "$step"
@@ -145,13 +156,15 @@ let requires helper =
   | Round -> [ To_int ]
   | List -> [ Empty; Cons ]
   | Append -> [ Cons ]
-  | Show -> [ Float_to_string ]
-  | Difference -> [ Show; Offset ]
+  | Show -> [ Rational_to_string; Float_to_string ]
+  | Difference -> [ Show; Offset; Equal_rational ]
   | Take | Drop -> [ Offset ]
   | Split -> [ List ]
   | Trim_start | Trim_end -> [ Space ]
   | To_upper | To_lower -> [ Case_map ]
+  | Read_ratio | Is_float -> [ Decimal ]
   | Order -> [ Compare ]
+  | Order_rational -> [ Order ]
   | Serial | Ensure | Scheduler -> [ Step ]
   | Map_jobs | Arguments -> [ List ]
   | Schedule | Run -> [ Scheduler ]
@@ -162,10 +175,10 @@ let requires helper =
   | Env_get | File_kind | File_read | File_write | File_create | File_publish ->
       [ Host_request ]
   | Host_request | Now | Div | Mod | Pow | Shift_count | To_int | Is_int
-  | Float_to_string | Equal_scalar | Equal_bytes | Equal_list | Equal_tail
-  | Empty | Cons | Bytes | Length | Offset | Unescape | Space | Case_map
-  | Is_float | Compare | Perform | Step | Relation | Together | Race | Pause
-  | Delay | Line_reader ->
+  | Rational_to_string | Float_to_string | Equal_scalar | Equal_rational
+  | Equal_bytes | Equal_list | Equal_tail | Empty | Cons | Bytes | Length
+  | Offset | Unescape | Space | Case_map | Decimal | Compare | Perform | Step
+  | Relation | Together | Race | Pause | Delay | Line_reader ->
       []
 
 let source helper =
@@ -228,6 +241,29 @@ let source helper =
   return $int(value < 0 ? -Math.round(-value) : Math.round(value));
 }
 |}
+  | Rational_to_string ->
+      (* A reduced fraction terminates exactly when its denominator divides
+         a power of ten. Count the twos and fives by repeated squaring so
+         even a long decimal needs only logarithmically many divisions.
+         Only counts of digits in the resulting text are host numbers. *)
+      {|function $rational_to_string({ n, d }) {
+  if (d === 1n) return n + ".0";
+  let rest = d;
+  function strip(factor) {
+    if (rest % factor !== 0n) return 0;
+    const pairs = strip(factor * factor);
+    if (rest % factor !== 0n) return 2 * pairs;
+    rest /= factor;
+    return 2 * pairs + 1;
+  }
+  const twos = strip(2n), fives = strip(5n);
+  if (rest !== 1n) return n + "/" + d;
+  const places = Math.max(twos, fives);
+  const scale = 2n ** BigInt(places - twos) * 5n ** BigInt(places - fives);
+  const digits = String((n < 0n ? -n : n) * scale).padStart(places + 1, "0");
+  return (n < 0n ? "-" : "") + digits.slice(0, -places) + "." + digits.slice(-places);
+}
+|}
   | Float_to_string ->
       (* The shortest digits that read back as the same number, which is what
          [String] gives, and a [.0] after a whole number so that the text
@@ -239,6 +275,11 @@ let source helper =
 |}
   | Equal_scalar -> {|function $equal_scalar(a, b) {
   return a === b;
+}
+|}
+  | Equal_rational ->
+      {|function $equal_rational(a, b) {
+  return a.n === b.n && a.d === b.d;
 }
 |}
   | Equal_bytes -> {|function $equal_bytes(a, b) {
@@ -456,6 +497,9 @@ function $literal(value, type) {
   if (type === "Int") {
     return String(value);
   }
+  if (type === "Rational") {
+    return $rational_to_string(value);
+  }
   if (type === "Float") {
     return $float_to_string(value);
   }
@@ -497,11 +541,13 @@ function $show(value, type, types, limit = Infinity) {
       return text !== null && write(text);
     }
     if (typeof type === "string") {
-      // Don't format an entire string or integer that cannot fit.
+      // Don't format an entire string or number that cannot fit.
       if (type === "String" && value.length > limit) return false;
-      if (type === "Int" && limit !== Infinity) {
+      if ((type === "Int" || type === "Rational") && limit !== Infinity) {
+        // A decimal with p places has a reduced denominator of at most 10^p.
         const bound = 10n ** BigInt(limit);
-        if (value >= bound || value <= -bound) return false;
+        const n = type === "Int" ? value : value.n;
+        if (n >= bound || n <= -bound || (type === "Rational" && value.d >= bound)) return false;
       }
       return write($literal(value, type));
     }
@@ -554,6 +600,7 @@ function $difference(left, right, type, types) {
       const tail = value % (10n ** 16n);
       return (value < 0n ? "-…" : "…") + String(tail < 0n ? -tail : tail).padStart(16, "0");
     }
+    if (type === "Rational") return brief(value.n, "Int") + "/" + brief(value.d, "Int");
     if (type === "String") return $excerpt(value, 0, 48n);
     if (type === "Bytes") return $byte_text(value);
     if (type[0] === "List") return "[…]";
@@ -569,6 +616,7 @@ function $difference(left, right, type, types) {
     if (--remaining < 0 || depth > maxDepth) return null;
     if (typeof type === "string") {
       if (a === b || type === "Function" || type === "Unknown") return null;
+      if (type === "Rational" && $equal_rational(a, b)) return null;
       if (type === "Bytes") {
         let index = 0;
         const end = Math.min(a.length, b.length);
@@ -584,6 +632,11 @@ function $difference(left, right, type, types) {
       const x = small(a, type);
       const y = small(b, type);
       if (x !== null && y !== null) return [x, y];
+      if (type === "Rational") {
+        const part = a.n !== b.n ? "n" : "d";
+        path.push(part === "n" ? "numerator" : "denominator");
+        return find(a[part], b[part], "Int", depth + 1);
+      }
       if (type === "Int") {
         const one = brief(a, type, x), two = brief(b, type, y);
         if (one !== two) return [one, two];
@@ -776,10 +829,28 @@ function $to_lower(text) {
   return /^-?[0-9]+$/.test(text);
 }
 |}
+  | Decimal ->
+      {|const $decimal = /^(-?[0-9]+)(?:\.([0-9]+))?(?:[eE]([+-]?[0-9]+))?$/;
+|}
+  | Read_ratio ->
+      (* Read the signed digits together, including the sign in [-0.12].
+         A zero needs no power of ten, however large its exponent. *)
+      {|function $read_ratio(text, ratio, invalid) {
+  const parts = /^(-?[0-9]+)\/(-?[0-9]+)$/.exec(text);
+  if (parts) return ratio(BigInt(parts[1]), BigInt(parts[2]));
+  const decimal = $decimal.exec(text);
+  if (!decimal) return invalid;
+  const [, whole, fraction = "", exponent = "0"] = decimal;
+  const n = BigInt(whole + fraction);
+  if (n === 0n) return ratio(0n, 1n);
+  const places = BigInt(fraction.length) - BigInt(exponent);
+  return places > 0n ? ratio(n, 10n ** places) : ratio(n * 10n ** -places, 1n);
+}
+|}
   | Is_float ->
       (* [Number] gives an infinity for a number beyond the largest Float. *)
       {|function $is_float(text) {
-  return /^-?[0-9]+(\.[0-9]+)?([eE][+-]?[0-9]+)?$/.test(text) && Number.isFinite(Number(text));
+  return $decimal.test(text) && Number.isFinite(Number(text));
 }
 |}
   | Compare ->
@@ -815,6 +886,12 @@ function $order(a, b) {
   if (b !== b) return $less;
   const difference = $compare(a, b);
   return difference < 0 ? $less : difference > 0 ? $greater : $tie;
+}
+|}
+  | Order_rational ->
+      (* Both denominators are positive. *)
+      {|function $order_rational(a, b) {
+  return $order(a.n * b.d, b.n * a.d);
 }
 |}
   | Relation ->

@@ -1,4 +1,4 @@
-## An `Int` as a value of another type: a `Float`, a `String` or a `Char`.
+## An `Int` as a `Rational`, a `Float`, a `String` or a `Char`.
 ##
 ## The arithmetic of an `Int` is in the operators: `+`, `-`, `*`, `div`,
 ## `mod` and `^`. An `Int` is a signed integer of arbitrary precision.
@@ -7,10 +7,19 @@
 module Int exposing
     ( to_char
     , to_float
+    , to_rational
     , to_string
     )
 
 import Option exposing (Option(..))
+
+
+## The same value as a `Rational`, with denominator one.
+##
+## ```
+## Int.to_rational(2 ^ 100 + 1) |> Rational.to_int() == Some(2 ^ 100 + 1)
+## ```
+foreign fun to_rational(n : Int) : Rational
 
 
 ## The nearest `Float`. A large `Int` can lose precision or round to infinity.

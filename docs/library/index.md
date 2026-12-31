@@ -13,7 +13,7 @@
 - [Function](Function.md): Functions to pass to other functions.
 - [Http](Http.md): Requests and responses as values (experimental).
 - [Http.Server](Http.Server.md): Serve an application under `midnite run` (experimental).
-- [Int](Int.md): An `Int` as a value of another type: a `Float`, a `String` or a `Char`.
+- [Int](Int.md): An `Int` as a `Rational`, a `Float`, a `String` or a `Char`.
 - [Json](Json.md): Read and write JSON without rounding numbers or merging object members (experimental).
 - [Json.Decode](Json.Decode.md): Read JSON into application types with ordinary functions (experimental).
 - [List](List.md): Lists: what is in one, and the lists that are made of one.
@@ -21,6 +21,7 @@
 - [Option](Option.md): A value that may not be there.
 - [Order](Order.md): Compare two values in the order used by `List.sort`, `Set` and `Map`.
 - [Pair](Pair.md): Two values together.
+- [Rational](Rational.md): Exact fractions, even when the decimal expansion goes on forever.
 - [Result](Result.md): What an operation that can fail gives back.
 - [Set](Set.md): Distinct elements, in ascending order.
 - [String](String.md): Text: how long it is, the parts of it, and what it reads as.

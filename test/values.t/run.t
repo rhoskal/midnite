@@ -141,6 +141,22 @@ before shifting, even though the mask will not change the answer.
   midnite: the program exited with code 1
   [123]
 
+A Rational prints exactly, on its own or inside other values. The digits
+of an input decimal never pass through a Float.
+
+  $ cat > fractions.nite << EOF
+  > fun read(text) = String.to_rational(text)
+  > main = List.map(["1/8", "10/2", "19.90", "2/6", "1/-3", "1/0", "9007199254740993.01"], read)
+  > EOF
+  $ midnite check fractions.nite
+  fun read(text : String) : Option<Rational>
+  main : List<Option<Rational>>
+  $ midnite run fractions.nite
+  [Some(0.125), Some(5.0), Some(19.9), Some(1/3), Some(-1/3), None, Some(9007199254740993.01)]
+  $ echo 'main = Int.to_rational(-2 ^ 100)' > fractions.nite
+  $ midnite run fractions.nite
+  -1267650600228229401496703205376.0
+
 A Float can have an exponent after its digits, and it keeps its point. A
 large Float is still written the way JavaScript writes it, which a literal
 does not take and `String.to_float` reads.

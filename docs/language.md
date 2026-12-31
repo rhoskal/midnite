@@ -373,6 +373,7 @@ does above, but its entire definition can't be an `fn`. Use `fun` instead.
 | Type | Examples |
 |---|---|
 | `Int` | `42`, `-7`, `1_000_000`, `0b101`, `0o17`, `0x1F` |
+| `Rational` | `Int.to_rational(3)` |
 | `Float` | `3.14`, `-1.5`, `1_000.5`, `1.0e-3` |
 | `Bool` | `True`, `False` |
 | `String` | `"hello"`, `""`, `"a\nb"` |
@@ -399,21 +400,56 @@ resources stops rather than rounding or wrapping the answer.
   the nearest representable number; overflow to infinity and rounding a
   nonzero literal to zero are errors.
 
-`Int` and `Float` never mix implicitly. [`Int.to_float`](library/Int.md)
+The three numeric types never mix implicitly. [`Int.to_float`](library/Int.md)
 can lose precision or give an infinity. For example, `2 ^ 53 + 1` and
 `2 ^ 53` are different integers but convert to the same `Float`.
 To convert any finite `Float` back, choose [`Float.round`](library/Float.md)
 (halves away from zero), `floor`, `ceiling` or `truncate`.
 
+### Exact fractions
+
+A [`Rational`](library/Rational.md) is an exact ratio of integers. Its
+numerator and denominator are in lowest terms, the denominator is positive
+and zero is `0/1`. Use `Int.to_rational` for a whole number or
+`Rational.from_ratio(1, ~over = 3)` for a fraction. A zero denominator
+gives `None`. A decimal literal like `19.99` is a `Float`; to keep the
+exact decimal, read the digits with `String.to_rational`.
+
+```midnite
+main =
+    let
+        Some(third) <- Rational.from_ratio(1, ~over = 3)
+        Some(price) <- String.to_rational("19.99")
+        share = Rational.multiply(price, third)
+    in
+    Some(Rational.subtract(price, share))
+```
+
+This prints `Some(1999/150)`. `midnite run` and `Rational.to_string` use a
+terminating decimal when possible (`0.125`, `5.0`, `19.9`) and a reduced
+fraction otherwise. The result doesn't remember how many decimal places
+were written: `"19.90"` and `"19.9"` give the same number.
+`Rational.to_int` gives `None` unless the value is a whole number.
+
+Use `Rational.add`, `Rational.subtract`, `Rational.multiply` and
+`Rational.negate` for exact arithmetic.
+`Rational.divide` gives `None` for a zero divisor. `Rational.power` takes an
+integer `~exponent` and gives `None` only for zero raised to a negative power.
+An exponent of zero gives one, even for zero.
+
 ### Reading a number
 
-Source literals and numbers in text have different rules.
-[`String.to_int` and `String.to_float`](library/String.md) read the whole
-text and return an `Option`. Neither skips whitespace or accepts `_`.
-`String.to_int` reads decimal integers exactly, including a leading `-`
-if present. `String.to_float` also accepts `"1"`, `"1e3"` and `"1E+3"`.
-Infinite results, `"Infinity"` and `"NaN"` give `None`. A very small number
-in text can round to zero.
+Source literals and numbers in text have different rules. The [number
+readers](library/String.md) read the whole text and return an `Option`.
+None skips whitespace or accepts `_`, `"Infinity"` or `"NaN"`.
+
+- `String.to_int` reads decimal integers exactly, including a leading `-`
+  if present.
+- `String.to_rational` also accepts a decimal point with digits on either
+  side, an exponent (`"1e3"`, `"1.2E-3"`) or a ratio of integers (`"-2/4"`).
+  `"1/0"` gives `None`. Reading `Rational.to_string(x)` gives `Some(x)`.
+- `String.to_float` accepts the same decimal and exponent spellings but not
+  ratios. Infinite results give `None`. A very small number can round to zero.
 
 ### Strings
 
@@ -576,10 +612,11 @@ only if comparing the fields needs it. In `type Marked<p, a> = Here(a) |
 More(Marked<List<p>, a>)`, `a` needs `Eq` but `p` doesn't: no constructor
 stores a value of type `p`.
 
-`<`, `<=`, `>` and `>=` need `Comparable`. `Int`, `Float`, `Char` and
-`String` have built-in orders. Characters compare by scalar value. Strings
-compare at the first different character, with a proper prefix first. This
-isn't dictionary order: `"Z" < "a"` is `True`. A declared type can have
+`<`, `<=`, `>` and `>=` need `Comparable`. `Int`, `Rational`, `Float`, `Char`
+and `String` have built-in orders. Fractions compare by exact value.
+Characters compare by scalar value. Strings compare at the first different
+character, with a proper prefix first. This isn't dictionary order:
+`"Z" < "a"` is `True`. A declared type can have
 [an order of its own](#giving-a-type-an-order).
 
 All four operators give `False` if either `Float` is `NaN`. For the order
@@ -1187,8 +1224,9 @@ are in `Bytes`. The signature shows exactly which
 
 ### Names in scope without an import
 
-- `Int`, `Float`, `String`, `Char`, `Bytes`, `List` and `Bool` (with `True`
-  and `False`) are built in. All but `Bool` have [library modules](library/index.md).
+- `Int`, `Rational`, `Float`, `String`, `Char`, `Bytes`, `List` and `Bool`
+  (with `True` and `False`) are built in. All but `Bool` have
+  [library modules](library/index.md).
 - [`Option<a>`](library/Option.md) gives `Some(value)` or `None`.
   [`Result<value, error>`](library/Result.md) gives `Ok(value)` or `Err(error)`.
 - [`Pair<a, b>`](library/Pair.md) holds two values, as in `Pair(3, "three")`.
@@ -2232,7 +2270,7 @@ separate jobs or skip [cleanup](#waiting-and-cancellation).
 
 Floating-point arithmetic itself doesn't trap: `1.0 /. 0.0` is `Infinity`
 and `0.0 /. 0.0` is `NaN`. A program can also exhaust memory, the stack or
-the backend's maximum size for an `Int`, `String` or `Bytes` value.
+the backend's maximum size for an `Int`, `Rational`, `String` or `Bytes` value.
 
 ## JavaScript output
 
@@ -2252,6 +2290,7 @@ passed.
 | Midnite | JavaScript caller |
 |---|---|
 | `Int` | `bigint`, even for small integers, arguments inside data and callback results |
+| `Rational` | Opaque value. Use Midnite functions from the same build to construct, inspect and compare fractions. |
 | `Float`, `Char` | `number` (a Unicode scalar number for `Char`) |
 | `Bool`, `String` | Boolean, string of whole Unicode characters |
 | `Bytes` | Opaque value. Pass it between Midnite functions from the same build; use `Bytes` in Midnite to construct or inspect it. |
@@ -2282,7 +2321,9 @@ use `midnite run` to supply the standard command-line host.
   that limit. Prefer a list literal over a long chain of `::` in source.
 - JavaScript engines limit the size of a `bigint`. A power or a left shift
   can hit that limit even with small inputs. Bound sizes from untrusted
-  input before doing the work, including when reading long digit strings.
+  input before doing the work, including digit counts and exponents when
+  reading exact numbers. A short text like `"1e1000000000"` can request a
+  very large `Rational`.
 - JavaScript limits string size in UTF-16 units, about 536 million on
   Node.js 24. Midnite still measures positions in characters. A printed
   `Float` can use JavaScript exponent notation like `1e+21`; in source

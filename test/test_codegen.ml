@@ -400,6 +400,8 @@ let test_runner_prints_main () =
   in
   ends_with "console.log(String($entry.main));\n" "main = 1";
   ends_with "console.log($entry.main ? \"True\" : \"False\");\n" "main = True";
+  ends_with "console.log($rational_to_string($entry.main));\n"
+    "main = Int.to_rational(1)";
   ends_with "console.log($float_to_string($entry.main));\n" "main = 1.5";
   (* A String is what the program has to say, so it is printed as it is. *)
   ends_with "console.log($entry.main);\n" {|main = "hello"|}
@@ -881,7 +883,7 @@ let test_library_functions_are_loops () =
       check bool
         (Printf.sprintf "%s has functions to look at" module_name)
         true (functions > 0))
-    [ "List"; "String" ]
+    [ "List"; "Rational"; "String" ]
 
 (* A program whose modules have examples: a module in a directory, one that
    imports it, one with no example, and the script that is its entry. *)
@@ -5259,6 +5261,7 @@ export { both, main };
             (is_written_as
                [
                  "midnite/Option.mjs";
+                 "midnite/Rational.mjs";
                  "midnite/Function.mjs";
                  "midnite/Order.mjs";
                  "midnite/Pair.mjs";
@@ -5271,6 +5274,7 @@ export { both, main };
             (generates_module "midnite/String.mjs"
                {|import * as $List from "./List.mjs";
 import * as $Option from "./Option.mjs";
+import * as $Rational from "./Rational.mjs";
 
 const $empty = { $: "[]" };
 
@@ -5347,8 +5351,22 @@ function $is_int(text) {
   return /^-?[0-9]+$/.test(text);
 }
 
+const $decimal = /^(-?[0-9]+)(?:\.([0-9]+))?(?:[eE]([+-]?[0-9]+))?$/;
+
+function $read_ratio(text, ratio, invalid) {
+  const parts = /^(-?[0-9]+)\/(-?[0-9]+)$/.exec(text);
+  if (parts) return ratio(BigInt(parts[1]), BigInt(parts[2]));
+  const decimal = $decimal.exec(text);
+  if (!decimal) return invalid;
+  const [, whole, fraction = "", exponent = "0"] = decimal;
+  const n = BigInt(whole + fraction);
+  if (n === 0n) return ratio(0n, 1n);
+  const places = BigInt(fraction.length) - BigInt(exponent);
+  return places > 0n ? ratio(n, 10n ** places) : ratio(n * 10n ** -places, 1n);
+}
+
 function $is_float(text) {
-  return /^-?[0-9]+(\.[0-9]+)?([eE][+-]?[0-9]+)?$/.test(text) && Number.isFinite(Number(text));
+  return $decimal.test(text) && Number.isFinite(Number(text));
 }
 
 function at(text, index) {
@@ -5380,6 +5398,10 @@ function to_int(text) {
   return $is_int(text) ? $Option.Some(BigInt(text)) : $Option.None;
 }
 
+function to_rational(text) {
+  return $read_ratio(text, $Rational.from_ratio, $Option.None);
+}
+
 function to_float(text) {
   return $is_float(text) ? $Option.Some(Number(text)) : $Option.None;
 }
@@ -5400,7 +5422,7 @@ function repeat_onto(text, times, repeated) {
   }
 }
 
-export { at, pad_start, pad_end, replace, trim, to_int, to_float, repeat };
+export { at, pad_start, pad_end, replace, trim, to_int, to_rational, to_float, repeat };
 |}
                [ ("main.nite", {|main = String.repeat("ab", ~times = 2)|}) ]);
           test_case "the length of a String counts its characters" `Quick
@@ -5610,7 +5632,7 @@ export { main };
 }
 |};
                   {|function $is_float(text) {
-  return /^-?[0-9]+(\.[0-9]+)?([eE][+-]?[0-9]+)?$/.test(text) && Number.isFinite(Number(text));
+  return $decimal.test(text) && Number.isFinite(Number(text));
 }
 |};
                   {|function to_int(text) {

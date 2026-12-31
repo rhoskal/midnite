@@ -1205,6 +1205,7 @@ let test_what_a_file_imports () =
     [
       Some "Option";
       Some "Int";
+      Some "Rational";
       Some "Float";
       Some "Char";
       Some "Function";
@@ -1223,6 +1224,7 @@ let test_what_a_file_imports () =
     "imports"
     [
       ("Int", [], []);
+      ("Rational", [], []);
       ("Float", [], []);
       ("String", [], []);
       ("Char", [], []);
@@ -1536,6 +1538,7 @@ let comparisons expected source () =
   let rec describe (ty : Core.ty) =
     match ty with
     | Int -> "Int"
+    | Rational -> "Rational"
     | Float -> "Float"
     | String -> "String"
     | Char -> "Char"
@@ -1897,6 +1900,48 @@ let () =
                 `Float.ceiling(…)` or `Float.truncate(…)`"
                "fun f(x : Float) : Int = x\nmain = 1");
         ] );
+      ( "exact rationals",
+        [
+          test_case "from integers, including in an annotation" `Quick
+            (accepts "Rational" "main : Rational = Int.to_rational(42)");
+          test_case "a type, not an unchecked constructor" `Quick
+            (hints
+               "`Rational` is a type, not a constructor; use \
+                `Int.to_rational(…)` or `Rational.from_ratio(…)`"
+               "main = Rational(1, 0)");
+          test_case "a whole number needs an explicit conversion" `Quick
+            (hints "convert this Int with `Int.to_rational(…)`"
+               "main = Rational.add(Int.to_rational(1), 2)");
+          test_case "a decimal point still gives a Float" `Quick
+            (rejects
+               "1:21: argument 1 of `Rational.add` must be a Rational, but \
+                this is a Float"
+               "main = Rational.add(0.5, Int.to_rational(1))");
+          test_case "to_string depends on the type" `Quick
+            (hints
+               "`Int.to_string` takes an Int; for a Rational, use \
+                `Rational.to_string(…)`"
+               "main = Int.to_string(Int.to_rational(1))");
+          test_case "comparisons retain the primitive type in Core" `Quick
+            (comparisons
+               [ ">= Rational"; "/= Rational" ]
+               "fun within(x : Rational, y) = x >= y and x /= y\nmain = True");
+          test_case "the library exposes only checked construction" `Quick
+            (library_functions "Rational"
+               [
+                 ("from_ratio", "(Int, Int) -> Option<Rational>");
+                 ("numerator", "(Rational) -> Int");
+                 ("denominator", "(Rational) -> Int");
+                 ("negate", "(Rational) -> Rational");
+                 ("add", "(Rational, Rational) -> Rational");
+                 ("subtract", "(Rational, Rational) -> Rational");
+                 ("multiply", "(Rational, Rational) -> Rational");
+                 ("divide", "(Rational, Rational) -> Option<Rational>");
+                 ("power", "(Rational, Int) -> Option<Rational>");
+                 ("to_int", "(Rational) -> Option<Int>");
+                 ("to_string", "(Rational) -> String");
+               ]);
+        ] );
       ( "the functions of Int and Float",
         [
           test_case "Int.to_float" `Quick
@@ -1961,9 +2006,10 @@ let () =
                 ]);
           test_case "a name that several modules expose is told each" `Quick
             (hints
-               "`Bytes`, `Char`, `Float`, `Int` and `List` each expose a \
-                `to_string`: write `Bytes.to_string`, `Char.to_string`, \
-                `Float.to_string`, `Int.to_string` or `List.to_string`"
+               "`Bytes`, `Char`, `Float`, `Int`, `List` and `Rational` each \
+                expose a `to_string`: write `Bytes.to_string`, \
+                `Char.to_string`, `Float.to_string`, `Int.to_string`, \
+                `List.to_string` or `Rational.to_string`"
                "main = to_string(1)");
           test_case "the name that Int.to_string had" `Quick
             (rejects "1:8: there is no function named `int_to_string` in scope"
@@ -2448,6 +2494,7 @@ main = Http.parse_target(~method = Http.Get, ~path = "/health")|});
                  ("to_upper", "(String) -> String");
                  ("to_lower", "(String) -> String");
                  ("to_int", "(String) -> Option<Int>");
+                 ("to_rational", "(String) -> Option<Rational>");
                  ("to_float", "(String) -> Option<Float>");
                  ("contains?", "(String, String) -> Bool");
                  ("starts_with?", "(String, String) -> Bool");
@@ -2655,8 +2702,8 @@ main = Http.parse_target(~method = Http.Get, ~path = "/health")|});
                "`String` exposes `at`, `contains?`, `drop`, `ends_with?`, \
                 `length`, `pad_end`, `pad_start`, `repeat`, `replace`, \
                 `split`, `starts_with?`, `take`, `to_float`, `to_int`, \
-                `to_list`, `to_lower`, `to_upper`, `trim`, `trim_end` and \
-                `trim_start`"
+                `to_list`, `to_lower`, `to_rational`, `to_upper`, `trim`, \
+                `trim_end` and `trim_start`"
                "main = String.repeat_onto(\"a\", 1, \"\")");
           test_case "what a module of the library keeps to itself, in an import"
             `Quick
@@ -6507,9 +6554,9 @@ main = outer(Box(step = fn () -> 1))|}
                "type Wrapper = Wrapper(Missing)\nmain = 1");
           test_case "an unknown type is told how types come about" `Quick
             (hints
-               "the built-in types are `Int`, `Float`, `Bool`, `String`, \
-                `Char`, `Bytes` and `List`; any other type is declared with \
-                `type`"
+               "the built-in types are `Int`, `Rational`, `Float`, `Bool`, \
+                `String`, `Char`, `Bytes` and `List`; any other type is \
+                declared with `type`"
                "type Wrapper = Wrapper(Missing)\nmain = 1");
           test_case "a constructor where a type belongs" `Quick
             (rejects "2:24: there is no type named `Circle`"
@@ -9721,8 +9768,8 @@ main = 0|});
           test_case "an order on an opaque type is not told to match" `Quick
             (hints
                "the constructors of `Set` are not in scope here; use a \
-                comparison function or compare keys of type `Int`, `Float`, \
-                `Char` or `String`"
+                comparison function or compare keys of type `Int`, `Rational`, \
+                `Float`, `Char` or `String`"
                "import Set exposing (Set)\n\
                 fun earlier(a : Set<Int>, b : Set<Int>) = a < b\n\
                 main = 0");
@@ -12548,8 +12595,9 @@ main = [identity, record, "other"]|}
                {|main = String(1)|});
           test_case "String as a constructor is told the conversions" `Quick
             (hints
-               "`String` is a type, not a constructor; `Int.to_string(…)` and \
-                `Float.to_string(…)` turn a number into a String"
+               "`String` is a type, not a constructor; `Int.to_string(…)`, \
+                `Rational.to_string(…)` and `Float.to_string(…)` turn a number \
+                into a String"
                {|main = String(1)|});
           test_case "List as a constructor is told the brackets" `Quick
             (hints
@@ -13673,7 +13721,9 @@ main = f('a')|});
                "main = Int.max");
           test_case "a value that a standard module does not have gets a hint"
             `Quick
-            (hints "`Int` exposes `to_char`, `to_float` and `to_string`"
+            (hints
+               "`Int` exposes `to_char`, `to_float`, `to_rational` and \
+                `to_string`"
                "main = Int.max");
           test_case "a type of a standard module by its whole name" `Quick
             (accepts "Option<Int>" "main : Option.Option<Int> = Some(1)");

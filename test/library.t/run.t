@@ -366,6 +366,7 @@ modules used only by other library functions.
   strings/midnite/Option.mjs
   strings/midnite/Order.mjs
   strings/midnite/Pair.mjs
+  strings/midnite/Rational.mjs
   strings/midnite/String.mjs
   strings/strings.mjs
 

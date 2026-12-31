@@ -39,6 +39,7 @@ let printer () =
   let rec show (ty : Core.ty) : Type_checker.ty =
     match ty with
     | Int -> Int
+    | Rational -> Rational
     | Float -> Float
     | Char -> Char
     | String -> String
@@ -64,11 +65,13 @@ let rec argument (arg : Evidence.argument) =
   match arg with
   | Bound id -> evidence id
   | Primitive -> "primitive"
+  | Rational_order -> "Comparable Rational"
   | Equal ty -> (
       "Eq "
       ^
       match ty with
       | Integer -> "Int"
+      | Fraction -> "Rational"
       | Real -> "Float"
       | Character -> "Char"
       | Text -> "String"

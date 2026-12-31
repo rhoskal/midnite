@@ -20,8 +20,8 @@ end
 
 A type with one order.
 
-`Int`, `Float`, `Char` and `String` have built-in orders. For a type
-`T`, write `implement Comparable for T = compare` in its own module
+`Int`, `Rational`, `Float`, `Char` and `String` have built-in orders.
+For a type `T`, write `implement Comparable for T = compare` in its own module
 and give `compare` the type `(T, T) -> Order.Order`.
 
 `Comparable` includes `Eq` and needs no import in a `where` clause.

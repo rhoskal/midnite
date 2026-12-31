@@ -37,6 +37,7 @@ let find instances need head =
 
 let head = function
   | Int -> ("Int", [])
+  | Rational -> ("Rational", [])
   | Float -> ("Float", [])
   | Char -> ("Char", [])
   | String -> ("String", [])
@@ -50,10 +51,18 @@ let inputs instance args =
     args instance.parameters
   |> List.concat
 
-type primitive = Integer | Real | Character | Text | Boolean | Byte_sequence
+type primitive =
+  | Integer
+  | Fraction
+  | Real
+  | Character
+  | Text
+  | Boolean
+  | Byte_sequence
 
 type argument =
   | Primitive
+  | Rational_order
   | Equal of primitive
   | Elements of argument
   | Bound of int
@@ -75,7 +84,9 @@ let select instances need ty =
   let equal p = Some (Builtin (Equal p)) in
   match (need, ty) with
   | Comparable, (Int | Float | Char | String) -> Some (Builtin Primitive)
+  | Comparable, Rational -> Some (Builtin Rational_order)
   | Eq, Int -> equal Integer
+  | Eq, Rational -> equal Fraction
   | Eq, Float -> equal Real
   | Eq, Char -> equal Character
   | Eq, String -> equal Text
