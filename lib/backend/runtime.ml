@@ -2,6 +2,11 @@ type helper =
   | Div
   | Mod
   | Pow
+  | Rational_result
+  | Binary64
+  | Float_parts
+  | Divide_float
+  | Pow_float
   | Shift_count
   | To_int
   | Round
@@ -68,7 +73,8 @@ type helper =
 
 let all =
   [
-    Div; Mod; Pow; Shift_count; To_int; Round; Rational_to_string; Float_to_string;
+    Div; Mod; Pow; Rational_result; Binary64; Float_parts; Divide_float; Pow_float;
+    Shift_count; To_int; Round; Rational_to_string; Float_to_string;
     Equal_scalar; Equal_rational; Equal_bytes; Equal_list; Equal_tail;
     Empty; Cons; List; Append; Bytes;
     Length; Offset; Show; Difference; Take; Drop; Split; Unescape; Space; Trim_start; Trim_end;
@@ -87,6 +93,11 @@ let name helper =
   | Div -> "$div"
   | Mod -> "$mod"
   | Pow -> "$pow"
+  | Rational_result -> "$rational_result"
+  | Binary64 -> "$binary64"
+  | Float_parts -> "$float_parts"
+  | Divide_float -> "$divide_float"
+  | Pow_float -> "$pow_float"
   | Shift_count -> "$shift_count"
   | To_int -> "$int"
   | Round -> "$round"
@@ -153,6 +164,7 @@ let name helper =
 
 let requires helper =
   match helper with
+  | Divide_float | Pow_float -> [ Binary64; Float_parts ]
   | Round -> [ To_int ]
   | List -> [ Empty; Cons ]
   | Append -> [ Cons ]
@@ -174,11 +186,12 @@ let requires helper =
   | Listen -> [ Host_request; List; Step ]
   | Env_get | File_kind | File_read | File_write | File_create | File_publish ->
       [ Host_request ]
-  | Host_request | Now | Div | Mod | Pow | Shift_count | To_int | Is_int
-  | Rational_to_string | Float_to_string | Equal_scalar | Equal_rational
-  | Equal_bytes | Equal_list | Equal_tail | Empty | Cons | Bytes | Length
-  | Offset | Unescape | Space | Case_map | Decimal | Compare | Perform | Step
-  | Relation | Together | Race | Pause | Delay | Line_reader ->
+  | Rational_result | Binary64 | Float_parts | Host_request | Now | Div | Mod
+  | Pow | Shift_count | To_int | Is_int | Rational_to_string | Float_to_string
+  | Equal_scalar | Equal_rational | Equal_bytes | Equal_list | Equal_tail
+  | Empty | Cons | Bytes | Length | Offset | Unescape | Space | Case_map
+  | Decimal | Compare | Perform | Step | Relation | Together | Race | Pause
+  | Delay | Line_reader ->
       []
 
 let source helper =
@@ -216,6 +229,121 @@ let source helper =
     throw new Error("negative exponent");
   }
   return base ** exponent;
+}
+|}
+  | Rational_result ->
+      (* The same checked math as the named functions. An operator returns
+         the fraction itself, never an Option. *)
+      {|function $rational_result(result, message) {
+  if (result.$ === "None") throw new Error(message);
+  return result.$0;
+}
+|}
+  | Binary64 ->
+      (* The bit length difference estimates the leading bit within one.
+         At the bottom of the range subnormals all use the same spacing.
+         Round the integer count of these units, using the full remainder.
+         Both factors of the final product are exactly representable. *)
+      {|function $binary64(n, d, scale) {
+  const bits = BigInt(n.toString(2).length - d.toString(2).length);
+  let top = bits + scale;
+  if (top > 1024n) return Infinity;
+  if (top < -1075n) return 0;
+  if (bits >= 0n ? n < (d << bits) : (n << -bits) < d) top--;
+  if (top > 1023n) return Infinity;
+  const unit = top < -1022n ? -1074n : top - 52n;
+  if (scale > unit) n <<= scale - unit;
+  else d <<= unit - scale;
+  let count = n / d;
+  const twice = 2n * (n % d);
+  if (twice > d || (twice === d && count % 2n !== 0n)) count++;
+  return Number(count) * 2 ** Number(unit);
+}
+|}
+  | Float_parts ->
+      {|function $float_parts(magnitude) {
+  const view = new DataView(new ArrayBuffer(8));
+  view.setFloat64(0, magnitude);
+  const bits = view.getBigUint64(0);
+  const exponent = bits >> 52n;
+  if (exponent === 0n) return [bits, -1074n];
+  const leading = 1n << 52n;
+  return [leading | (bits & (leading - 1n)), exponent - 1075n];
+}
+|}
+  | Divide_float ->
+      (* Only division involving a zero or non-finite value depends solely
+         on signs and classes. For other inputs divide the exact magnitudes,
+         not two separately rounded approximations. *)
+      {|function $divide_float(left, right, x, y) {
+  if (left === "Float" && right === "Float") return x / y;
+  function signed(kind, value) {
+    if (kind === "Float") return value;
+    const n = kind === "Int" ? value : value.n;
+    return n < 0n ? -1 : n > 0n ? 1 : 0;
+  }
+  const a = signed(left, x), b = signed(right, y);
+  if (a === 0 || b === 0 || !Number.isFinite(a) || !Number.isFinite(b)) return a / b;
+  function parts(kind, value) {
+    if (kind === "Float") {
+      const [n, scale] = $float_parts(Math.abs(value));
+      return [n, 1n, scale];
+    }
+    const n = kind === "Int" ? value : value.n;
+    return [n < 0n ? -n : n, kind === "Int" ? 1n : value.d, 0n];
+  }
+  const [n, d, p] = parts(left, x), [m, e, q] = parts(right, y);
+  const result = $binary64(n * e, d * m, p - q);
+  return (a < 0) !== (b < 0) ? -result : result;
+}
+|}
+  | Pow_float ->
+      (* Neither round the exponent nor repeatedly round to binary64. Even
+         the closest non-unit magnitude to 1 is at least 2^-53 away, so a
+         magnitude of exponent >= 2^64 certainly overflows or underflows.
+
+         Square outward-rounded bounds with a shared binary scale. Refine
+         only if the bounds would round differently. Take reciprocals before
+         rounding for negative powers. An exact halfway value has at most
+         54 significant bits, as do all the powers needed to reach it, so
+         rounding outwards cannot straddle a tie forever. *)
+      {|function $pow_float(base, exponent) {
+  if (exponent === 0n) return 1;
+  if (Number.isNaN(base)) return NaN;
+  const negative = base < 0 || Object.is(base, -0);
+  const sign = negative && exponent % 2n !== 0n ? -1 : 1;
+  const x = Math.abs(base);
+  if (x === 1) return sign;
+  const inverse = exponent < 0n;
+  const power = inverse ? -exponent : exponent;
+  if (x === 0 || x === Infinity || power >= (1n << 64n)) {
+    return sign * ((x > 1) !== inverse ? Infinity : 0);
+  }
+  const [n, offset] = $float_parts(x);
+  const digits = power.toString(2);
+  for (let precision = 128; ; precision *= 2) {
+    let lo = 1n, hi = 1n, scale = 0n;
+    for (const digit of digits) {
+      lo *= lo;
+      hi *= hi;
+      scale *= 2n;
+      if (digit === "1") {
+        lo *= n;
+        hi *= n;
+        scale += offset;
+      }
+      const trim = hi.toString(2).length - precision;
+      if (trim > 0) {
+        const shift = BigInt(trim);
+        lo >>= shift;
+        hi = ((hi - 1n) >> shift) + 1n;
+        scale += shift;
+      }
+    }
+    const round = bound => inverse ? $binary64(1n, bound, -scale) : $binary64(bound, 1n, scale);
+    const result = round(lo);
+    if (lo === hi || result === round(hi)) return sign * result;
+  }
 }
 |}
   | Shift_count ->

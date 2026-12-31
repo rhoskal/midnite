@@ -30,7 +30,7 @@ await session(async ({ request, notify, publication }) => {
   // No sleep or save: this request can arrive before the first check finishes.
   assert.deepEqual(await hover(3, 5), {
     range: range(3, 4, 10),
-    contents: { kind: "markdown", value: "```midnite\nfun double(x : Int) : Int\n```\n\nTwice `x`. 😀\n\nPure." },
+    contents: { kind: "markdown", value: "```midnite\nfun double(x : a) : a where a : Numeric\n```\n\nTwice `x`. 😀\n\nPure." },
   });
   assert.equal(result.capabilities.hoverProvider, true);
   assert.equal(result.capabilities.documentSymbolProvider, true);
@@ -49,7 +49,7 @@ await session(async ({ request, notify, publication }) => {
   });
   // Same name at the same position; an edit to the body changes the type.
   change(2, { range: range(3, 17, 21), text: "" });
-  assert.match((await hover(3, 9)).contents.value, /fun double\(x : a\) : a/);
+  assert.match((await hover(3, 9)).contents.value, /fun double\(x : a\) : a\n```/);
   const unicode = 'main = "π😀" fun more?(x, ~than) = x > than';
   change(3, { text: unicode });
   const start = unicode.indexOf("more?");
@@ -100,7 +100,7 @@ await session(async ({ request, notify, publication }) => {
 
   // A type error rules out the old hover, not the new parsed outline.
   change(5, { text: 'fun triple(x) = x * 3\nmain = triple("bad")' });
-  assert.match((await publication()).diagnostics[0].message, /must be an Int/);
+  assert.match((await publication()).diagnostics[0].message, /must be a number/);
   assert.equal(await hover(0, 5), null);
   assert.deepEqual((await symbols()).map(s => s.name), ["triple", "main"]);
   change(6, { text: "main = (" });

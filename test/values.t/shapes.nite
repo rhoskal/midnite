@@ -8,8 +8,8 @@ type Tree<a> =
 
 fun area(shape) =
   match shape with
-  | Circle(radius) -> 3.0 *. radius *. radius
-  | Rectangle(width, height) -> width *. height
+  | Circle(radius) -> 3.0 * radius * radius
+  | Rectangle(width, height) -> width * height
   end
 
 fun insert(tree, value : Int) =

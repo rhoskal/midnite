@@ -148,7 +148,7 @@ await session(async ({ request, notify }) => {
   assert.equal((await query("signatureHelp", 2, source[2].length - 2)).signatures[0].label,
     "fun empty?(list : List<Int>) : Bool");
   const n = source[1].lastIndexOf("n");
-  assert.equal((await query("completion", 1, n + 1))[0].detail, "n : Int");
+  assert.equal((await query("completion", 1, n + 1))[0].detail, "n : a");
   assert.equal(await query("signatureHelp", 2, source[2].length), null);
   assert.equal(await query("completion", 0, 7), null);
   await request("shutdown", "shutdown");

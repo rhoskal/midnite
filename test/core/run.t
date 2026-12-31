@@ -4,7 +4,7 @@ accept callbacks that need the caller's handlers.
   $ cat > example.nite <<'EOF'
   > fun both(step) =
   >   let
-  >     fun inc(n) = n + 1
+  >     fun inc(n : Int) = n + 1
   >     fun apply(f) = f(1) |> inc()
   >   in Pair(apply(inc), apply(step))
   > main = 0
@@ -42,7 +42,7 @@ known to answer immediately.
     %3 = fn(job)  (handlers, may suspend)  captures []
       %2 = fn()  (handlers, may suspend)  captures [job]
         %1 = job()  (handlers, resume [])
-        return %1 + 1
+        return %1 + 1 [Numeric Int]
       return Task.simulate(%2)  (immediate)
     give [%3]
 
@@ -52,8 +52,8 @@ initializer can park, even when it has more work. The same apply can also
 be called with a callback that waits, and must resume at the addition.
 
   $ cat > example.nite <<'EOF'
-  > fun apply(g, x) = g(x) + 1
-  > fun inc(n) = n + 1
+  > fun apply(g : (a) uses e -> Int, x) = g(x) + 1
+  > fun inc(n : Int) = n + 1
   > general : ((Int) -> Int, Int) -> Int = apply
   > fun one() = general(inc, 1)
   > fun plain(n) = let a = general(inc, n) b = general(inc, a) in a + b
@@ -67,7 +67,7 @@ be called with a callback that waits, and must resume at the addition.
   fun plain(n)  (immediate)  captures []
     a = general(inc, n)  (handlers, immediate)
     b = general(inc, a)  (handlers, immediate)
-    return a + b
+    return a + b [Numeric Int]
   $ ./calls.exe --ordered example.nite main
   value main  (immediate)
     %1 = outer(1)  (immediate)
@@ -76,7 +76,7 @@ be called with a callback that waits, and must resume at the addition.
   $ ./calls.exe --ordered example.nite apply
   fun apply(g, x)  (handlers, may suspend)  captures []
     %1 = g(x)  (handlers, resume [])
-    return %1 + 1
+    return %1 + 1 [Numeric Int]
   $ midnite run example.nite
   Pair(9, 3)
 
@@ -150,14 +150,14 @@ The closure keeps the old x and its old encoder. The next turn takes y first.
     if %1
       return last()  (handlers, immediate)
     else
-      %2 = n - 1
+      %2 = n - 1 [Numeric Int]
       %3 = fn()  (handlers, may suspend)  captures [x, #3]
         return Codec.encode [#3](x)  (immediate)
       recur swap [#4, #3](y, x, %2, %3)
   $ ./calls.exe --ordered ../cli.t/evidence/functions.nite after_read
-  fun after_read [#13](f, x)  (handlers, may suspend)  captures []
-    %1 = f()  (handlers, resume [x, #13])
-    %2 = Codec.encode [#13](x)  (immediate)
+  fun after_read [#17](f, x)  (handlers, may suspend)  captures []
+    %1 = f()  (handlers, resume [x, #17])
+    %2 = Codec.encode [#17](x)  (immediate)
     return Pair.Pair(%1, %2)  (immediate)
 
 The selected function survives both argument calls. inc cannot wait, but its
@@ -184,7 +184,7 @@ result is the one local needed on resuming observe.
   $ example sample
   fun sample(n, observe)  (handlers, may suspend)  captures []
     fun inc(x)  (immediate)  captures []
-      return x + 1
+      return x + 1 [Numeric Int]
     %1 = inc(n)  (immediate)
     %2 = observe(n)  (handlers, resume [%1])
     return Pair.Pair(%1, %2)  (immediate)
@@ -214,11 +214,11 @@ outside, and the last note needs the first argument, not x or inner.
       inner = block : Result.Result<Bool, t1>
         %2 = step(2)  (handlers, resume [note, x])
         Result.Ok(y) <- %2  (else give failure)
-        %3 = y + 1
+        %3 = y + 1 [Numeric Int]
         %4 = note(%3)  (handlers, resume [note, x])
         %5 = %4 == 3
         give Result.Ok(%5)  (immediate)
-      %6 = x + 3
+      %6 = x + 3 [Numeric Int]
       %7 = note(%6)  (handlers, resume [note, inner])
       %8 = Pair.Pair(inner, %7)  (immediate)
       give Result.Ok(%8)  (immediate)
@@ -246,7 +246,7 @@ Both calls in the inner block need y from outside the outer block.
     return Pair.Pair(%6, y)  (immediate)
 
 In count the second wait still needs note for the next turn. In parked the
-recursive call needs no locals, but must resume at the checked addition.
+recursive call needs no locals, but must resume at the addition.
 
   $ example loop
   fun loop(note)  (handlers, may suspend)  captures []
@@ -255,10 +255,10 @@ recursive call needs no locals, but must resume at the checked addition.
       if %1
         return total
       else
-        %2 = n - 1
+        %2 = n - 1 [Numeric Int]
         %3 = note(%2)  (handlers, resume [note, n, total])
         %4 = note(n)  (handlers, resume [note, total, %3])
-        %5 = total + %4
+        %5 = total + %4 [Numeric Int]
         recur count(%3, %5)
     return count(3, 0)  (handlers, forward)
   $ ./calls.exe --ordered ../cli.t/tasks/long.nite parked
@@ -269,9 +269,9 @@ recursive call needs no locals, but must resume at the checked addition.
     else
       %2 = Task.yield()  (handlers, resume [n])
       Unit.Unit = %2
-      %3 = n - 1
+      %3 = n - 1 [Numeric Int]
       %4 = parked(%3)  (handlers, resume [])
-      return 1 + %4
+      return 1 + %4 [Numeric Int]
 
 Before installation the seed still needs respond. During job the frame
 holds it. The answer takes n from the frame, not from the definition site,
@@ -311,7 +311,7 @@ work to do: pair the target's answer with the final state.
     return handle with n = 0
       give job(get)  (handlers, resume [])
     | get()  (handlers, may suspend)  captures []
-      %1 = n + 1
+      %1 = n + 1 [Numeric Int]
       return Pair.Pair(n, %1)  (immediate)
 
 The transfer itself does not read count, but the next turn can pass count

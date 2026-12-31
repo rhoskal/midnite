@@ -250,14 +250,29 @@ let verify (file : Type_checker.checked) =
           reference scope use;
           same step.typ use.typ;
           scope
-      | Unary (_, a) | Field (a, _) ->
+      | Not a | Field (a, _) ->
           input a;
           scope
-      | Binary (op, a, b, order) ->
+      | Negate (a, kind) ->
+          input a;
+          same step.typ a.typ;
+          evidence scope kind;
+          scope
+      | Binary (op, a, b, selection) ->
           require (op <> And && op <> Or) "eager Boolean operator";
           input a;
           input b;
-          Option.iter (evidence scope) order;
+          (match selection with
+          | Direct -> ()
+          | Compare arg -> evidence scope arg
+          | Preserve kind ->
+              evidence scope kind;
+              same step.typ a.typ;
+              same (if op = Pow then Int else a.typ) b.typ
+          | Divide (x, y) ->
+              evidence scope x;
+              evidence scope y;
+              same step.typ (if op = DivExact then Rational else Float));
           scope
       | List xs ->
           List.iter input xs;
@@ -362,6 +377,7 @@ let examples () =
     (fun path -> verify (fixture path))
     [
       "Language/EvaluationTest.nite";
+      "Language/ArithmeticTest.nite";
       "Language/LiteralTest.nite";
       "cli.t/loop.nite";
       "cli.t/evidence/functions.nite";
@@ -503,6 +519,8 @@ let () =
           test_case "a false assertion stops here" `Quick assertion_failure;
           test_case "execute evaluation tests with trimmed frames" `Quick
             (execute "Language/EvaluationTest.nite");
+          test_case "execute arithmetic with trimmed frames" `Quick
+            (execute "Language/ArithmeticTest.nite");
           test_case "execute arbitrary-precision integer tests" `Quick
             (execute "Language/IntegerTest.nite");
           test_case "execute numeric literals and patterns with trimmed frames"

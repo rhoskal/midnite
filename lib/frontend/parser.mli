@@ -14,10 +14,10 @@
     + [|>] (what stands on its right is a call)
     + [::] [++] (right-associative)
     + [<>] (right-associative)
-    + [+] [-] [+.] [-.]
-    + [*] [div] [mod] [*.] [/.]
-    + [-] [-.] (prefix)
-    + [^] [^.] (right-associative)
+    + [+] [-]
+    + [*] [/] [/.] [div] [mod]
+    + [-] (prefix)
+    + [^] (right-associative)
     + function call
 
     All other binary operators are left-associative. [if], [let] and [fn] extend
@@ -75,8 +75,8 @@
     in front of the first as well, which changes nothing in what is parsed, and
     one in front of the only constructor of a type is an error.
 
-    A pattern is a constructor with a pattern for each argument, a name, [_], an
-    [Int] literal, which may have a [-] in front, a [String] literal, a [Char]
+    A pattern is a constructor with a pattern for each argument, a name, [_], a
+    numeric literal, which may have a [-] in front, a [String] literal, a [Char]
     literal, a list of patterns in brackets, or two patterns with [::] between
     them, for the first element of a list and the rest. [::] groups to the
     right, as it does in an expression, and parentheses group a pattern without

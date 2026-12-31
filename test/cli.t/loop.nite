@@ -1,5 +1,5 @@
 # Functions that call themselves as the last thing they do. Each is a loop.
-fun sum_to(n, total) =
+fun sum_to(n : Int, total) =
   if n == 0 then total else sum_to(n - 1, total + n)
 
 fun range_from(low, high, found) =

@@ -33,7 +33,7 @@ let chain shape n =
     List.init n (fun i -> Printf.sprintf "x%d" (step * (i + 1)))
     |> String.concat " + "
   in
-  print "fun %s(f, x0) = let\n" name;
+  print "fun %s(f : (Int) uses e -> Int, x0) = let\n" name;
   for i = 1 to if shape = Holes then 2 * n else n do
     print "  x%d = f(x%d" i (i - 1);
     if shape = Rolling && i >= 3 then print " + x%d" (i - 2);

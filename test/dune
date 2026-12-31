@@ -45,6 +45,7 @@
  (modules test_ordered ordered_eval)
  (libraries common frontend semantics docs standard_library zarith alcotest)
  (deps
+  Language/ArithmeticTest.nite
   Language/EqualityTest.nite
   Language/IntegerTest.nite
   Language/LiteralTest.nite

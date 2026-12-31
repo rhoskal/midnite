@@ -139,7 +139,7 @@ Try this [evaluation example](../test/Language/Evaluation.nite):
 ```midnite
 fun sample(n, observe) =
     let
-        fun inc(x) =
+        fun inc(x : Int) =
             x + 1
     in
     Pair(inc(n), observe(n))
@@ -178,8 +178,9 @@ Keep [failure order](language.md#failures-at-run-time) predictable, even
 for unused values. The [CLI regression](../test/cli.t/run.t)
 `(1 div 0) |> add(2 ^ -1)()` stops at the negative exponent. Moving the
 input first gives division by zero. This doesn't make every addition a
-barrier: `n + 0` can become `n`, but `f() * 0` must still evaluate `f()`
-if it might fail.
+barrier: for an `Int`, `n + 0` can become `n`, but `f() * 0` must still
+evaluate `f()` if it might fail. For a `Float` even adding zero can change
+the sign of a zero.
 
 The [Core tests](../test/test_core.ml) distinguish three types: the one at
 **the definition**, the instance at **this use** and **the result** of
@@ -188,8 +189,8 @@ needn't be those of the call that returned it. And a pure instance of a
 [generic helper](../test/core/run.t) doesn't make its implementation pure.
 
 ```midnite
-fun apply(g, x) = g(x) + 1
-fun inc(n) = n + 1
+fun apply(g : (a) uses e -> Int, x) = g(x) + 1
+fun inc(n : Int) = n + 1
 general : ((Int) -> Int, Int) -> Int = apply
 fun one() = general(inc, 1)
 ```
@@ -354,8 +355,10 @@ changes. The same applies to generated provider names.
   should go through a `Float`.
 - Round decimal-point literals in `Float` contexts directly to binary64,
   nearest with ties to even. Preserve negative zero. An integer literal must
-  need no rounding. Specify powers and printing where differences matter;
-  binary64 alone doesn't settle them. An ordering tie
+  need no rounding. For [arithmetic](../test/Language/ArithmeticTest.nite),
+  round the quotient of `/.` once, not its operands first. A floating operand
+  contributes its stored binary value. Keep the exponent of `^` an integer:
+  losing the low bit can even change the sign of the result. An ordering tie
   doesn't imply [structural equality](language.md#comparing), even for two
   references to the same [reading containing `NaN`](../test/Library/OrderingTest.nite).
   Don't skip a comparison on the strength of sharing storage.

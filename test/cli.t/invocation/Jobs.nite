@@ -14,7 +14,7 @@ fun later(f) =
   in
   fn (x) -> step(x)
 
-fun repeat(n, f, ~start) =
+fun repeat(n : Int, f, ~start) =
   if n == 0 then
     start
   else

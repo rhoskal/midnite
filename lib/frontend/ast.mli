@@ -25,8 +25,7 @@ type doc = {
     {!Doc_comment} tells its parts. *)
 
 type unary_op =
-  | Negate  (** [-x] on an [Int], or a sign on a numeric literal. *)
-  | NegateFloat  (** [-.x] on a [Float]. *)
+  | Negate  (** [-x] in the operand's numeric type. *)
   | Not  (** [not x] on a [Bool] *)
 
 type binary_op =
@@ -35,12 +34,9 @@ type binary_op =
   | Mul  (** [*] *)
   | Div  (** [div]: [Int] division, rounded down *)
   | Mod  (** [mod]: the remainder that goes with [div] *)
-  | AddFloat  (** [+.] *)
-  | SubFloat  (** [-.] *)
-  | MulFloat  (** [*.] *)
-  | DivFloat  (** [/.] *)
-  | Pow  (** [^]: [Int] exponentiation *)
-  | PowFloat  (** [^.]: [Float] exponentiation *)
+  | DivExact  (** [/]: exact quotient of two exact numbers as a [Rational] *)
+  | DivFloat  (** [/.]: quotient of two numbers rounded once to [Float] *)
+  | Pow  (** [^]: an [Int] exponent, result in the base's type *)
   | Eq  (** [==] *)
   | NotEq  (** [/=] *)
   | Lt  (** [<] *)
@@ -445,7 +441,7 @@ val unary_op_symbol : unary_op -> string
 (** [unary_op_symbol op] is the operator as written in source, e.g. ["not"]. *)
 
 val binary_op_symbol : binary_op -> string
-(** [binary_op_symbol op] is the operator as written in source, e.g. ["+."]. *)
+(** [binary_op_symbol op] is the operator as written in source, e.g. ["/."]. *)
 
 val decl_name : decl -> string located
 (** [decl_name decl] is the name a declaration introduces. *)

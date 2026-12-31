@@ -1077,20 +1077,21 @@ let () =
             (parses_as "(<= (+ a 1) (* b 2))" "a + 1 <= b * 2");
           test_case "mod binds like multiplication" `Quick
             (parses_as "(== (+ a (mod b 2)) 0)" "a + b mod 2 == 0");
-          test_case "float operators mirror the int ones" `Quick
-            (parses_as "(-. (+. a (*. b c)) (/. d e))" "a +. b *. c -. d /. e");
+          test_case "both divisions bind like multiplication" `Quick
+            (parses_as "(- (+ a (/ (* b c) d)) (/. e f))"
+               "a + b * c / d - e /. f");
           test_case "power is right-associative" `Quick
             (parses_as "(^ a (^ b c))" "a ^ b ^ c");
-          test_case "float power is right-associative" `Quick
-            (parses_as "(^. a (^. b c))" "a ^. b ^. c");
+          test_case "both divisions group from the left" `Quick
+            (parses_as "(/. (/ a b) c)" "a / b /. c");
           test_case "power binds tighter than negation" `Quick
             (parses_as "(- (^ a b))" "-a ^ b");
-          test_case "float power binds tighter than negation" `Quick
-            (parses_as "(-. (^. a b))" "-.a ^. b");
+          test_case "power of a negative base" `Quick
+            (parses_as "(^ (- a) b)" "(-a) ^ b");
           test_case "power binds tighter than multiplication" `Quick
             (parses_as "(* a (^ b 2))" "a * b ^ 2");
           test_case "negation in an exponent" `Quick
-            (parses_as "(*. (^. a (-. b)) c)" "a ^. -.b *. c");
+            (parses_as "(* (^ a (- b)) c)" "a ^ -b * c");
           test_case "subtraction is left-associative" `Quick
             (parses_as "(- (- a b) c)" "a - b - c");
           test_case "division and multiplication share a level" `Quick
@@ -1102,30 +1103,28 @@ let () =
         ] );
       ( "negative numeric literals",
         [
-          test_case "a decimal does not imply a dotted minus" `Quick
-            (parses_as "(- 1.5)" "-1.5");
-          test_case "the dotted minus still works on a literal" `Quick
-            (parses_as "(-. 1.5)" "-.1.5");
+          test_case "a negative decimal" `Quick (parses_as "(- 1.5)" "-1.5");
+          test_case "a negative divisor" `Quick
+            (parses_as "(/ 1 (- 1.5))" "1/-1.5");
           test_case "space after the minus makes no difference" `Quick
             (parses_as "(- 1.5)" "- 1.5");
-          test_case "minus on an int literal negates an int" `Quick
+          test_case "minus on an integer literal" `Quick
             (parses_as "(- 1)" "-1");
-          test_case "minus on a name negates an int" `Quick
-            (parses_as "(- x)" "-x");
+          test_case "minus on a name" `Quick (parses_as "(- x)" "-x");
           test_case "minus on a parenthesized decimal" `Quick
             (parses_as "(- 1.5)" "-(1.5)");
           test_case "as an operand" `Quick
-            (parses_as "(*. a (- 1.5))" "a *. -1.5");
+            (parses_as "(* a (- 1.5))" "a * -1.5");
           test_case "as an argument" `Quick
             (parses_as "(call f (- 1.5) (- 2))" "f(-1.5, -2)");
           test_case "the minus still covers a power" `Quick
-            (parses_as "(-. (^. 2.0 2.0))" "-2.0 ^. 2.0");
+            (parses_as "(- (^ 2.0 2))" "-2.0 ^ 2");
           test_case "binary minus is unaffected" `Quick
             (parses_as "(- a 1.5)" "a - 1.5");
           test_case "minus on a decimal with an exponent" `Quick
             (parses_as "(- 1.5e3)" "-1.5e3");
           test_case "a minus in the exponent is part of the literal" `Quick
-            (parses_as "(-. 1.5e-3 1.0)" "1.5e-3 -. 1.0");
+            (parses_as "(- 1.5e-3 1.0)" "1.5e-3 - 1.0");
           test_case "keep all digits including separators and exponent" `Quick
             (parses_as "(- 9_007_199_254_740_993.0_10e-400)"
                "-9_007_199_254_740_993.0_10e-400");
@@ -1800,15 +1799,15 @@ let () =
                "x : (Int, Int = 1");
           test_case "lexer errors are reported where they occur" `Quick
             (fails_with "2:3: unexpected character `&`" "main = 1 +\n  & 2");
-          test_case "plain division" `Quick
+          test_case "dotted negation" `Quick
             (fails_with
-               "1:10: `/` is not an operator in Midnite; write `div` to divide \
-                Ints or `/.` to divide Floats"
-               "main = 7 / 2");
+               "1:8: `-.` is not an operator in Midnite; write `-` and use a \
+                `Float` annotation for floating-point arithmetic"
+               "main = -.1.5");
           test_case "double-star power" `Quick
             (fails_with
-               "1:12: `**` is not an operator in Midnite; write `^` for Int \
-                powers or `^.` for Float powers"
+               "1:12: `**` is not an operator in Midnite; write `^` for an Int \
+                exponent or `Float.pow(…)` for a Float exponent"
                "main = 2.0 ** 3.0");
           test_case "missing operator gets a hint" `Quick
             test_hint_for_missing_operator;
@@ -1994,7 +1993,7 @@ let () =
           test_case "a field that is called" `Quick
             (parses_as "(call (. button on_click) 1)" "button.on_click(1)");
           test_case "a read binds tighter than an operator" `Quick
-            (parses_as "(+. (. a x) (. b x))" "a.x +. b.x");
+            (parses_as "(+ (. a x) (. b x))" "a.x + b.x");
           test_case "a read binds tighter than a power" `Quick
             (parses_as "(^ (. a n) 2)" "a.n ^ 2");
           test_case "a read binds tighter than a minus sign" `Quick
@@ -2040,8 +2039,8 @@ let () =
             (parses_as "(update Point ..(if a b c) x=0.0)"
                "Point(..if a then b else c, x = 0.0)");
           test_case "the new value can read the old one" `Quick
-            (parses_as "(update Point ..point x=(+. (. point x) 1.0))"
-               "Point(..point, x = point.x +. 1.0)");
+            (parses_as "(update Point ..point x=(+ (. point x) 1.0))"
+               "Point(..point, x = point.x + 1.0)");
           test_case "an update inside an update" `Quick
             (parses_as
                "(update Line ..line start=(update Point ..(. line start) \
@@ -2088,8 +2087,8 @@ let () =
                "(let [(Pair(a, b) = p) (fun g (n) = (+ n a))] (call g b))"
                "let Pair(a, b) = p fun g(n) = n + a in g(b)");
           test_case "the names of fields" `Quick
-            (parses_as "(let [(Point(x, y = up) = point)] (+. x up))"
-               "let Point(x, y = up) = point in x +. up");
+            (parses_as "(let [(Point(x, y = up) = point)] (+ x up))"
+               "let Point(x, y = up) = point in x + up");
           test_case "a pattern inside a pattern" `Quick
             (parses_as "(let [(Pair(Pair(a, _), c) = nested)] (+ a c))"
                "let Pair(Pair(a, _), c) = nested in a + c");
@@ -5082,8 +5081,8 @@ let () =
           test_case "in an operation" `Quick
             (parses_as "(+ Shape.unit (* Shape.unit 2))"
                "Shape.unit + Shape.unit * 2");
-          test_case "next to Float operators" `Quick
-            (parses_as "(-. (*. 2.0 Float.pi) Float.e)" "2.0*.Float.pi-.Float.e");
+          test_case "next to approximate division" `Quick
+            (parses_as "(- (/. 2.0 Float.pi) Float.e)" "2.0/.Float.pi-Float.e");
           test_case "as an argument and in a list" `Quick
             (parses_as "(call f Shape.area [Shape.unit Shape.Dot])"
                "f(Shape.area, [Shape.unit, Shape.Dot])");
@@ -5688,8 +5687,8 @@ let () =
                 half = 1");
           test_case "a value after a type that takes no arguments" `Quick
             (program_parses_as
-               "(foreign pi () : Float) (tau = (*. (call pi) 2.0))"
-               "foreign fun pi() : Float\ntau = pi() *. 2.0");
+               "(foreign pi () : Float) (tau = (* (call pi) 2.0))"
+               "foreign fun pi() : Float\ntau = pi() * 2.0");
           test_case "a function after a function type" `Quick
             (program_parses_as
                "(foreign adder (n : Int) : ((Int) -> Int)) (fun twice (n) = n)"

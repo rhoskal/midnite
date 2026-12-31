@@ -9,7 +9,7 @@
 - [Date](Date.md): Calendar dates without a time of day or a time zone.
 - [Env](Env.md): Read individual environment variables.
 - [File](File.md): Directories and UTF-8 text files.
-- [Float](Float.md): A `Float` as a value of another type: an `Int` or a `String`.
+- [Float](Float.md): Binary64 arithmetic and conversions to `Int` and `String`.
 - [Function](Function.md): Functions to pass to other functions.
 - [Http](Http.md): Requests and responses as values (experimental).
 - [Http.Server](Http.Server.md): Serve an application under `midnite run` (experimental).

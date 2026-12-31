@@ -108,9 +108,11 @@ and operation = private
   | Call of call
   | Bind_evidence of Core.reference
       (** Take a function as a value with the evidence selected here. *)
-  | Unary of Ast.unary_op * atom
-  | Binary of Ast.binary_op * atom * atom * Evidence.argument option
-      (** The last operand is the selected comparison, if any. Short-circuiting
+  | Not of atom
+  | Negate of atom * Evidence.argument
+      (** The operand and its numeric representation. *)
+  | Binary of Ast.binary_op * atom * atom * Evidence.argument Core.operator
+      (** The operator's implicit inputs are ready too. Short-circuiting
           operators are control flow, never binary operations here. *)
   | List of atom list
   | Field of atom * int

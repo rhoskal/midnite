@@ -566,10 +566,19 @@ let test_copy () =
   check string "without moving the original" "two"
     (Lexer.next_token lexer).lexeme
 
-let test_float_operators () =
+let test_numeric_operators () =
   check (list string) "kinds"
-    [ "PlusDot"; "MinusDot"; "TimesDot"; "DivDot"; "PowerDot" ]
-    (kinds "+. -. *. /. ^.")
+    [ "Plus"; "Minus"; "Times"; "Slash"; "DivDot"; "Power"; "Div"; "Mod" ]
+    (kinds "+ - * / /. ^ div mod");
+  List.iter
+    (fun op ->
+      check string "use an annotation for floating-point arithmetic"
+        (Printf.sprintf
+           "`%s.` is not an operator in Midnite; write `%s` and use a `Float` \
+            annotation for floating-point arithmetic"
+           op op)
+        (error_message (op ^ ".")))
+    [ "+"; "-"; "*" ]
 
 let test_comparison_operators () =
   check (list string) "kinds"
@@ -588,8 +597,8 @@ let test_arrow () =
     (lexemes "fn(x)->-x");
   (* The operators that share its characters are unaffected. *)
   check (list string) "kinds"
-    [ "Minus"; "Greater"; "MinusDot"; "GreaterEqual"; "Arrow" ]
-    (kinds "- > -. >= ->");
+    [ "Minus"; "Greater"; "GreaterEqual"; "Arrow" ]
+    (kinds "- > >= ->");
   check (list string) "lexemes"
     [ "a"; ">"; "-"; "b"; "<"; "-"; "c" ]
     (lexemes "a>-b<-c")
@@ -599,8 +608,8 @@ let test_operators_without_spaces () =
     [ "a"; "<="; "b"; "/="; "c"; "=="; "d"; "="; "e" ]
     (lexemes "a<=b/=c==d=e");
   check (list string) "lexemes"
-    [ "x"; "*."; "y"; "^."; "z"; "^"; "w"; "/."; "v" ]
-    (lexemes "x*.y^.z^w/.v")
+    [ "x"; "*"; "y"; "/"; "z"; "^"; "w"; "/."; "v" ]
+    (lexemes "x*y/z^w/.v")
 
 let decimals source =
   List.map
@@ -1076,9 +1085,7 @@ let test_list_tokens () =
   check (list string) "the comparisons are unaffected"
     [ "Less"; "LessEqual"; "LessGreater"; "Greater"; "GreaterEqual" ]
     (kinds "< <= <> > >=");
-  check (list string) "and so are the Float operators"
-    [ "Plus"; "PlusDot"; "PlusPlus" ]
-    (kinds "+ +. ++")
+  check (list string) "and so is addition" [ "Plus"; "PlusPlus" ] (kinds "+ ++")
 
 let test_list_spellings () =
   check string "append, as in OCaml"
@@ -1113,19 +1120,19 @@ let test_dots () =
     (kinds "Shape(..)");
   check (list string) "two dots between numbers" [ "Int"; "DotDot"; "Int" ]
     (kinds "1..5");
-  check (list string) "next to a Float operator"
+  check (list string) "next to approximate division"
     [
       "Decimal";
-      "TimesDot";
+      "DivDot";
       "UpperIdent";
       "Dot";
       "LowerIdent";
-      "MinusDot";
+      "Minus";
       "UpperIdent";
       "Dot";
       "LowerIdent";
     ]
-    (kinds "2.0*.Float.pi-.Float.e");
+    (kinds "2.0/.Float.pi-Float.e");
   check (list string) "a decimal keeps its point"
     [ "Decimal"; "Dot"; "LowerIdent" ]
     (kinds "1.5.x")
@@ -1622,24 +1629,22 @@ let test_function_spellings () =
     (kinds "== = >=")
 
 let test_division_and_power_spellings () =
-  (* A plain [/] would have to pick between Int and Float division, so it is
-     not an operator at all. *)
-  check string "slash"
-    "`/` is not an operator in Midnite; write `div` to divide Ints or `/.` to \
-     divide Floats"
-    (error_message "/");
+  check string "dotted power"
+    "`^.` is not an operator in Midnite; write `^` for an Int exponent or \
+     `Float.pow(…)` for a Float exponent"
+    (error_message "^.");
   check string "double slash"
     "`//` is not an operator in Midnite; write `div` to divide Ints, or `#` to \
      start a comment"
     (error_message "//");
   check string "double star"
-    "`**` is not an operator in Midnite; write `^` for Int powers or `^.` for \
-     Float powers"
+    "`**` is not an operator in Midnite; write `^` for an Int exponent or \
+     `Float.pow(…)` for a Float exponent"
     (error_message "**");
   (* The operators that start the same way are unaffected. *)
   check (list string) "kinds"
-    [ "NotEqual"; "DivDot"; "Times"; "TimesDot" ]
-    (kinds "/= /. * *.")
+    [ "NotEqual"; "DivDot"; "Slash"; "Times"; "Power" ]
+    (kinds "/= /. / * ^")
 
 let test_non_ascii_character () =
   (* A multi-byte character is one error, not one per byte. *)
@@ -1728,7 +1733,7 @@ let () =
         ] );
       ( "operators",
         [
-          test_case "float operators" `Quick test_float_operators;
+          test_case "numeric operators" `Quick test_numeric_operators;
           test_case "comparison operators" `Quick test_comparison_operators;
           test_case "punctuation" `Quick test_punctuation;
           test_case "bar" `Quick test_bar;
@@ -1740,7 +1745,7 @@ let () =
             test_operators_without_spaces;
           test_case "operators from other languages" `Quick
             test_misspelled_operators;
-          test_case "plain / and ** are not operators" `Quick
+          test_case "//, ^. and ** are not operators" `Quick
             test_division_and_power_spellings;
           test_case "function syntax from other languages" `Quick
             test_function_spellings;

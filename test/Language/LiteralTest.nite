@@ -84,12 +84,13 @@ fun below_one?(x) =
 
 fun floating_point() =
     let
+        zero : Float = negative_zero()
         tiny : Float = -1.0e-400
         infinity : Float = 1.0e400
         nan = 0 /. 0
         subnormal : Float = 5.0e-324
     in
-    [ 1 /. negative_zero() == -1 /. 0
+    [ 1 /. zero == -1 /. 0
     , 1 /. tiny == -1 /. 0
     , infinity == 1 /. 0
     , subnormal > 0

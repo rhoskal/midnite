@@ -30,7 +30,7 @@ fun divide(read, divisor, note) =
   in
   Ok(Option.with_default(answer, ~fallback = 0))
 
-fun count_down(n, step) =
+fun count_down(n : Int, step) =
   if n <= 0 then
     Ok(Unit)
   else

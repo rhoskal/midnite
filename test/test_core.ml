@@ -224,6 +224,40 @@ main = both(0)|}
              arguments = [ Representation Rationals; Representation Rationals ];
            }))
 
+let arithmetic_evidence () =
+  let file =
+    entry
+      {|fun ratio(x, y) = -y ^ 2 /. x
+fun same(x) = x /. x
+fun half(x) = x / 2
+main = 0|}
+  in
+  let selection = Core.operator file.core in
+  let body name =
+    let decl = fn file name in
+    let binding = Core.binding file.core (Ast.decl_name decl) in
+    (binding.parameters, Ast.decl_body decl)
+  in
+  (match body "ratio" with
+  | [ x; y ], ({ node = Binary (DivFloat, minus, _); _ } as quotient) -> (
+      check bool "operand order, not parameter order" true
+        (selection quotient = Divide (Bound y, Bound x));
+      check bool "negation keeps the base type" true
+        (selection minus = Preserve (Bound y));
+      match minus.node with
+      | Unary (Negate, power) ->
+          check bool "the exponent needs no evidence" true
+            (selection power = Preserve (Bound y))
+      | _ -> fail "expected negation")
+  | _ -> fail "expected two independent representations");
+  match (body "same", body "half") with
+  | ([ x ], same), ([ y ], half) ->
+      check bool "one parameter can supply both inputs" true
+        (selection same = Divide (Bound x, Bound x));
+      check bool "the divisor defaults independently" true
+        (selection half = Divide (Bound y, Representation Integers))
+  | _ -> fail "expected one representation for each function"
+
 let default_from_comparison () =
   List.iter
     (fun items ->
@@ -558,6 +592,8 @@ let () =
           test_case "a parenthesized constrained callee" `Quick evidence;
           test_case "one numeric representation per parameter" `Quick
             numeric_evidence;
+          test_case "arithmetic representations in operand order" `Quick
+            arithmetic_evidence;
           test_case "a comparison can change the numeric default" `Quick
             default_from_comparison;
           test_case "one span, two orders" `Quick orders;

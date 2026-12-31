@@ -1,11 +1,11 @@
 # The driver enters the next layer only after answering start. The suspended
 # chain can be much deeper than the running stack.
-fun layer(start, child, finish, n) =
+fun layer(start, child, finish, n : Int) =
     n + finish(child(start(n)))
 
 
 # a and b never share a wait, but both are needed while running f(a).
-fun window(f) =
+fun window(f : (Int) uses e -> Int) =
     let
         a = f(0)
         b = f(1)
@@ -16,7 +16,7 @@ fun window(f) =
 
 # x and y must both survive the test, but each belongs to just one arm.
 # The larger arm comes second in the source. Both deliver z to the same call.
-fun split(f, x, y) =
+fun split(f : (Int) uses e -> Int, x, y) =
     let
         z =
             if f(0) == 0 then
@@ -40,9 +40,9 @@ fun exchange(f : (a) uses e -> Int, x, y) =
 
 # Both local functions call themselves, but neither needs its own value
 # after a wait. The calls to f run as the recursion returns.
-fun returning(f) =
+fun returning(f : (Int) uses e -> Int) =
     let
-        fun sum(n) =
+        fun sum(n : Int) =
             if n == 0 then 0 else sum(n - 1) + n
 
         fun go(n) =
@@ -53,7 +53,7 @@ fun returning(f) =
 
 # go captures f, not itself. But on the way down it needs its own value
 # after f answers, even when the original call has returned a wait.
-fun across(f) =
+fun across(f : (Int) uses e -> Int) =
     let
         fun go(n) =
             if n == 0 then f(0) else f(n) + go(n - 1)
@@ -62,7 +62,7 @@ fun across(f) =
 
 
 # The answer v mustn't overwrite go. The next turn will call it again.
-fun mixed(f) =
+fun mixed(f : (Int) uses e -> Int) =
     let
         fun go(n, total) =
             if n == 0 then

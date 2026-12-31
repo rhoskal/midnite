@@ -330,8 +330,9 @@ type type_variable = {
 
 (* What asks something of a type that was not known when it was checked. *)
 type asker =
-  | Literal of {
-      token : Ast.number Ast.located;
+  | Numeric_use of {
+      at : Location.t;
+      literal : bool;  (** A literal, rather than an arithmetic operand. *)
       ty : Types.t;
       need : Types.need;
     }
@@ -2071,6 +2072,10 @@ let check_named_parameters (fn : unfinished) =
 type rule =
   | Fixed of Types.t * Types.t
       (** Both operands have the first type; result is the second. *)
+  | Preserving  (** Two operands and the result share one numeric type. *)
+  | Power  (** A numeric base and an integer exponent. *)
+  | Quotient of Types.need * Types.t
+      (** The operands independently meet the need. The result type is fixed. *)
   | Equality  (** Operands of the same type, whatever it is. *)
   | Ordering  (** Two values of the same [Comparable] type. *)
   | In_front
@@ -2080,8 +2085,11 @@ type rule =
 
 let rule_of (op : Ast.binary_op) =
   match op with
-  | Add | Sub | Mul | Div | Mod | Pow -> Fixed (Int, Int)
-  | AddFloat | SubFloat | MulFloat | DivFloat | PowFloat -> Fixed (Float, Float)
+  | Add | Sub | Mul -> Preserving
+  | Pow -> Power
+  | DivExact -> Quotient (Exact, Rational)
+  | DivFloat -> Quotient (Numeric, Float)
+  | Div | Mod -> Fixed (Int, Int)
   | And | Or -> Fixed (Types.bool, Types.bool)
   | Concat -> Fixed (String, String)
   | Eq | NotEq -> Equality
@@ -2089,22 +2097,7 @@ let rule_of (op : Ast.binary_op) =
   | Cons -> In_front
   | Append -> Appended
 
-(* The corresponding integer or floating-point operator. *)
-let counterpart (op : Ast.binary_op) : Ast.binary_op option =
-  match op with
-  | Add -> Some AddFloat
-  | Sub -> Some SubFloat
-  | Mul -> Some MulFloat
-  | Div -> Some DivFloat
-  | Pow -> Some PowFloat
-  | AddFloat -> Some Add
-  | SubFloat -> Some Sub
-  | MulFloat -> Some Mul
-  | DivFloat -> Some Div
-  | PowFloat -> Some Pow
-  | _ -> None
-
-let to_float_advice = "convert this Int with `Int.to_float(…)`"
+let approximate_division = "`/` gives a Rational; use `/.` for a Float"
 
 (* The characters of [text], which is UTF-8. *)
 let characters_of text =
@@ -2177,7 +2170,11 @@ let conversion_hint (expr : Ast.expr) ~expected ~actual =
       Some "use `String.to_rational(…)` and handle `None` for invalid input"
   | String, Rational ->
       Some "convert this Rational with `Rational.to_string(…)`"
-  | Float, Int -> Some to_float_advice
+  | Float, Int -> Some "convert this Int with `Int.to_float(…)`"
+  | Float, Rational -> (
+      match expr.node with
+      | Binary (DivExact, _, _) -> Some approximate_division
+      | _ -> Some "use `value /. 1` to approximate a Rational as a Float")
   | Int, Float ->
       Some
         "convert this Float with `Float.round(…)`, `Float.floor(…)`, \
@@ -2220,64 +2217,23 @@ let differ_hint =
    left one, the first to be checked, and the type can be found. *)
 let operand_hint (op : Ast.binary_op) (operand : Ast.expr) ~beside ~expected
     ~actual =
-  let symbol = Ast.binary_op_symbol op in
-  let works_on = if op = AddFloat then "Floats" else "Ints" in
-  match (resolve expected, resolve actual, counterpart op) with
-  | (Int | Float), String, _ when op = Add || op = AddFloat || op = Pow ->
-      (* [+], as most languages join strings, and [^], as OCaml does. *)
-      Some
-        (Printf.sprintf "`%s` works on %s; use `<>` to join Strings" symbol
-           works_on)
-  | (Int | Float), String, _ -> conversion_hint operand ~expected ~actual
-  | (Int | Float), Named ("List", _), _ when op = Add || op = AddFloat ->
-      (* [+], as Python appends lists. *)
-      Some
-        (Printf.sprintf "`%s` works on %s; use `++` to append lists" symbol
-           works_on)
-  | String, Named ("List", _), _ ->
+  match (resolve expected, resolve actual) with
+  | Int, Float when op = Div -> Some "use `/.` for a floating-point quotient"
+  | Int, (Rational | Variable _)
+    when op = Div && Types.for_diagnostic actual = Rational ->
+      Some "use `/` for an exact quotient or `/.` for a Float"
+  | Int, (Char | String) -> conversion_hint operand ~expected ~actual
+  | String, Named ("List", _) ->
       Some "`<>` joins Strings; use `++` to append lists"
-  | String, Bytes, _ when Option.map resolve beside = Some Bytes ->
+  | String, Bytes when Option.map resolve beside = Some Bytes ->
       Some "`<>` joins Strings; use `Bytes.concat([left, right])` to join bytes"
-  | Int, Char, _ -> conversion_hint operand ~expected ~actual
-  | String, other, _ -> (
+  | String, other -> (
       match Option.map resolve beside with
       | Some String | None -> conversion_hint operand ~expected ~actual:other
       | Some _ ->
           (* [a <> b], as SQL and OCaml write "not equal": neither side is a
              String, so nothing was meant to be joined. *)
           Some differ_hint)
-  | Int, ((Float | Rational | Variable _) as ty), Some other -> (
-      let alternative = Ast.binary_op_symbol other in
-      let floats =
-        Printf.sprintf "`%s` works on Ints; use `%s` for Floats" symbol
-          alternative
-      in
-      let exact =
-        match op with
-        | Add -> Some "add"
-        | Sub -> Some "subtract"
-        | Mul -> Some "multiply"
-        | _ -> None
-      in
-      match ty with
-      | Float -> Some floats
-      | Rational ->
-          Option.map (Printf.sprintf "use `Rational.%s(…)` for Rationals") exact
-      | Variable { contents = Unsolved (_, { needs = [ Fractional ]; _ }) } ->
-          Some
-            (match exact with
-            | Some name ->
-                Printf.sprintf
-                  "use `Rational.%s(…)` for exact arithmetic or `%s` for Floats"
-                  name alternative
-            | None -> floats)
-      | _ -> None)
-  | Float, Int, Some other ->
-      Some
-        (Printf.sprintf "`%s` works on Floats; use `%s` for Ints, or %s"
-           (Ast.binary_op_symbol op)
-           (Ast.binary_op_symbol other)
-           to_float_advice)
   | _ -> None
 
 (* The name of the type variable that [ty] is, if it is one that a signature
@@ -2594,9 +2550,9 @@ let requiring_literal env variable need =
   List.find_map
     (fun waiting ->
       match waiting.asker with
-      | Literal literal
-        when literal.need = need && is_variable variable (resolve literal.ty) ->
-          Some literal.token
+      | Numeric_use { at; literal = true; ty; need = required }
+        when required = need && is_variable variable (resolve ty) ->
+          Some at
       | _ -> None)
     !(env.waiting)
 
@@ -2652,14 +2608,14 @@ let requirements env = Evidence.requirements env.instances
 let check_large_literal env ({ need; needed_by; cause } : Types.unmet) =
   if need = Exact && cause.via = [] then
     match (requiring_literal env needed_by Exact, resolve cause.lacking) with
-    | Some token, Float ->
-        Diagnostics.fail token.location
+    | Some at, Float ->
+        Diagnostics.fail at
           ~hint:
             "use an Int or Rational, or allow rounding explicitly with \
              `Int.to_float(…)`"
           "this integer literal cannot be represented exactly as a Float"
-    | Some token, Variable { contents = Rigid (name, _, p) } ->
-        Diagnostics.fail token.location
+    | Some at, Variable { contents = Rigid (name, _, p) } ->
+        Diagnostics.fail at
           ~hint:(missing_constraint env name.spelling p.needs Exact)
           (Printf.sprintf
              "this integer literal needs `%s : Exact` because a Float can't \
@@ -2955,7 +2911,7 @@ let unsettled (waiting : waiting) unknown ~owner ~is_function =
               (with_ints to_annotate)
       in
       Diagnostics.fail name.location ~hint:advice message
-  | Literal _ -> invalid_arg "Type_checker: an unsettled number"
+  | Numeric_use _ -> invalid_arg "Type_checker: an unsettled number"
   | Read _ -> invalid_arg "Type_checker: a read that the reads did not settle"
 
 (* How this file writes the function [name] of the module [module_name] of the
@@ -3193,7 +3149,8 @@ let settle_reads env ~owners ~are_functions =
   let value_type (waiting : waiting) =
     match waiting.asker with
     | Read { value_type; _ } -> value_type
-    | Literal _ | Comparison _ | Use _ -> invalid_arg "Type_checker: not a read"
+    | Numeric_use _ | Comparison _ | Use _ ->
+        invalid_arg "Type_checker: not a read"
   in
   (* The type of the value is known: look the field up in it. *)
   let look_up (waiting : waiting) =
@@ -3225,7 +3182,7 @@ let settle_reads env ~owners ~are_functions =
                  | Named (name, _) -> name
                  | _ -> "this value")
                  (a field_type) (a result)))
-    | Literal _ | Comparison _ | Use _ -> ()
+    | Numeric_use _ | Comparison _ | Use _ -> ()
   in
   let undecided (waiting : waiting) =
     match waiting.asker with
@@ -3276,7 +3233,7 @@ let settle_reads env ~owners ~are_functions =
                         `(..)`")
                   (Printf.sprintf "no record in scope has a field named `%s`"
                      field.node)))
-    | Literal _ | Comparison _ | Use _ -> ()
+    | Numeric_use _ | Comparison _ | Use _ -> ()
   in
   let is_known waiting = not (open_shape (value_type waiting)) in
   let rec rounds pending =
@@ -3334,7 +3291,7 @@ let settle_reads env ~owners ~are_functions =
   let is_read (waiting : waiting) =
     match waiting.asker with
     | Read _ -> true
-    | Literal _ | Comparison _ | Use _ -> false
+    | Numeric_use _ | Comparison _ | Use _ -> false
   in
   let left = rounds (List.filter is_read (List.rev !(env.waiting))) in
   List.iter
@@ -3387,7 +3344,7 @@ let settle env ~owners ~left_open ~scopes ~are_functions =
   let collect (waiting : waiting) =
     let asked =
       match waiting.asker with
-      | Literal { ty; need; _ } -> [ (ty, need) ]
+      | Numeric_use { ty; need; _ } -> [ (ty, need) ]
       | Comparison { op; left; compared; _ } ->
           (* What is known by now may already rule the comparison out. *)
           let type_variables =
@@ -3402,7 +3359,8 @@ let settle env ~owners ~left_open ~scopes ~are_functions =
             ( compared,
               match rule_of op with
               | Ordering -> Types.Comparable
-              | Equality | Fixed _ | In_front | Appended -> Types.Eq );
+              | Equality -> Types.Eq
+              | _ -> invalid_arg "Type_checker: expected a comparison" );
           ]
       | Use { asked; _ } -> asked
       | Read _ -> []
@@ -3431,7 +3389,7 @@ let settle env ~owners ~left_open ~scopes ~are_functions =
   let default (waiting, undecided, _) =
     let at =
       match waiting.asker with
-      | Literal { token; _ } -> token.location
+      | Numeric_use { at; _ } -> at
       | Use { name; _ } -> name.location
       | Comparison { left; _ } -> left.location
       | Read { whole; _ } -> whole
@@ -3941,22 +3899,31 @@ let binding_hint matched =
   | Named ("Result", _) -> either "Ok" "Err(…)"
   | _ -> None
 
-(* A literal imposes a constraint now but does not choose its representation.
-   Matching it also needs the ordinary equality of the eventual type. *)
+(* An unsolved numeric type can be generalized or defaulted, but neither
+   decision belongs to the literal or operator that introduced the need. *)
+let numeric_use env ~literal at ty need =
+  Types.add_need ty need;
+  env.waiting :=
+    { asker = Numeric_use { at; literal; ty; need }; written_in = env.inside }
+    :: !(env.waiting)
+
+let representation env at ty =
+  Evidence.ask env.evidence ~enclosing:env.enclosing ~inside:env.inside at
+    (Use [ (ty, Numeric) ])
+
 let infer_number env ~pattern (token : Ast.number Ast.located) =
   let ty = Types.fresh env.variables ~level:env.level in
-  let need = Literal.requirement token.node in
-  Types.add_need ty need;
+  numeric_use env ~literal:true token.location ty
+    (Literal.requirement token.node);
   if pattern then Types.add_need ty Eq;
-  env.waiting :=
-    { asker = Literal { token; ty; need }; written_in = env.inside }
-    :: !(env.waiting);
-  let ask =
-    Evidence.ask env.evidence ~enclosing:env.enclosing ~inside:env.inside
-      token.location
+  let representation = representation env token.location ty in
+  let equal =
+    if pattern then
+      Evidence.ask env.evidence ~enclosing:env.enclosing ~inside:env.inside
+        token.location
+        (Comparison (ty, Eq))
+    else Evidence.none
   in
-  let representation = ask (Use [ (ty, Numeric) ]) in
-  let equal = if pattern then ask (Comparison (ty, Eq)) else Evidence.none in
   Core.record_number env.core token ty ~representation ~equal;
   ty
 
@@ -4615,6 +4582,78 @@ let use_value env (expr : Ast.expr) (name : string Ast.located) (entry : entry)
   end;
   typ
 
+(* Unlike comparison, arithmetic must constrain an unknown immediately. The
+   result can be that very same type, and the next use must respect it. *)
+let require_number env symbol need (operand : Ast.expr) ty =
+  match resolve ty with
+  | Variable { contents = Unsolved (_, p) } ->
+      if not (Types.covers p.needs need) then
+        numeric_use env ~literal:false operand.location ty need
+  | known -> (
+      match Types.outstanding ~requirements:(requirements env) need known with
+      | Ok _ -> ()
+      | Error cause -> (
+          let fail ?hint message =
+            Diagnostics.fail operand.location ?hint message
+          in
+          match known with
+          | Variable { contents = Rigid (name, _, _) } ->
+              fail ?hint:(unmet_reason env cause)
+                (Printf.sprintf "`%s` needs `%s : %s`" symbol name.spelling
+                   (constraint_name need))
+          | _ ->
+              let hint =
+                match (symbol, known) with
+                | "/", Float -> Some "use `/.` for division with a Float"
+                | ("+" | "^"), String ->
+                    Some
+                      (Printf.sprintf
+                         "`%s` works on numbers; use `<>` to join Strings"
+                         symbol)
+                | "+", Named ("List", _) ->
+                    Some "`+` works on numbers; use `++` to append lists"
+                | _, (Char | String) ->
+                    conversion_hint operand ~expected:Int ~actual:ty
+                | _ -> None
+              in
+              let hint =
+                first_hint
+                  [
+                    hint;
+                    unapplied_hint operand ~expected:Int ~actual:ty;
+                    settled_hint env operand;
+                  ]
+              in
+              let what =
+                if need = Exact then "an exact number" else "a number"
+              in
+              fail ?hint
+                (Printf.sprintf "`%s` needs %s, but this is %s" symbol what
+                   (a ty))))
+
+let mixed_numbers env op (left : Ast.expr) expected (right : Ast.expr) actual
+    unmet =
+  let a = describing [ expected; actual ] in
+  (* Prefer converting the integer, even on the left. A decimal that is
+     still open can keep its exact default. *)
+  let l = Types.for_diagnostic expected and r = Types.for_diagnostic actual in
+  let hint =
+    match (l, r) with
+    | Int, (Rational | Float) | Rational, Float ->
+        conversion_hint left ~expected:r ~actual:l
+    | _ ->
+        first_hint
+          [
+            conversion_hint right ~expected:l ~actual:r;
+            mismatch_hint env right unmet ~expected ~actual;
+          ]
+  in
+  Diagnostics.fail right.location ?hint
+    (Printf.sprintf
+       "`%s` needs two numbers of the same type, but the left side is %s and \
+        the right side is %s"
+       (Ast.binary_op_symbol op) (a expected) (a actual))
+
 (* The type of [expr]. Anything not known yet is a variable that later uses
    solve.
 
@@ -4687,25 +4726,19 @@ and infer_node ?expected ~called_with (env : env) original (expr : Ast.expr) :
             (Printf.sprintf "there is no value named `%s` in scope" name))
   | Unary (Negate, ({ node = Number _; _ } as operand)) ->
       infer ?expected env operand
-  | Unary (op, operand) ->
-      let expected : Types.t =
-        match op with Negate -> Int | NegateFloat -> Float | Not -> Types.bool
-      in
+  | Unary (Negate, operand) ->
+      let ty = infer env operand in
+      require_number env "-" Numeric operand ty;
+      Core.operate env.core original
+        (Preserve (representation env operand.location ty));
+      ty
+  | Unary (Not, operand) ->
+      let expected = Types.bool in
       let actual = infer env operand in
       unify_at env operand.location ~expected ~actual ~otherwise:(fun unmet ->
           Diagnostics.fail operand.location
-            ?hint:
-              (match (op, resolve actual) with
-              | Negate, Float -> Some "use `-.` to negate a Float"
-              | Negate, Rational ->
-                  Some "use `Rational.negate(…)` to negate a Rational"
-              | NegateFloat, Int ->
-                  Some
-                    (Printf.sprintf "use `-` to negate an Int, or %s"
-                       to_float_advice)
-              | _ -> mismatch_hint env operand unmet ~expected ~actual)
-            (Printf.sprintf "`%s` needs %s, but this is %s"
-               (Ast.unary_op_symbol op) (a expected) (a actual)));
+            ?hint:(mismatch_hint env operand unmet ~expected ~actual)
+            (Printf.sprintf "`not` needs a Bool, but this is %s" (a actual)));
       expected
   | Binary (op, left, right) -> infer_binary env expr op left right
   | Call (callee, arguments) ->
@@ -4920,7 +4953,44 @@ and infer_binary env (whole : Ast.expr) op (left : Ast.expr) (right : Ast.expr)
   let type_of (operand : Ast.expr) =
     Result.to_option (Diagnostics.catch (fun () -> infer env operand))
   in
+  let number need operand =
+    let ty = infer env operand in
+    require_number env symbol need operand ty;
+    ty
+  in
   match rule_of op with
+  | (Preserving | Power) as rule ->
+      let base = number Numeric left in
+      (match rule with
+      | Power ->
+          let actual = infer env right in
+          unify_at env right.location ~expected:Int ~actual
+            ~otherwise:(fun unmet ->
+              let hint =
+                match Types.for_diagnostic actual with
+                | Rational | Float ->
+                    Some "use `Float.pow(…)` for a Float exponent"
+                | _ -> mismatch_hint env right unmet ~expected:Int ~actual
+              in
+              Diagnostics.fail right.location ?hint
+                (Printf.sprintf "`^` needs an Int exponent, but this is %s"
+                   (a actual)))
+      | _ ->
+          let other = number Numeric right in
+          unify_at env right.location ~expected:base ~actual:other
+            ~otherwise:(mixed_numbers env op left base right other));
+      Core.operate env.core whole
+        (Preserve (representation env left.location base));
+      base
+  | Quotient (need, result) ->
+      let a = number need left in
+      let b = number need right in
+      (* Even two uses of the same parameter are two independent inputs to
+         division. Never unify them or group their requests as one promise. *)
+      let left = representation env left.location a in
+      let right = representation env right.location b in
+      Core.operate env.core whole (Divide (left, right));
+      result
   | Fixed (expected, result) ->
       let check_operand ~beside (operand : Ast.expr) =
         let actual = infer env operand in
@@ -5080,7 +5150,7 @@ and infer_binary env (whole : Ast.expr) op (left : Ast.expr) (right : Ast.expr)
           whole.location
           (Comparison (compared, need))
       in
-      Core.compare_with env.core whole evidence;
+      Core.operate env.core whole (Compare evidence);
       if op = Eq && Option.is_some env.modules.example_of then
         env.example_equalities :=
           (whole, (compared, evidence)) :: !(env.example_equalities);
@@ -5320,9 +5390,12 @@ and infer_call ?expected ?(piped : Ast.expr option) env (at : Location.t)
      arithmetic operation that happens to return its input type. *)
   let conversion =
     match imported_function with
-    | Some ((("Int" | "Float" | "Char") as from), name, _)
-    | Some (("Rational" as from), (("to_int" | "to_string") as name), _) ->
+    | Some ((("Int" | "Float" | "Char" | "Rational") as from), name, _)
+      when String.starts_with ~prefix:"to_" name ->
         Some (from, name)
+    | Some ("Float", (("round" | "floor" | "ceiling" | "truncate") as name), _)
+      ->
+        Some ("Float", name)
     | _ -> None
   in
   let converts = Option.is_some conversion in
@@ -9248,7 +9321,7 @@ let check_examples ?(occurrences = false) ~library (program : program)
               in
               let a, x = parameter "a" and b, y = parameter "b" in
               let compare = Ast.mk written_at (Ast.Binary (Eq, x, y)) in
-              Core.compare_with env.core compare use;
+              Core.operate env.core compare (Compare use);
               Core.record env.core compare Types.bool;
               ( {
                   written_at;

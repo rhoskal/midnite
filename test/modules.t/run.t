@@ -103,7 +103,7 @@ the constructors of a type it exposes by name only.
 An error in a module is reported with the source of its own file.
 
   $ midnite run broken/main.nite
-  broken/Wrong.nite:5:16: error: argument 1 of `double` must be an Int, but this is a String
+  broken/Wrong.nite:5:16: error: argument 1 of `double` must be a number, but this is a String
   
    5 | limit = double("ten")
      |                ^^^^^

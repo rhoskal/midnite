@@ -10,6 +10,6 @@ fun describe(numbers) =
     <> Int.to_string(List.length(odds)) <> " odd"
 
 fun norm(point) =
-  let Point(x, y) = point in x *. x +. y *. y
+  let Point(x, y) = point in x * x + y * y
 
 main = Pair(describe(List.range(~from = 1, ~through = 7)), norm(Point(x = 3.0, y = 4.0)))

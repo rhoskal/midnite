@@ -2,7 +2,7 @@ open Common
 
 type 'a located = { location : Location.t; node : 'a }
 type doc = { lines : string located list; location : Location.t }
-type unary_op = Negate | NegateFloat | Not
+type unary_op = Negate | Not
 
 type binary_op =
   | Add
@@ -10,12 +10,9 @@ type binary_op =
   | Mul
   | Div
   | Mod
-  | AddFloat
-  | SubFloat
-  | MulFloat
+  | DivExact
   | DivFloat
   | Pow
-  | PowFloat
   | Eq
   | NotEq
   | Lt
@@ -249,9 +246,7 @@ type program = {
 }
 
 let mk location node = { location; node }
-
-let unary_op_symbol op =
-  match op with Negate -> "-" | NegateFloat -> "-." | Not -> "not"
+let unary_op_symbol op = match op with Negate -> "-" | Not -> "not"
 
 let binary_op_symbol op =
   match op with
@@ -260,12 +255,9 @@ let binary_op_symbol op =
   | Mul -> "*"
   | Div -> "div"
   | Mod -> "mod"
-  | AddFloat -> "+."
-  | SubFloat -> "-."
-  | MulFloat -> "*."
+  | DivExact -> "/"
   | DivFloat -> "/."
   | Pow -> "^"
-  | PowFloat -> "^."
   | Eq -> "=="
   | NotEq -> "/="
   | Lt -> "<"

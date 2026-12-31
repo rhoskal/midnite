@@ -31,12 +31,9 @@ type token_kind =
   | Plus
   | Minus
   | Times
-  | PlusDot
-  | MinusDot
-  | TimesDot
+  | Slash
   | DivDot
   | Power
-  | PowerDot
   | ColonColon
   | PlusPlus
   | LessGreater
@@ -164,12 +161,9 @@ let name_and_spelling kind =
   | Plus -> ("Plus", Some "+")
   | Minus -> ("Minus", Some "-")
   | Times -> ("Times", Some "*")
-  | PlusDot -> ("PlusDot", Some "+.")
-  | MinusDot -> ("MinusDot", Some "-.")
-  | TimesDot -> ("TimesDot", Some "*.")
+  | Slash -> ("Slash", Some "/")
   | DivDot -> ("DivDot", Some "/.")
   | Power -> ("Power", Some "^")
-  | PowerDot -> ("PowerDot", Some "^.")
   | ColonColon -> ("ColonColon", Some "::")
   | PlusPlus -> ("PlusPlus", Some "++")
   | LessGreater -> ("LessGreater", Some "<>")

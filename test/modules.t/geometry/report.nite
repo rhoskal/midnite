@@ -21,6 +21,6 @@ main =
     owner,
     Drawing.of_shapes(drawing),
     names(shapes),
-    Drawing.total_area(drawing) +. area(Shape.Circle(0.0)),
+    Drawing.total_area(drawing) + area(Shape.Circle(0.0)),
     owner == UserId.from_int(7)
   )

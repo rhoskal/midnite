@@ -95,6 +95,11 @@
       function variables first. Remaining numeric unknowns default to [Int], or
       [Rational] for [Fractional], subject to every other constraint. Numeric
       patterns also require [Eq]. Check their coverage after resolution.
+    - Negation, addition, subtraction and multiplication preserve one [Numeric]
+      type, as does a power with an [Int] exponent. [/] takes two independently
+      [Exact] operands and gives a [Rational]; [/.] takes two independently
+      [Numeric] operands and gives a [Float]. Only [div] and [mod] require two
+      [Int]s.
     - A comparison works on two values of one type: a [Comparable] type for [<]
       and its relatives, and an [Eq] type for [==] and [/=]. {!Equality} derives
       the prerequisites of structural equality from the fields of the

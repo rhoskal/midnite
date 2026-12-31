@@ -134,7 +134,7 @@ An assertion is checked in a built module too. On failure the diagnostic
 uses the original condition, not a second call. The next binding never runs.
 
   $ cat > invariant.nite <<'EOF'
-  > fun verify(note) =
+  > fun verify(note : (String) uses e -> Int) =
   >   let
   >     first = note("first")
   >     assert note("check") == # one more

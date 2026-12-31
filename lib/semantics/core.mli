@@ -109,6 +109,18 @@ val reference : t -> Ast.expr -> reference
 val constructor : t -> string Ast.located -> constructor
 (** A use of a constructor by its name token, without the qualifier. *)
 
+type 'a operator =
+  | Direct  (** A fixed instruction, including a scalar comparison. *)
+  | Compare of 'a  (** The selected equality or order. *)
+  | Preserve of 'a
+      (** One representation for the operands and result, except that an
+          exponent is always an [Int]. *)
+  | Divide of 'a * 'a  (** Independent representations, in operand order. *)
+
+val operator : t -> Ast.expr -> Evidence.argument operator
+(** The implicit inputs of an operator. A representation is either a known
+    choice or a parameter. A minus on a literal uses the literal itself. *)
+
 val comparison : t -> Ast.expr -> Evidence.argument option
 (** The equality or order selected for this operator. [None] for a scalar
     instruction. A missing use raises [Not_found]. *)
@@ -185,8 +197,8 @@ val construct :
   unit
 (** Record a constructor use, including the head of a pattern or update. *)
 
-val compare_with : pending -> Ast.expr -> Evidence.use -> unit
-(** Associate a comparison operator with its request for equality or order. *)
+val operate : pending -> Ast.expr -> Evidence.use operator -> unit
+(** Remember the requests for an arithmetic or comparison operator. *)
 
 val record_number :
   pending ->

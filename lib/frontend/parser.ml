@@ -495,15 +495,12 @@ let infix_operator (kind : Token.token_kind) =
   | LessGreater -> Some (Ast.Concat, 16, 15)
   | Plus -> Some (Ast.Add, 17, 18)
   | Minus -> Some (Ast.Sub, 17, 18)
-  | PlusDot -> Some (Ast.AddFloat, 17, 18)
-  | MinusDot -> Some (Ast.SubFloat, 17, 18)
   | Times -> Some (Ast.Mul, 19, 20)
+  | Slash -> Some (Ast.DivExact, 19, 20)
   | Div -> Some (Ast.Div, 19, 20)
   | Mod -> Some (Ast.Mod, 19, 20)
-  | TimesDot -> Some (Ast.MulFloat, 19, 20)
   | DivDot -> Some (Ast.DivFloat, 19, 20)
   | Power -> Some (Ast.Pow, 24, 23)
-  | PowerDot -> Some (Ast.PowFloat, 24, 23)
   | _ -> None
 
 let not_power = 7
@@ -1287,8 +1284,8 @@ and parse_infix parser (left : Ast.expr) min_power ~after_comparison =
       (match next.kind with
       | Fn -> no_piped_fn parser left
       | Int _ | Decimal | String _ | Char _ | LowerIdent _ | UpperIdent _
-      | LBracket | LParen | Minus | MinusDot | Not | If | Let | Match | Handle
-      | Tilde | Error _ ->
+      | LBracket | LParen | Minus | Not | If | Let | Match | Handle | Tilde
+      | Error _ ->
           ()
       | _ ->
           Diagnostics.fail next.location ~hint:pipes_into_a_call
@@ -1470,17 +1467,9 @@ and parse_prefix parser : Ast.expr =
       in
       (* Parentheses leave no node behind, but the location covers them. *)
       Ast.mk (Location.merge tok.location close.location) inner.node
-  | Minus -> (
+  | Minus ->
       ignore (advance parser);
-      match (peek parser).kind with
-      | (Int _ | Decimal) when (peek_second parser).kind = PowerDot ->
-          (* In [-2 ^. 2] the power both sets the literal's type and
-             binds more tightly than the sign. *)
-          prefix Ast.NegateFloat negate_power
-      | _ -> prefix Ast.Negate negate_power)
-  | MinusDot ->
-      ignore (advance parser);
-      prefix Ast.NegateFloat negate_power
+      prefix Ast.Negate negate_power
   | Not ->
       ignore (advance parser);
       prefix Ast.Not not_power

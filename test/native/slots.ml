@@ -92,7 +92,7 @@ let lifetimes live fn =
   in
   let operation = function
     | Atom x -> operand x
-    | Binary (_, a, b, None) ->
+    | Binary (_, a, b, (Direct | Preserve (Representation Integers))) ->
         atom a;
         atom b
     | Lambda nested -> captures nested

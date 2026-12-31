@@ -69,10 +69,9 @@ let test_unsaved_dependency () =
   let during = analyze ~unsaved:[ (shape, changed) ] main in
   let d = diagnostic during in
   check_location during "src/Main.nite:2:12" "Shape.area" d.location;
-  check string "type error"
-    "`+` needs an Int on each side, but this is a String" d.message;
+  check string "type error" "`+` needs a number, but this is a String" d.message;
   check (option string) "hint"
-    (Some "`+` works on Ints; use `<>` to join Strings") d.hint;
+    (Some "`+` works on numbers; use `<>` to join Strings") d.hint;
   let after = analyze main in
   check_main after;
   check (option string) "before" (Some (area "41")) (before.source shape);
@@ -244,7 +243,7 @@ let test_binding_identity () =
       "import Geometry.Shape as S exposing (Box(..), choose)";
       "import Other as O";
       "fun read(box) = let early = box.value in";
-      "match box with | S.Box(value = n, _) -> early + n end";
+      "match box with | S.Box(value = n, size = s) -> early + n + s end";
       "fun other(box : O.Box<String>) = box.value";
       "fun use(value) = let fallback = 42 in choose(value, ~fallback)";
       "fun custom(x) = x |> O.choose(~fallback = 2)";

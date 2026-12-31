@@ -253,12 +253,13 @@ let emit channel definition =
       match op with
       | Atom x -> finish (operand out x)
       | Lambda fn -> finish (closure fn)
-      | Binary (((Add | Sub) as op), a, b, None) when a.typ = Int ->
+      | Binary (((Add | Sub) as op), a, b, Preserve (Representation Integers))
+        ->
           finish
             (Printf.sprintf "number(checked(%s, %s, %s))"
                (if op = Add then "ADD" else "SUB")
                (number_parts out a) (number_parts out b))
-      | Binary (Eq, a, b, None) when a.typ = Int ->
+      | Binary (Eq, a, b, Direct) when a.typ = Int ->
           finish (Printf.sprintf "equal_numbers(%s, %s)" (atom a) (atom b))
       | Call c -> (
           let expr = call out c in

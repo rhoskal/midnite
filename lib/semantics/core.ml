@@ -76,6 +76,8 @@ module Expressions = Nodes (struct
   type t = Ast.expr_node
 end)
 
+type 'a operator = Direct | Compare of 'a | Preserve of 'a | Divide of 'a * 'a
+
 type t = {
   bindings : binding Names.t;
   references : reference Expressions.t;
@@ -83,7 +85,7 @@ type t = {
   types : ty Expressions.t;
   numbers : (ty * Literal.t * Evidence.argument option) Numbers.t;
   fields : int Names.t;
-  comparisons : Evidence.argument option Expressions.t;
+  operators : Evidence.argument operator Expressions.t;
   providers : (int list * reference) Names.t;
 }
 
@@ -99,7 +101,19 @@ let is_predicate (binding : binding) =
 let reference file expr = Expressions.find file.references expr
 let constructor file token = Names.find file.constructors token
 let field_index file label = Names.find file.fields label
-let comparison file expr = Expressions.find file.comparisons expr
+
+let operator file (expr : Ast.expr) =
+  match expr.node with
+  | Binary ((And | Or | Concat | Cons | Append | Div | Mod), _, _)
+  | Unary (Not, _) ->
+      Direct
+  | _ -> Expressions.find file.operators expr
+
+let comparison file expr =
+  match operator file expr with
+  | Direct -> None
+  | Compare arg -> Some arg
+  | _ -> invalid_arg "Core: not a comparison"
 
 let number file token =
   let _, literal, _ = Numbers.find file.numbers token in
@@ -140,7 +154,7 @@ type pending = {
   definitions :
     (string Ast.located * kind * scope * Types.t * int list) Queue.t;
   uses : (Ast.expr * source * Types.t * Evidence.use) Queue.t;
-  comparisons : (Ast.expr * Evidence.use) Queue.t;
+  operators : (Ast.expr * Evidence.use operator) Queue.t;
   numbers : (Types.t * Evidence.use * Evidence.use) Numbers.t;
   implementations :
     (string Ast.located * int list * source * Types.t * Evidence.use) Queue.t;
@@ -155,7 +169,7 @@ let create () =
     uses = Queue.create ();
     expressions = Queue.create ();
     fields = Queue.create ();
-    comparisons = Queue.create ();
+    operators = Queue.create ();
     numbers = Numbers.create 16;
     implementations = Queue.create ();
     constructions = Queue.create ();
@@ -173,7 +187,7 @@ let implement p name ~parameters source ty evidence =
 let construct p name ~owner ~only ty =
   Queue.add (name, owner, only, ty) p.constructions
 
-let compare_with p expr evidence = Queue.add (expr, evidence) p.comparisons
+let operate p expr operation = Queue.add (expr, operation) p.operators
 
 let record_number p token ty ~representation ~equal =
   Numbers.add p.numbers token (ty, representation, equal)
@@ -293,7 +307,7 @@ let finish ~owner ~known_as ~pure pending =
              (fun n (p, _, _) -> n + Numbers.length p.numbers)
              0 pending);
       fields = Names.create (count (fun p -> p.fields));
-      comparisons = Expressions.create (count (fun p -> p.comparisons));
+      operators = Expressions.create (count (fun p -> p.operators));
       providers = Names.create (count (fun p -> p.implementations));
     }
   in
@@ -353,17 +367,29 @@ let finish ~owner ~known_as ~pure pending =
         | [ operation ] -> Some operation
         | _ -> invalid_arg "Core: multiple operations for one comparison"
       in
+      let representation use =
+        match Evidence.arguments evidence use with
+        | [ ((Representation _ | Bound _) as arg) ] -> arg
+        | _ -> invalid_arg "Core: expected one numeric representation"
+      in
       consume
-        (fun (expr, use) ->
-          Expressions.add file.comparisons expr (comparison use))
-        p.comparisons;
+        (fun (expr, op) ->
+          let resolved =
+            match op with
+            | Direct -> Direct
+            | Compare use -> (
+                match comparison use with
+                | None -> Direct
+                | Some arg -> Compare arg)
+            | Preserve use -> Preserve (representation use)
+            | Divide (a, b) -> Divide (representation a, representation b)
+          in
+          Expressions.add file.operators expr resolved)
+        p.operators;
       Numbers.iter
-        (fun token (ty, representation, equal) ->
-          match Evidence.arguments evidence representation with
-          | [ argument ] ->
-              let value = Literal.number token argument in
-              Numbers.add file.numbers token (copy ty, value, comparison equal)
-          | _ -> invalid_arg "Core: expected one numeric representation")
+        (fun token (ty, kind, equal) ->
+          let value = Literal.number token (representation kind) in
+          Numbers.add file.numbers token (copy ty, value, comparison equal))
         p.numbers;
       Numbers.clear p.numbers;
       consume (fun (label, index) -> Names.add file.fields label index) p.fields;

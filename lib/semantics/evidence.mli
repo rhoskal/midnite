@@ -62,7 +62,8 @@ type representation =
 
 type argument =
   | Representation of representation
-      (** Select a literal's representation, independently of [Eq] and order. *)
+      (** Select the representation for literals and arithmetic, independently
+          of [Eq] and order. *)
   | Primitive
       (** The shared ordering of integers, floats, characters and strings. *)
   | Rational_order  (** Exact comparison of ratios, not of their components. *)

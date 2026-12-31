@@ -1069,23 +1069,25 @@ let next_token lexer =
   | Some c, _ when is_letter c || c = '_' -> identifier lexer
   | Some '"', _ -> string lexer
   | Some (('\'' | '`') as quote), _ -> quoted lexer quote
-  | Some '+', Some '.' -> fixed lexer 2 Token.PlusDot
+  | Some (('+' | '-' | '*') as op), Some '.' ->
+      misspelled lexer 2
+        (Printf.sprintf
+           "write `%c` and use a `Float` annotation for floating-point \
+            arithmetic"
+           op)
   | Some '+', Some '+' -> fixed lexer 2 Token.PlusPlus
   | Some '+', _ -> fixed lexer 1 Token.Plus
-  | Some '-', Some '.' -> fixed lexer 2 Token.MinusDot
   | Some '-', Some '>' -> fixed lexer 2 Token.Arrow
   | Some '-', _ -> fixed lexer 1 Token.Minus
-  | Some '*', Some '.' -> fixed lexer 2 Token.TimesDot
-  | Some '*', Some '*' ->
-      misspelled lexer 2 "write `^` for Int powers or `^.` for Float powers"
+  | Some '*', Some '*' | Some '^', Some '.' ->
+      misspelled lexer 2
+        "write `^` for an Int exponent or `Float.pow(…)` for a Float exponent"
   | Some '*', _ -> fixed lexer 1 Token.Times
   | Some '/', Some '=' -> fixed lexer 2 Token.NotEqual
   | Some '/', Some '.' -> fixed lexer 2 Token.DivDot
   | Some '/', Some '/' ->
       misspelled lexer 2 "write `div` to divide Ints, or `#` to start a comment"
-  | Some '/', _ ->
-      misspelled lexer 1 "write `div` to divide Ints or `/.` to divide Floats"
-  | Some '^', Some '.' -> fixed lexer 2 Token.PowerDot
+  | Some '/', _ -> fixed lexer 1 Token.Slash
   | Some '^', _ -> fixed lexer 1 Token.Power
   | Some '=', Some '=' -> fixed lexer 2 Token.EqualEqual
   | Some '=', Some '>' ->

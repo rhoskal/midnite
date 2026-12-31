@@ -4,8 +4,9 @@ Exact fractions, even when the decimal expansion goes on forever.
 
 A `Rational` has a numerator and a positive denominator with no common
 factor greater than one. Zero is always `0/1`. Decimal literals like
-`19.99` are exact by default. Use `Int.to_rational` for an existing
-`Int`, `Rational.from_ratio` for two integers and `String.to_rational`
+`19.99` are exact by default. Use `/` for an exact quotient, as in
+`1 / 3`. If the divisor might be zero, use `Rational.from_ratio` for
+two integers or `Rational.divide` for two fractions. Use `String.to_rational`
 for text.
 
 - `add`: Add two fractions without rounding either one.
@@ -156,8 +157,8 @@ An exact decimal if the expansion ends, otherwise a reduced fraction.
 Whole numbers keep `.0`. `String.to_rational` reads the result back.
 
 ```
-Rational.divide(1, 8) |> Option.map(Rational.to_string) == Some("0.125")
+Rational.to_string(1 / 8) == "0.125"
 Rational.to_string(5) == "5.0"
 Rational.to_string(19.90) == "19.9"
-Rational.divide(2, 6) |> Option.map(Rational.to_string) == Some("1/3")
+Rational.to_string(2 / 6) == "1/3"
 ```

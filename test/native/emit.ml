@@ -37,7 +37,14 @@ let sum_to definition =
     | _ -> failwith "expected a loop in sum_to : (Int, Int) -> Int"
   in
   let rec block indent = function
-    | Bind (n, { node = Binary (op, a, b, None); _ }, rest) ->
+    | Bind
+        ( n,
+          {
+            node =
+              Binary (op, a, b, (Direct | Preserve (Representation Integers)));
+            _;
+          },
+          rest ) ->
         binary indent parameters (name parameters n) op a b;
         block indent rest
     | Finish { node = Atom x; _ } ->

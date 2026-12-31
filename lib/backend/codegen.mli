@@ -159,14 +159,18 @@
 
     An [Int] is a JavaScript [bigint], including in the arguments and results of
     exported functions. A [Rational] holds two [bigint]s in lowest terms;
-    equality compares both and ordering compares the cross products. A [Float]
-    is a JavaScript [number]. [div] rounds down, unlike JavaScript's division,
-    and [mod] gives the corresponding remainder. The primitives of [Bitwise] use
-    the operators on [bigint]s without imposing a word size. Shifts check the
-    count before moving the bits. These checks and the conversions from [Float]
-    to [Int] call the helpers in {!Runtime}, and each module starts with the
-    ones it uses. Nothing compares a value by identity, so two modules with a
-    copy of a helper each agree on every value they exchange. *)
+    equality compares both and ordering compares the cross products. Arithmetic
+    at [Rational] calls the standard library's reduced operations. Dispatch on a
+    generic representation must not duplicate an operand. A [Float] is a
+    JavaScript [number]. [/.] rounds the quotient once, without first rounding
+    its operands, and [^] always keeps the exponent a [bigint]. [div] rounds
+    down, unlike JavaScript's division, and [mod] gives the corresponding
+    remainder. The primitives of [Bitwise] use the operators on [bigint]s
+    without imposing a word size. Shifts check the count before moving the bits.
+    These checks and the conversions from [Float] to [Int] call the helpers in
+    {!Runtime}, and each module starts with the ones it uses. Nothing compares a
+    value by identity, so two modules with a copy of a helper each agree on
+    every value they exchange. *)
 
 open Common
 open Semantics

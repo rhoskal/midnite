@@ -53,12 +53,9 @@ type token_kind =
   | Plus
   | Minus
   | Times
-  | PlusDot  (** [+.] *)
-  | MinusDot  (** [-.] *)
-  | TimesDot  (** [*.] *)
-  | DivDot  (** [/.] *)
+  | Slash  (** [/], exact division *)
+  | DivDot  (** [/.], approximate division *)
   | Power  (** [^] *)
-  | PowerDot  (** [^.] *)
   | ColonColon  (** [::], which puts an element in front of a list *)
   | PlusPlus  (** [++], which appends two lists *)
   | LessGreater  (** [<>], which joins two strings *)

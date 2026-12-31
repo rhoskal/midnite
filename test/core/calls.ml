@@ -291,10 +291,17 @@ let ordered (file : Type_checker.checked) decl =
     | Call call ->
         emit "%s(%s)%s" (callee call.target) (list atom call.arguments)
           (call_contract call)
-    | Unary (op, a) -> emit "%s %s" (Ast.unary_op_symbol op) (atom a)
-    | Binary (op, a, b, order) ->
+    | Not a -> emit "not %s" (atom a)
+    | Negate (a, kind) -> emit "- %s%s" (atom a) (supplied [ argument kind ])
+    | Binary (op, a, b, selection) ->
+        let args =
+          match selection with
+          | Direct -> []
+          | Compare arg | Preserve arg -> [ arg ]
+          | Divide (x, y) -> [ x; y ]
+        in
         emit "%s %s %s%s" (atom a) (Ast.binary_op_symbol op) (atom b)
-          (supplied (List.map argument (Option.to_list order)))
+          (supplied (List.map argument args))
     | List xs -> emit "[%s]" (list atom xs)
     | Field (a, i) -> emit "%s.%d" (atom a) i
     | Update (c, a, changes) ->

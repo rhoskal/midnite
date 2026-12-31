@@ -103,8 +103,9 @@ and operation =
   | Atom of operand
   | Call of call
   | Bind_evidence of Core.reference
-  | Unary of Ast.unary_op * atom
-  | Binary of Ast.binary_op * atom * atom * Evidence.argument option
+  | Not of atom
+  | Negate of atom * Evidence.argument
+  | Binary of Ast.binary_op * atom * atom * Evidence.argument Core.operator
   | List of atom list
   | Field of atom * int
   | Update of Core.constructor * atom * (int * atom) list
@@ -212,17 +213,17 @@ let lower core decl =
         let c = Core.constructor core name in
         finish (at expr c.typ (Atom (Constructor c)))
     | List elements -> inputs elements (fun atoms -> emit (List atoms))
-    | Unary (op, value) -> input value (fun a -> emit (Unary (op, a)))
+    | Unary (Not, value) -> input value (fun a -> emit (Not a))
+    | Unary (Negate, value) -> (
+        match Core.operator core expr with
+        | Preserve kind -> input value (fun a -> emit (Negate (a, kind)))
+        | _ -> invalid_arg "Ordered: expected a numeric negation")
     | Binary ((And | Or), _, _) | Call _ | Pipe _ | If _ | Let _ | Match _ ->
         invalid_arg "Ordered: expected Control to handle this expression"
     | Binary (op, left, right) ->
-        let comparison =
-          match op with
-          | Eq | NotEq | Lt | LtEq | Gt | GtEq -> Core.comparison core expr
-          | _ -> None
-        in
+        let selection = Core.operator core expr in
         input left (fun a ->
-            input right (fun b -> emit (Binary (op, a, b, comparison))))
+            input right (fun b -> emit (Binary (op, a, b, selection))))
     | Access (value, field) ->
         input value (fun a -> emit (Field (a, Core.field_index core field)))
     | Update { constructor; from; changes } ->

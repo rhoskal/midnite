@@ -128,8 +128,8 @@ let generated () =
     let next = if i mod 2 = 0 then "go(n - 1, " ^ value ^ ")" else value in
     let source =
       Printf.sprintf
-        "fun many(f, x, y, z) = let fun go(n, a) = if n == 0 then a else %s in \
-         go(3, 0)"
+        "fun many(f : (Int) uses e -> Int, x : Int, y : Int, z : Int) = let \
+         fun go(n : Int, a : Int) = if n == 0 then a else %s in go(3, 0)"
         next
     in
     Printf.printf "%s\n%!" source;
@@ -169,7 +169,9 @@ let guards left n =
   let exits =
     if left then join n "" (fun i -> " else " ^ exit (n - i - 1)) else ""
   in
-  make ("fun many(f) = " ^ join n "" guard ^ "f(0) + 1" ^ exits)
+  make
+    ("fun many(f : (Int) uses e -> Int) = " ^ join n "" guard ^ "f(0) + 1"
+   ^ exits)
 
 let exits () =
   List.iter
@@ -186,8 +188,12 @@ let survivor () =
   let d =
     make
       (Printf.sprintf
-         "fun many(f) = let\n%s\ng = f(0)\ns = %s\nin g + f(f(s) + s)" bindings
-         (join n " + " x))
+         "fun many(f : (Int) uses e -> Int) = let\n\
+          %s\n\
+          g = f(0)\n\
+          s = %s\n\
+          in g + f(f(s) + s)"
+         bindings (join n " + " x))
   in
   let _, points = checked d in
   check int "f, g and s" 3 (Hashtbl.find points (n + 2));
@@ -198,7 +204,7 @@ let survivor () =
 let carry () =
   verify
     (make
-       {|fun many(f, g) =
+       {|fun many(f : (Int) uses e -> Int, g) =
     let
         fun turn(n) = if n == 0 then n else turn(f(n) + g(n))
     in
@@ -238,7 +244,7 @@ let growth generate () =
   check bool "range count" true (z <= (4 * c) + 4)
 
 let wide_literal () =
-  let definition = make "fun many(n) = n + 0x1_0000_0000_0000_0001" in
+  let definition = make "fun many(n : Int) = n + 0x1_0000_0000_0000_0001" in
   check_raises "do not truncate the constant to 1"
     (Failure "literal outside the native fixture's 64-bit range") (fun () ->
       Out_channel.with_open_bin Filename.null (fun ch ->

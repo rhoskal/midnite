@@ -14,8 +14,9 @@ main =
 ```
 
 `midnite run numbers.nite` prints `[2, 4, 6]`. `midnite check numbers.nite`
-shows the types: `double` takes and returns an `Int`, and `main` is a
-`List<Int>`.
+shows that `double` takes and returns the same [numeric type](#numeric-constraints):
+`fun double(n : a) : a where a : Numeric`. Here `List.range` supplies `Int`s,
+so `main` is a `List<Int>`.
 
 `List.range` [names](#named-arguments) both ends of the range. Each
 [pipe](#the-pipe-operator) `|>` passes a list as the first argument of the
@@ -373,8 +374,8 @@ does above, but its entire definition can't be an `fn`. Use `fun` instead.
 | Type | Examples |
 |---|---|
 | `Int` | `42`, `-7`, `1_000_000`, `0b101`, `0o17`, `0x1F` |
-| `Rational` | `3.14`, `-1.5`, `1_000.5`, `1.0e-3` |
-| `Float` | `1 /. 3`, `0.1 +. 0.2`, `Int.to_float(7)` |
+| `Rational` | `1 / 3`, `3.14`, `-1.5`, `1_000.5`, `1.0e-3` |
+| `Float` | `1 /. 3`, `Int.to_float(7)` |
 | `Bool` | `True`, `False` |
 | `String` | `"hello"`, `""`, `"a\nb"` |
 | `Char` | `'a'`, `'\n'`, `'\u{1F600}'` |
@@ -394,17 +395,16 @@ price = 19.99 # Rational
 quantities = [1, 2, 0.5] # List<Rational>
 
 
-measurement : Float = 19.99 # rounded to binary64
+approximate : Float = 0.1 + 0.2
 
 
-main = Pair(Rational.add(0.1, 0.2), 0.1 +. 0.2)
+main = Pair(0.1 + 0.2, approximate)
 ```
 
-This prints `Pair(0.3, 0.30000000000000004)`. The dotted operator asks for
-`Float`s. A literal can take the type a function wants, as in
-`Rational.multiply(price, 2)`. A value that already has a type **doesn't
-convert implicitly**. For `count : Int`, write
-`Rational.multiply(price, Int.to_rational(count))`.
+This prints `Pair(0.3, 0.30000000000000004)`. The annotation makes the
+second sum a binary64 addition. A literal can take the type of its
+neighbour: `price * 2` works. A value that already has a type **doesn't
+convert implicitly**. For `count : Int`, write `price * Int.to_rational(count)`.
 
 An `Int` is a signed integer of arbitrary precision. There is no largest
 or smallest `Int`. Intermediate results are exact too: `2 ^ 100 + 1 - 2 ^ 100`
@@ -437,32 +437,36 @@ To convert any finite `Float` back, choose [`Float.round`](library/Float.md)
 
 A [`Rational`](library/Rational.md) is an exact ratio of integers. Its
 numerator and denominator are in lowest terms, the denominator is positive
-and zero is `0/1`. For fractions that need more than a finite decimal,
-use `Rational.from_ratio(1, ~over = 3)` or divide two rationals. Both
-give `None` for a zero denominator.
+and zero is `0/1`. Use `/` to divide exactly, even when no finite decimal
+can give the answer.
 
 ```midnite
 price = 19.99
 
 
-main =
-    let
-        Some(share) <- Rational.divide(price, 3)
-    in
-    Some(Rational.subtract(price, share))
+third = price / 3
+
+
+remaining = price - third
+
+
+main = Pair(remaining, remaining == 2 * third)
 ```
 
-This prints `Some(1999/150)`. `midnite run` and `Rational.to_string` use a
+This prints `Pair(1999/150, True)`. No rounding has taken place. To split
+the price into whole cents, the application still has to choose who gets
+the extra cent.
+
+`midnite run` and `Rational.to_string` use a
 terminating decimal when possible (`0.125`, `5.0`, `19.9`) and a reduced
 fraction otherwise. The result doesn't remember how many decimal places
 were written: `19.90` and `19.9` give the same number.
 `Rational.to_int` gives `None` unless the value is a whole number.
 
-Use `Rational.add`, `Rational.subtract`, `Rational.multiply` and
-`Rational.negate` for exact arithmetic.
-`Rational.divide` gives `None` for a zero divisor. `Rational.power` takes an
-integer `~exponent` and gives `None` only for zero raised to a negative power.
-An exponent of zero gives one, even for zero.
+For a divisor that might be zero, `Rational.from_ratio(n, ~over = d)` takes
+two integers and `Rational.divide(x, y)` takes two rationals. Both give
+`None` for a zero divisor. `Rational.power(x, ~exponent = n)` gives `None`
+only for zero raised to a negative power.
 
 ### Reading a number
 
@@ -576,8 +580,7 @@ a [set](#sets-and-maps).
 ## Operators
 
 Loosest binding first. Operators on a row bind equally and group from the
-left unless noted. Plain arithmetic is for `Int`, dotted arithmetic for
-`Float`. There is no plain `/`.
+left unless noted.
 
 | Operators | Meaning |
 |---|---|
@@ -588,23 +591,56 @@ left unless noted. Plain arithmetic is for `Int`, dotted arithmetic for
 | `\|>` | Pipe a value into a call |
 | `::` `++` | Prepend, append lists; group right together |
 | `<>` | Join strings; groups right |
-| `+` `-` `+.` `-.` | Add, subtract |
-| `*` `div` `mod` `*.` `/.` | Multiply, divide, take a remainder |
-| `-` `-.` | Prefix negation |
-| `^` `^.` | Power; groups right |
+| `+` `-` | Add, subtract |
+| `*` `/` `/.` `div` `mod` | Multiply, divide, take a remainder |
+| `-` | Prefix negation |
+| `^` | Power; groups right |
 | `f(…)` `value.field` | Call, read a field |
 
 `if`, `let` and `fn` extend as far right as possible. `if c then x else y + 1`
 adds only in the `else` branch. `match` and `handle` stop at `end`.
 
-- `div` rounds down. A nonzero `mod` has the divisor's sign: `-7 div 2`
-  is `-4` and `-7 mod 2` is `1`. For any nonzero `b`,
-  `a == b * (a div b) + a mod b`.
-- A literal can take a minus sign in any numeric type. To negate an
-  existing value, write `-n` for `Int`, `Rational.negate(q)` for `Rational`
-  or `-.x` for `Float`. Powers bind more tightly: `-2 ^ 2` is `-4`,
-  `(-2) ^ 2` is `4`.
-  An integer exponent must be nonnegative. `0 ^ 0` is `1`.
+### Arithmetic
+
+Negation `-x`, addition, subtraction and multiplication keep the type of
+their operands. Both sides of `+`, `-` and `*` must have the same numeric
+type. For division, choose the result you want:
+
+| Expression | Operands | Result |
+|---|---|---|
+| `7 div 2` | Two `Int`s | `3` (`Int`, rounded down) |
+| `7 mod 2` | Two `Int`s | `1` (`Int`, remainder) |
+| `7 / 2` | Each an `Int` or `Rational` | `3.5` (`Rational`, exact) |
+| `1 /. 3` | Any two numbers | `0.3333333333333333` (`Float`, approximate) |
+
+A nonzero `mod` has the divisor's sign: `-7 div 2` is `-4` and `-7 mod 2`
+is `1`. For any nonzero `b`, `a == b * (a div b) + a mod b`.
+
+The operands of `/` and `/.` can be different types. For `price : Rational`
+and `count : Int`, `price / count` needs no conversion. The divisor of `/`,
+`div` or `mod` must be nonzero. A `Float` result annotation can't turn
+`/` into `/.`. Even two `Float`s divide with `/.`, never `/`.
+
+`/.` rounds the quotient **once** to binary64, nearest with ties to even.
+It uses the actual value of each operand, including the stored binary value
+of a `Float`. For example, `(10 ^ 400) /. (10 ^ 400)` is `1.0`. Converting
+both operands to `Float` first would give two infinities and a `NaN` quotient.
+`1 /. 0` gives `Infinity`. For `z : Float = -0`, `1 /. z` gives `-Infinity`;
+without that context `-0` is the integer zero.
+
+### Powers
+
+`x ^ n` takes an `Int` exponent and keeps the type of `x`. Powers bind
+more tightly than negation: `-2 ^ 2` is `-4`, `(-2) ^ 2` is `4`. An
+exponent of zero gives one, even for `0 ^ 0`.
+
+- An `Int` base needs a nonnegative exponent. `2 ^ -1` fails at run time.
+- A nonzero `Rational` also allows negative exponents: `2.0 ^ -1` is
+  exactly `0.5` and `3.0 ^ -1` is exactly `1/3`.
+- A `Float` allows any integer exponent. Even for a very large exponent
+  the odd and even cases stay distinct: for `x : Float = -1`,
+  `x ^ 9007199254740993` is `-1.0`. For a floating-point exponent use
+  [`Float.pow`](library/Float.md), as in `Float.pow(4, ~exponent = 0.5)`.
 
 ### Bitwise
 
@@ -887,7 +923,8 @@ its [invocation requirements](#invocation-requirements).
 
 `fun apply(f : (a) -> b, x : a) : b = f(x)` promises to work for **any**
 `a` and `b`. Repeated names mean the same type; different names needn't.
-`fun inc(x : a) : a = x + 1` breaks the promise because `+` needs an `Int`.
+`fun inc(x : a) : a = x + 1` breaks the promise because `+` needs a number.
+Write `fun inc(x : a) : a where a : Numeric = x + 1` or let Midnite infer it.
 
 A `fun` signature introduces variables in scope throughout its body, including
 local annotations. A local `fun` may introduce more. An annotation on a value
@@ -925,15 +962,17 @@ share the clause.
 
 #### Numeric constraints
 
-| Constraint | Types | When a literal needs it |
+| Constraint | Types | Needed for |
 |---|---|---|
-| `Numeric` | `Int`, `Rational`, `Float` | An integer such as `1` |
-| `Exact` | `Int`, `Rational` | An integer a `Float` can't represent exactly |
+| `Numeric` | `Int`, `Rational`, `Float` | `1`, `+`, `-`, `*`, the base of `^`, either operand of `/.` |
+| `Exact` | `Int`, `Rational` | `/` and integers a `Float` can't represent exactly |
 | `Fractional` | `Rational`, `Float` | A decimal point, as in `1.0` |
 
 `Exact` and `Fractional` each include `Numeric`. Neither includes the
-other. These constraints are built in: you can't implement them for your
-own types. They don't imply `Eq` or `Comparable`. For example, matching
+other. `fun square(x) = x * x` keeps the type of `x` and needs `Numeric`.
+`fun halve(x) = x / 2` returns a `Rational` and needs `Exact` on `x`, not
+`Fractional`. These constraints are built in: you can't implement them for
+your own types. They don't imply `Eq` or `Comparable`. For example, matching
 `0` also needs equality:
 
 ```midnite
@@ -1196,8 +1235,8 @@ type Shape =
 ## ```
 fun area(shape) =
     match shape with
-    | Square(side) -> side *. side
-    | Rectangle(width, height) -> width *. height
+    | Square(side) -> side * side
+    | Rectangle(width, height) -> width * height
     end
 ````
 
@@ -2334,7 +2373,8 @@ before any examples.
 Unlike `None` or `Err`, these stop the program. A handler can't catch them:
 
 - a [failed assertion](#assertions);
-- `div` or `mod` by zero, or `^` with a negative exponent;
+- `/`, `div` or `mod` by zero;
+- a negative exponent on an `Int` base or on rational zero;
 - a negative shift count or bit width;
 - conversion to `Int` of a non-finite `Float`.
 
@@ -2372,7 +2412,7 @@ passed.
 | Constructor | Use the exported value or call the constructor with data in declaration order. The tag is `$`, the parts `$0`, `$1`, … |
 | List | Linked cells tagged `"::"` ending in `"[]"`, not a JavaScript array |
 
-For `fun next(n) = n + 1`, call `next(41n)` and expect `42n`, not `42`.
+For `fun next(n : Int) = n + 1`, call `next(41n)` and expect `42n`, not `42`.
 A generic function like `fun first(xs) = List.first(xs)` works too. But
 `fun same?(x, y) = x == y` needs `Eq`, and JavaScript values don't identify
 the right comparison. Even `fun one() = 1` needs `Numeric`; write

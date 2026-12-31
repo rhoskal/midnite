@@ -102,7 +102,7 @@ fun branches(note : (Int) uses e -> Int) =
         note(8)
 
 
-fun patterns(note) =
+fun patterns(note : (Int) uses e -> Int) =
     match [note(1), note(2), note(3)] with
     | first :: second :: rest -> Pair(note(first - second), rest)
     | _ -> Pair(note(4), [])
@@ -142,7 +142,7 @@ fun pending_caller(note : (Int) uses e -> Int, x) =
 # The answer from inc must survive a wait in observe.
 fun sample(n, observe) =
     let
-        fun inc(x) =
+        fun inc(x : Int) =
             x + 1
     in
     Pair(inc(n), observe(n))
@@ -151,10 +151,10 @@ fun sample(n, observe) =
 # Restricting apply's callers doesn't change how it takes its arguments.
 fun plain(n) =
     let
-        fun apply(g, x) =
+        fun apply(g : (a) uses e -> Int, x) =
             g(x) + 1
 
-        fun inc(x) =
+        fun inc(x : Int) =
             x + 1
 
         general : ((Int) -> Int, Int) -> Int = apply
@@ -192,7 +192,7 @@ fun searches(note : (Int) uses e -> Int) =
     Pair(found, Pair(any, all))
 
 
-fun assertions(note) =
+fun assertions(note : (Int) uses e -> Int) =
     let
         first = note(1)
         assert note(first + 1) == 2 or note(0) == 0
@@ -202,7 +202,7 @@ fun assertions(note) =
 
 
 # The last binding fails. Its earlier calls still count; nothing after it runs.
-fun options(note) =
+fun options(note : (Int) uses e -> Int) =
     let
         Some(n) <- Option.map(Some(1), note)
         Some(m) <- Option.and_then(Some(n + 1), fn (i) -> Some(note(i)))
@@ -228,7 +228,7 @@ fun results(note) =
 
 
 # A failed step skips the rest of this let, not the next argument.
-fun fallible_argument(note) =
+fun fallible_argument(note : (Int) uses e -> Int) =
     Pair(
         let
             Ok(n) <- Err(note(1))
@@ -255,7 +255,7 @@ fun nested_argument(step : (Int) uses e -> Result<Int, a>, note : (Int) uses f -
     )
 
 
-fun loop(note) =
+fun loop(note : (Int) uses e -> Int) =
     let
         fun count(n, ~total) =
             if n == 0 then

@@ -8,7 +8,7 @@ gives an `Option`.
   # derives Eq
   numbers : List<Int>
   fun even?(n : Int) : Bool
-  fun squares(list : List<Int>) : List<Int>
+  fun squares(list : List<a>) : List<a> where a : Numeric
   fun second(list : List<a>) : Option<a>
   fun has_both?(list : List<a>, one : a, other : a) : Bool where a : Eq
   fun numbered(list : List<a>) : List<Pair<a, Int>>
@@ -40,9 +40,9 @@ range and pass the result to functions that take a list first.
   2, 4, 6; 13; 1000000; two
   $ midnite check library/pipes.nite
   fun even?(n : Int) : Bool
-  fun adder(n : Int) : (Int) -> Int
+  fun adder(n : a) : (a) -> a where a : Numeric
   fun evens(numbers : List<Int>) : String
-  fun count(list : List<a>, so_far : Int) : Int
+  fun count(list : List<a>, so_far : b) : b where b : Numeric
   main : String
 
 The call after `|>` needs parentheses, even with no other arguments.
@@ -361,6 +361,7 @@ modules used only by other library functions.
   lists/midnite/Option.mjs
   lists/midnite/Order.mjs
   lists/midnite/Pair.mjs
+  lists/midnite/Rational.mjs
   strings/midnite/Function.mjs
   strings/midnite/List.mjs
   strings/midnite/Option.mjs

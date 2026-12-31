@@ -143,11 +143,15 @@ let analyze definition =
     match op with
     | Atom value -> read (fun live -> operand live value)
     | Bind_evidence r -> read (fun live -> reference live r)
-    | Unary (_, a) | Field (a, _) -> read (fun live -> atom live a)
-    | Binary (_, a, b, comparison) ->
+    | Not a | Field (a, _) -> read (fun live -> atom live a)
+    | Negate (a, kind) -> read (fun live -> evidence (atom live a) kind)
+    | Binary (_, a, b, selection) ->
         read (fun live ->
             let live = atom (atom live a) b in
-            match comparison with None -> live | Some arg -> evidence live arg)
+            match selection with
+            | Direct -> live
+            | Compare arg | Preserve arg -> evidence live arg
+            | Divide (x, y) -> evidence (evidence live x) y)
     | List xs -> read (fun live -> atoms live xs)
     | Update (_, base, changes) ->
         read (fun live ->

@@ -127,18 +127,18 @@ A parse error can carry a hint.
   $ test -e parse_error.mjs
   [1]
 
-Operators that Midnite spells differently are pointed out.
+A result annotation cannot turn exact division into approximate division.
 
-  $ midnite run slash.nite
-  slash.nite:1:18: error: `/` is not an operator in Midnite; write `div` to divide Ints or `/.` to divide Floats
-  
-   1 | main : Float = 7 / 2
-     |                  ^
-  
-  midnite: could not compile slash.nite
+  $ midnite run slash.nite 2> slash.txt
   [123]
+  $ grep . slash.txt
+  slash.nite:1:16: error: `main` is annotated as a Float, but its definition is a Rational
+   1 | main : Float = 7 / 2
+     |                ^^^^^
+  hint: `/` gives a Rational; use `/.` for a Float
+  midnite: could not compile slash.nite
 
-So are strings and lists written the way another language writes them:
+Point out strings and lists written the way another language writes them:
 single quotes, a value put into a string, `+` to join two strings, semicolons
 between the elements of a list and one colon in front of a list. A column
 counts characters, so text that is not ASCII does not move the marker.
@@ -160,12 +160,12 @@ counts characters, so text that is not ASCII does not move the marker.
   midnite: could not compile interpolation.nite
   [123]
   $ midnite run plus.nite
-  plus.nite:3:8: error: `+` needs an Int on each side, but this is a String
+  plus.nite:3:8: error: `+` needs a number, but this is a String
   
    3 | main = "hello, " + name
      |        ^^^^^^^^^
   
-  hint: `+` works on Ints; use `<>` to join Strings
+  hint: `+` works on numbers; use `<>` to join Strings
   
   midnite: could not compile plus.nite
   [123]

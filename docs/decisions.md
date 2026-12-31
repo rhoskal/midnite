@@ -38,10 +38,13 @@ Starting with `Int` gives `List<Int>`, then `List<List<Int>>` and so on.
 No finite set of specialisations covers arbitrary `n`. Passing an element
 comparison keeps that recursion possible without inspecting unknown values.
 
-**Why distinguish `-` and `-.` even for negation?** Allowing both types
-would *break* `fun before?(x, y) = -x < -y`: today the minus settles the
-type. The convenience spelling `-1.5` needs no such choice. Making the sign
-part of the literal instead would change `-2.0 ^. 2.0` from `-4.0` to `4.0`.
+**Why keep a dot only on `/.`?** `-x` keeps the type of `x`. Even
+`fun before?(x, y) = -x < -y` needn't choose a concrete type: it needs
+`Numeric` and `Comparable` on the same parameter. Division has a different
+choice to make. For the very same operands, `1 / 3` gives an exact fraction
+and `1 /. 3` asks for rounding. The operator says which answer to expect
+without looking up a result annotation. Making the sign part of the literal
+would change `-2.0 ^ 2` from `-4.0` to `4.0`, so negation stays an operator.
 
 ## Extending constraints
 

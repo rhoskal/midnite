@@ -22,7 +22,7 @@ fun traverse() =
 
 # Each call waits before making the next. There are 50,000 additions to
 # resume, even though the function is not tail-recursive.
-fun parked(n) =
+fun parked(n : Int) uses Task.Concurrent : Int =
   if n == 0 then
     0
   else

@@ -339,9 +339,9 @@ let precedence = function
   | Eq | NotEq | Lt | LtEq | Gt | GtEq -> 3
   | Cons | Append -> 4
   | Concat -> 5
-  | Add | Sub | AddFloat | SubFloat -> 6
-  | Mul | Div | Mod | MulFloat | DivFloat -> 7
-  | Pow | PowFloat -> 8
+  | Add | Sub -> 6
+  | Mul | Div | Mod | DivExact | DivFloat -> 7
+  | Pow -> 8
 
 let frame c opening condition closing =
   let opening = take c opening in

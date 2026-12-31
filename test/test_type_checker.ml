@@ -893,9 +893,10 @@ main = Pair(P.split(Wall.now), P.same?(job0, 0) and P.compare?(fn () -> True, Tr
   check_clients inferred;
   check_clients copied
 
-(* Check the real library a second time without the signatures on its
-   definitions, private helpers included. Ordinary variables can be named
-   differently in a written signature, e.g. [error] rather than [b]. *)
+(* Infer the library again, private helpers included. Keep the Int annotations
+   on counts, indices and range bounds: incrementing or decrementing them
+   alone only requires Numeric. Ordinary variables can be named differently
+   in a written signature, e.g. [error] rather than [b]. *)
 let library_inference () =
   let library = Standard_library.modules in
   let erase (file : Loader.file) =
@@ -905,7 +906,11 @@ let library_inference () =
       | Function fn ->
           let params =
             List.map
-              (fun (param : Ast.param) -> { param with annotation = None })
+              (fun (param : Ast.param) ->
+                match (param.named, param.annotation) with
+                | true, Some { node = TypeName ({ node = "Int"; _ }, []); _ } ->
+                    param
+                | _ -> { param with annotation = None })
               fn.params
           in
           {
@@ -1065,8 +1070,8 @@ let shape =
      secret = 42\n\
      fun area(shape) =\n\
     \  match shape with\n\
-    \  | Circle(radius) -> 3.0 *. radius *. radius\n\
-    \  | Rectangle(width, height) -> width *. height\n\
+    \  | Circle(radius) -> 3.0 * radius * radius\n\
+    \  | Rectangle(width, height) -> width * height\n\
     \  end" )
 
 (* A program whose entry is [source] and imports {!shape}. *)
@@ -1508,8 +1513,8 @@ let shapes =
    type Tree<a> = Leaf | Node(Tree<a>, a, Tree<a>)\n\
    fun area(shape) =\n\
   \  match shape with\n\
-  \  | Circle(radius) -> 3.0 *. radius *. radius\n\
-  \  | Rectangle(width, height) -> width *. height\n\
+  \  | Circle(radius) -> 3.0 * radius * radius\n\
+  \  | Rectangle(width, height) -> width * height\n\
   \  end\n\
    fun insert(tree, value : Int) =\n\
   \  match tree with\n\
@@ -1765,10 +1770,12 @@ let () =
                 -0x8000_0000_0000_0000 -> -0o1_000_000_000_000_000_000_000 | _ \
                 -> 0 end");
           test_case "a hexadecimal literal can be a Float" `Quick
-            (accepts "Float" "main = 0x10 +. 1.0");
+            (accepts "Float" "main : Float = 0x10 + 1.0");
           test_case "a hexadecimal Int cannot become a Float" `Quick
-            (rejects "2:8: `+.` needs a Float on each side, but this is an Int"
-               "n = 0x10\nmain = n +. 1.0");
+            (rejects
+               "3:12: `+` needs two numbers of the same type, but the left \
+                side is an Int and the right side is a Float"
+               "n = 0x10\nf : Float = 1\nmain = n + f");
           test_case "don't suggest a rounded or invalid Float literal" `Quick
             (fun () ->
               List.iter
@@ -1776,29 +1783,29 @@ let () =
                   hints
                     "use an Int or Rational, or allow rounding explicitly with \
                      `Int.to_float(…)`"
-                    ("main = " ^ digits ^ " +. 1.0")
+                    ("main : Float = " ^ digits ^ " + 1.0")
                     ())
                 [ "9007199254740993"; String.make 400 '9' ]);
           test_case "float arithmetic" `Quick
-            (accepts "Float" "main = 1.5 +. 2.0 *. 3.0 -. 4.0 /. 2.0 ^. 2.0");
+            (accepts "Float" "main = 1.5 + 2.0 * 3.0 - 4.0 /. 2.0 ^ 2");
           test_case "a Float with an exponent" `Quick
-            (accepts "Float" "main = 1.5e3 +. -2.0e-3 *. 6.02214076e23");
+            (accepts "Float" "main : Float = 1.5e3 + -2.0e-3 * 6.02214076e23");
           test_case "a decimal with an exponent is not an Int" `Quick
             (rejects
-               "1:8: `+` needs an Int on each side, but this is a Rational or \
-                Float"
-               "main = 2.0e3 + 1");
+               "1:14: `main` is annotated as an Int, but its definition is a \
+                Rational or Float"
+               "main : Int = 2.0e3 + 1");
           test_case "negation" `Quick (accepts "Int" "main = -(1 + 2)");
           test_case "float negation" `Quick
-            (accepts "Float" "x : Float = 1.5\nmain = -.x");
-          test_case "dotted minus on a float literal" `Quick
-            (accepts "Float" "main = -.1.5");
+            (accepts "Float" "x : Float = 1.5\nmain = -x");
+          test_case "a negative decimal in a Float context" `Quick
+            (accepts "Float" "main : Float = -1.5");
           test_case "a negative decimal defaults to Rational" `Quick
             (accepts "Rational" "main = -1.5");
           test_case "negative float literal in float arithmetic" `Quick
-            (accepts "Float" "main = 2.0 *. -1.5 +. -0.5");
+            (accepts "Float" "main : Float = 2.0 * -1.5 + -0.5");
           test_case "negative float literal under a power" `Quick
-            (accepts "Float" "main = -2.0 ^. 2.0");
+            (accepts "Float" "main : Float = -2.0 ^ 2");
           test_case "comparison of ints" `Quick (accepts "Bool" "main = 1 < 2");
           test_case "comparison of floats" `Quick
             (accepts "Bool" "x : Float = 1.0\nmain = x >= 2.0");
@@ -1808,16 +1815,16 @@ let () =
             (accepts "Bool" "main = True and not False or False");
           test_case "xor is an ordinary name" `Quick
             (accepts "Bool" "fun xor(a, b) = a /= b\nmain = xor(True, False)");
-          test_case "int operator on a bool" `Quick
-            (rejects "1:12: `+` needs an Int on each side, but this is a Bool"
+          test_case "arithmetic on a bool" `Quick
+            (rejects "1:12: `+` needs a number, but this is a Bool"
                "main = 1 + True");
-          test_case "int operator on a decimal" `Quick
+          test_case "a decimal beside an Int" `Quick
             (rejects
-               "1:12: `+` needs an Int on each side, but this is a Rational or \
-                Float"
-               "main = 1 + 2.5");
-          test_case "float operator on an integer literal" `Quick
-            (accepts "Float" "main = 1.5 *. 2");
+               "2:12: `+` needs two numbers of the same type, but the left \
+                side is an Int and the right side is a Rational or Float"
+               "n = 1\nmain = n + 2.5");
+          test_case "arithmetic on a decimal and an integer literal" `Quick
+            (accepts "Rational" "main = 1.5 * 2");
           test_case "boolean operator on an int" `Quick
             (rejects
                "1:8: `and` needs a Bool on each side, but this is a number"
@@ -1825,13 +1832,13 @@ let () =
           test_case "not on an int" `Quick
             (rejects "1:12: `not` needs a Bool, but this is a number"
                "main = not 1");
-          test_case "minus on a float that is not a literal" `Quick
-            (rejects "2:9: `-` needs an Int, but this is a Float"
-               "x : Float = 1.5\nmain = -x");
+          test_case "minus on a non-numeric value" `Quick
+            (rejects "1:9: `-` needs a number, but this is a Bool"
+               "main = -True");
           test_case "minus on a parenthesized decimal" `Quick
             (accepts "Rational" "main = -(1.5)");
           test_case "float minus on an integer literal" `Quick
-            (accepts "Float" "main = -.1");
+            (accepts "Float" "main : Float = -1");
           test_case "equality across types" `Quick
             (rejects
                "1:13: `==` compares two values of the same type, but the left \
@@ -1857,55 +1864,56 @@ let () =
                "1:8: `mod` needs an Int on each side, but this is a Rational \
                 or Float"
                "main = 7.5 mod 2.0");
-          test_case "int power on a decimal" `Quick
+          test_case "a decimal exponent isn't an Int" `Quick
             (rejects
-               "1:8: `^` needs an Int on each side, but this is a Rational or \
+               "1:14: `^` needs an Int exponent, but this is a Rational or \
                 Float"
-               "main = 2.0 ^ 3");
+               "main = 2.0 ^ 3.0");
           test_case "float power with an integer literal" `Quick
-            (accepts "Float" "main = 2.0 ^. 3");
+            (accepts "Float" "main : Float = 2.0 ^ 3");
+          test_case "rational power with a negative exponent" `Quick
+            (accepts "Rational" "main = 2.0 ^ -3");
+          test_case "exact division on integer literals" `Quick
+            (accepts "Rational" "main = 7 / 2");
           test_case "float division on integer literals" `Quick
             (accepts "Float" "main = 7 /. 2");
         ] );
       ( "hints",
         [
-          test_case "a point leaves exact and floating arithmetic open" `Quick
-            (hints
-               "use `Rational.add(…)` for exact arithmetic or `+.` for Floats"
-               "main = 1.5 + 2.5");
-          test_case "a Rational needs a named operation" `Quick
-            (hints "use `Rational.multiply(…)` for Rationals"
-               "price = 1.5\nmain = price * 2");
-          test_case "negating a Rational value" `Quick
-            (hints "use `Rational.negate(…)` to negate a Rational"
-               "price = 1.5\nmain = -price");
+          test_case "a rational and an integer value" `Quick
+            (hints "convert this Int with `Int.to_rational(…)`"
+               "price = 1.5\nn = 2\nmain = price * n");
+          test_case "an integer value on the left" `Quick
+            (hints "convert this Int with `Int.to_rational(…)`"
+               "price = 1.5\nn = 2\nmain = n * price");
+          test_case "keep a decimal exact beside an integer value" `Quick
+            (hints "convert this Int with `Int.to_rational(…)`"
+               "count = 3\nmain = count * 19.99");
+          test_case "a Float result doesn't select approximate division" `Quick
+            (hints "`/` gives a Rational; use `/.` for a Float"
+               "main : Float = 1 / 3");
           test_case "a literal with a point can't be an Int" `Quick
             (hints
                "a decimal point requires `Rational` or `Float`, even for a \
                 whole number"
                "main : Int = 2.0");
-          test_case "points to the int operator and Int.to_float" `Quick
-            (hints
-               "`*.` works on Floats; use `*` for Ints, or convert this Int \
-                with `Int.to_float(…)`"
-               "n = 2\nmain = 1.5 *. n");
-          test_case "points to float division" `Quick
-            (hints "`div` works on Ints; use `/.` for Floats"
+          test_case "points to Int.to_float" `Quick
+            (hints "convert this Int with `Int.to_float(…)`"
+               "n = 2\nx : Float = 1.5\nmain = x * n");
+          test_case "both divisions allow decimal literals" `Quick
+            (hints "use `/` for an exact quotient or `/.` for a Float"
                "main = 7.0 div 2.0");
-          test_case "points to int division" `Quick
-            (hints
-               "`/.` works on Floats; use `div` for Ints, or convert this Int \
-                with `Int.to_float(…)`"
-               "n = 7\nmain = n /. 2");
-          test_case "points to float power" `Quick
-            (hints "`^` works on Ints; use `^.` for Floats" "main = 2.0 ^ 3");
-          test_case "suggests float negation" `Quick
-            (hints "use `-.` to negate a Float" "x : Float = 1.5\nmain = -x");
-          test_case "suggests int negation" `Quick
-            (hints
-               "use `-` to negate an Int, or convert this Int with \
-                `Int.to_float(…)`"
-               "n = 1\nmain = -.n");
+          test_case "only approximate division takes a Float" `Quick
+            (hints "use `/.` for a floating-point quotient"
+               "x : Float = 7\nmain = x div 2");
+          test_case "an approximate exponent needs Float.pow" `Quick
+            (hints "use `Float.pow(…)` for a Float exponent" "main = 2 ^ 0.5");
+          test_case "no exact division of a Float" `Quick
+            (hints "use `/.` for division with a Float"
+               "x : Float = 7\nmain = 1 / x");
+          test_case "suggest strengthening a numeric promise" `Quick
+            (hints "replace `a : Numeric` with `a : Exact`"
+               "fun half(x : a) : Rational where a : Numeric = x / 2\nmain = 1");
           test_case "suggests Int.to_float for an argument" `Quick
             (hints "convert this Int with `Int.to_float(…)`"
                "fun half(x : Float) : Float = x /. 2.0\nn = 3\nmain = half(n)");
@@ -3301,7 +3309,7 @@ main = 0|});
           test_case "a body that is not a Bool" `Quick
             (rejects
                "1:15: `big?` ends in `?`, so it returns a Bool, but its body \
-                is an Int"
+                is a number"
                "fun big?(n) = n + 1\nmain = 1");
           test_case "a body that is not a Bool gets a hint" `Quick
             (hints
@@ -3344,7 +3352,7 @@ main = 0|});
                 fun even?(n) = if n == 0 then True else odd?(n - 1)\n\
                 fun odd?(n) = if n == 0 then False else even?(n - 1)");
           test_case "a use that takes its result for something else" `Quick
-            (rejects "1:16: `+` needs an Int on each side, but this is a Bool"
+            (rejects "1:16: `+` needs a number, but this is a Bool"
                "fun f(n) = n + positive?(n)\nfun positive?(n) = n > 0\nmain = 1");
           test_case "generic, with a constraint" `Quick
             (has_signature "same?" "fun same?(a : t, b : t) : Bool where t : Eq"
@@ -3359,7 +3367,7 @@ main = 0|});
           test_case "in a let block, with a body that is not a Bool" `Quick
             (rejects
                "1:28: `small?` ends in `?`, so it returns a Bool, but its body \
-                is an Int"
+                is a number"
                "main = let fun small?(n) = n + 10 in small?(1)");
           test_case "a function without one can return a Bool too" `Quick
             (has_signature "is_even" "fun is_even(n : Int) : Bool"
@@ -3481,8 +3489,8 @@ main = 0|});
                (twice ^ "main = twice(1, 2)"));
           test_case "a function where a number is needed" `Quick
             (rejects
-               "2:12: `+` needs an Int on each side, but this is a function of \
-                type `(Int) -> Int`"
+               "2:12: `+` needs a number, but this is a function of type \
+                `(Int) -> Int`"
                (square ^ "main = 1 + square"));
           test_case "returning something that is not the declared function"
             `Quick
@@ -3524,7 +3532,7 @@ main = 0|});
                "fun f(x : Int) : Int = x(1)\nmain = f(1)");
           test_case "calling a parenthesized value" `Quick
             (rejects
-               "1:8: this is an Int, not a function, so it cannot be called"
+               "1:8: this is a number, not a function, so it cannot be called"
                "main = (1 + 2)(3)");
         ] );
       ( "anonymous functions",
@@ -3607,26 +3615,26 @@ main = 0|});
             (rejects "2:27: this is a function, but an Int is expected here"
                (twice ^ "main = twice(fn (a) -> a, fn (b) -> b)"));
           test_case "a type error inside the body" `Quick
-            (rejects "2:28: `+` needs an Int on each side, but this is a Bool"
+            (rejects "2:28: `+` needs a number, but this is a Bool"
                (twice ^ "main = twice(fn (x) -> x + True, 5)"));
         ] );
       ( "inference",
         [
-          test_case "from an int operator" `Quick
-            (has_type "double" "(Int) -> Int"
+          test_case "from multiplication" `Quick
+            (has_signature "double" "fun double(x : a) : a where a : Numeric"
                "fun double(x) = x * 2\nmain = double(4)");
-          test_case "from a float operator" `Quick
-            (has_type "half" "(Float) -> Float"
+          test_case "from approximate division" `Quick
+            (has_signature "half" "fun half(x : a) : Float where a : Numeric"
                "fun half(x) = x /. 2.0\nmain = half(1.0)");
           test_case "from a boolean operator" `Quick
             (has_type "neither" "(Bool, Bool) -> Bool"
                "fun neither(a, b) = not a and not b\nmain = neither(True, True)");
           test_case "from a prefix minus" `Quick
-            (has_type "negate" "(Int) -> Int"
+            (has_signature "negate" "fun negate(x : a) : a where a : Numeric"
                "fun negate(x) = -x\nmain = negate(1)");
-          test_case "from a dotted prefix minus" `Quick
+          test_case "from a negated Float result" `Quick
             (has_type "negate" "(Float) -> Float"
-               "fun negate(x) = -.x\nmain = negate(1.5)");
+               "fun negate(x) : Float = -x\nmain = negate(1.5)");
           test_case "from a call" `Quick
             (has_type "widen" "(Int) -> Float"
                "fun widen(n) = Int.to_float(n)\nmain = widen(1)");
@@ -3639,11 +3647,12 @@ main = 0|});
           test_case "no parameters" `Quick
             (has_type "one" "() -> a" "fun one() = 1\nmain = one()");
           test_case "a function that returns an fn" `Quick
-            (has_type "adder" "(Int) -> (Int) -> Int"
+            (has_signature "adder"
+               "fun adder(n : a) : (a) -> a where a : Numeric"
                "fun adder(n) = fn (x) -> x + n\nmain = adder(1)(2)");
           test_case "only some parameters annotated" `Quick
             (has_type "scale" "(Float, Float) -> Float"
-               "fun scale(a : Float, b) = a *. b\nmain = scale(1.0, 2.0)");
+               "fun scale(a : Float, b) = a * b\nmain = scale(1.0, 2.0)");
           test_case "only the return type annotated" `Quick
             (has_type "same" "(Int) -> Int"
                "fun same(x) : Int = x\nmain = same(1)");
@@ -3651,16 +3660,19 @@ main = 0|});
             (has_type "is_big" "(Int) -> Bool"
                "fun is_big(n : Int) = n > 100\nmain = is_big(1)");
           test_case "recursion" `Quick
-            (has_type "factorial" "(Int) -> Int"
+            (has_signature "factorial"
+               "fun factorial(n : a) : a where a : Numeric, a : Comparable"
                "fun factorial(n) = if n <= 1 then 1 else n * factorial(n - 1)\n\
                 main = factorial(5)");
           test_case "mutual recursion in any order" `Quick
-            (has_type "is_odd" "(Int) -> Bool"
+            (has_signature "is_odd"
+               "fun is_odd(n : a) : Bool where a : Numeric, a : Eq"
                "main = is_even(10)\n\
                 fun is_even(n) = if n == 0 then True else is_odd(n - 1)\n\
                 fun is_odd(n) = if n == 0 then False else is_even(n - 1)");
           test_case "a local function and a local value" `Quick
-            (has_type "sum_of_squares" "(Int, Int) -> Int"
+            (has_signature "sum_of_squares"
+               "fun sum_of_squares(a : a, b : a) : a where a : Numeric"
                "fun sum_of_squares(a, b) =\n\
                \  let\n\
                \    fun square(n) = n * n\n\
@@ -3671,21 +3683,23 @@ main = 0|});
           test_case "the example program" `Quick (accepts "Int" example);
           test_case "an annotation still has to match" `Quick
             (rejects
-               "1:19: `f` is declared to return a Bool, but its body is an Int"
+               "1:19: `f` is declared to return a Bool, but its body is a \
+                number"
                "fun f(x) : Bool = x + 1\nmain = 1");
           test_case "an inferred type is checked where the function is used"
             `Quick
             (rejects
-               "2:15: argument 1 of `double` must be an Int, but this is a \
-                Rational or Float"
-               "fun double(x) = x * 2\nmain = double(1.5)");
+               "2:15: argument 1 of `double` must be a number, but this is a \
+                Bool"
+               "fun double(x) = x * 2\nmain = double(True)");
           test_case "an inferred type keeps the conversion hint" `Quick
             (hints
                "convert this Float with `Float.round(…)`, `Float.floor(…)`, \
                 `Float.ceiling(…)` or `Float.truncate(…)`"
-               "fun double(x) = x * 2\nf : Float = 1.5\nmain = double(f)");
+               "fun halve(x) = x div 2\nf : Float = 1.5\nmain = halve(f)");
           test_case "an inferred return type is checked where it is used" `Quick
-            (rejects "2:17: `and` needs a Bool on each side, but this is an Int"
+            (rejects
+               "2:17: `and` needs a Bool on each side, but this is a number"
                "fun double(x) = x * 2\nmain = True and double(1)");
           test_case "wrong number of arguments for an inferred function" `Quick
             (rejects "2:8: `double` takes 1 argument, but this call passes 2"
@@ -3734,7 +3748,8 @@ main = 0|});
                 main = 1");
           test_case "functions that call each other are generic afterwards"
             `Quick
-            (has_type "pong" "(a, Int) -> a"
+            (has_signature "pong"
+               "fun pong(x : a, n : b) : a where b : Numeric, b : Eq"
                "fun ping(x, n) = if n == 0 then x else pong(x, n - 1)\n\
                 fun pong(x, n) = ping(x, n)\n\
                 main = if ping(True, 1) then pong(1, 1) else 0");
@@ -3778,12 +3793,13 @@ main = 0|});
                "1:33: argument 1 of `f` must be a Bool, but this is a number"
                "fun both(f) = if f(True) then f(1) else 0\nmain = 1");
           test_case "the types of two uses do not mix" `Quick
-            (rejects "2:8: `+` needs an Int on each side, but this is a Bool"
+            (rejects "2:8: `+` needs a number, but this is a Bool"
                (identity ^ "main = identity(True) + identity(1)"));
           test_case "a generic function still checks its arguments together"
             `Quick
             (rejects
-               "2:31: argument 2 of `apply` must be an Int, but this is a Bool"
+               "2:31: argument 2 of `apply` must be a number, but this is a \
+                Bool"
                (apply ^ "main = apply(fn (x) -> x + 1, True)"));
           test_case "an fn with too many parameters for a generic function"
             `Quick
@@ -3812,14 +3828,10 @@ main = 0|});
             (has_type "never" "(Int) -> a"
                "fun never(n : Int) : a = never(n)\nmain = 1");
           test_case "are a promise" `Quick
-            (rejects
-               "1:20: `+` needs an Int on each side, but this is a value of \
-                type `a`"
+            (rejects "1:20: `+` needs `a : Numeric`"
                "fun f(x : a) : a = x + 1\nmain = f(1)");
           test_case "that the hint explains" `Quick
-            (hints
-               "`a` is a type variable of `f`, so it can stand for any type; \
-                write `Int` instead of `a` if it is always an Int"
+            (hints "add `where a : Numeric` to the signature of `f`"
                "fun f(x : a) : a = x + 1\nmain = f(1)");
           test_case "are a promise about the result too" `Quick
             (rejects
@@ -3955,12 +3967,14 @@ main = 0|});
             (has_type "max" "(Float, Float) -> Float"
                "fun max(a, b : Float) = if a > b then a else b\n\
                 main = max(1.0, 2.0)");
-          test_case "of something an operator settles" `Quick
-            (has_type "f" "(Int, Int) -> Bool"
+          test_case "of something an operator constrains" `Quick
+            (has_signature "f"
+               "fun f(x : a, y : a) : Bool where a : Numeric, a : Comparable"
                "fun f(x, y) = -x < -y\nmain = f(1, 2)");
-          test_case "of something the other side settles" `Quick
-            (has_type "f" "(Float, Float) -> Bool"
-               "fun f(x, y) = x <= y +. 1.0\nmain = f(1.0, 2.0)");
+          test_case "of something the other side constrains" `Quick
+            (has_signature "f"
+               "fun f(x : a, y : a) : Bool where a : Fractional, a : Comparable"
+               "fun f(x, y) = x <= y + 1.0\nmain = f(1.0, 2.0)");
           test_case "of something settled later in the declaration" `Quick
             (accepts "Bool" (apply ^ "main = apply(fn (x) -> x < x, 2)"));
           test_case "of something the surrounding function constrains" `Quick
@@ -4124,7 +4138,7 @@ main = 0|});
           test_case "a recursive call without its arguments" `Quick
             (rejects
                "1:40: this would need a type that contains itself: `a` would \
-                have to be `(Int) -> a`"
+                have to be `(b) -> a`"
                "fun loop(n) = if n == 0 then loop else loop(n - 1)\nmain = 1");
           test_case "gets a hint" `Quick
             (hints
@@ -4136,7 +4150,7 @@ main = 0|});
       ( "types settled by an earlier use",
         [
           test_case "a parameter used as two types" `Quick
-            (rejects "1:22: `+` needs an Int on each side, but this is a Bool"
+            (rejects "1:22: `+` needs a number, but this is a Bool"
                "fun f(x) = if x then x + 1 else 0\nmain = 1");
           test_case "a parameter used as two types gets a hint" `Quick
             (hints
@@ -4145,7 +4159,7 @@ main = 0|});
                "fun f(x) = if x then x + 1 else 0\nmain = 1");
           test_case "the left operand is settled before the right one" `Quick
             (rejects
-               "1:16: `x` is an Int, not a function, so it cannot be called"
+               "1:16: `x` is a number, not a function, so it cannot be called"
                "fun f(x) = x + x(1)\nmain = 1");
           test_case "a parameter called in two ways" `Quick
             (hints
@@ -4175,12 +4189,12 @@ main = 0|});
             (has_no_hint
                "fun f(x : Bool) = if x then x and 1 else False\nmain = 1");
           test_case "a more specific hint wins" `Quick
-            (hints "`+` works on Ints; use `+.` for Floats"
-               "fun f(x) = x +. 1.0 + x\nmain = 1");
+            (hints "`+` works on numbers; use `<>` to join Strings"
+               "fun f(x) = let y = String.length(x) in x + y\nmain = 1");
           test_case "a return type settled by a recursive call" `Quick
             (rejects
-               "1:12: `f` is used as if it returned an Int, but its body is a \
-                Bool"
+               "1:12: `f` is used as if it returned a number, but its body is \
+                a Bool"
                "fun f(n) = let k = f(n) + 1 in True\nmain = 1");
           test_case "a return type settled by a recursive call gets a hint"
             `Quick
@@ -4190,7 +4204,7 @@ main = 0|});
                 the use that disagrees is reported instead"
                "fun f(n) = let k = f(n) + 1 in True\nmain = 1");
           test_case "with the return type written, the use is reported" `Quick
-            (rejects "1:27: `+` needs an Int on each side, but this is a Bool"
+            (rejects "1:27: `+` needs a number, but this is a Bool"
                "fun f(n) : Bool = let k = f(n) + 1 in True\nmain = 1");
         ] );
       ( "order of checking",
@@ -4198,17 +4212,15 @@ main = 0|});
           test_case "a function can be used above its definition" `Quick
             (accepts "Int" "main = double(2)\nfun double(x) = x * 2");
           test_case "a function's own mistake comes before its misuse" `Quick
-            (rejects
-               "2:16: `+` needs an Int on each side, but this is a Rational or \
-                Float"
-               "main = f(True)\nfun f(x) = x + 1.5");
+            (rejects "2:16: `+` needs a number, but this is a Bool"
+               "main = f(True)\nfun f(x) = x + False");
           test_case "a misuse is reported where the function is used" `Quick
             (rejects
-               "1:10: argument 1 of `f` must be an Int, but this is a Bool"
+               "1:10: argument 1 of `f` must be a number, but this is a Bool"
                "main = f(True)\nfun f(x) = x + 1");
           test_case "a function that uses a value defined below it" `Quick
             (has_type "next" "() -> Float"
-               "fun next() = base +. 1.0\nmain = next()\nbase : Float = 2.0");
+               "fun next() = base + 1.0\nmain = next()\nbase : Float = 2.0");
           test_case "a chain of functions in reverse order" `Quick
             (has_signature "a"
                "fun a(x : a) : Bool where a : Numeric, a : Comparable"
@@ -4255,7 +4267,8 @@ main = 0|});
                (clock ^ "main = List.map([], fn (n) -> now() + n)"));
           test_case "list, option and result pass on independent requirements"
             `Quick
-            (has_signature "go" "fun go() uses Dice, Time : Result<Int, Int>"
+            (has_signature "go"
+               "fun go() uses Dice, Time : Result<a, Int> where a : Numeric"
                (clock_and_dice
               ^ "fun go() = let v = [1] |> List.first() |> Option.map(fn (n) \
                  -> n + now()) in Err(Option.with_default(v, ~fallback = 0)) \
@@ -4607,7 +4620,8 @@ main = use(Box(job = now))|}
                ));
           test_case "a handler in a recursive definition" `Quick
             (has_signature "go"
-               "fun go(n : Int, job : () uses Time, e -> a) uses e : a"
+               "fun go(n : a, job : () uses Time, e -> b) uses e : b where a : \
+                Numeric, a : Eq"
                (clock
               ^ "fun go(n, job) = handle if n == 0 then job() else go(n - 1, \
                  job) with | now() -> 0 end\n\
@@ -4701,7 +4715,8 @@ main = 0|}
                ));
           test_case "a local function can close over the current state" `Quick
             (has_signature "store"
-               "fun store(job : () uses e -> Int) : Pair<Int, () uses e -> Int>"
+               "fun store(job : () uses e -> a) : Pair<Int, () uses e -> a> \
+                where a : Numeric"
                (clock
               ^ {|fun store(job) =
   handle now() with current = job
@@ -6040,7 +6055,7 @@ main = outer()|});
           test_case "a field read can start waiting before its owner is known"
             `Quick
             (has_signature "outer"
-               "fun outer(f : Box<() uses e -> Int>) uses e : Int"
+               "fun outer(f : Box<() uses e -> a>) uses e : a where a : Numeric"
                "type Box<a> = Box(step : a)\n\
                 fun outer(f) = let fun get(box) = let n = box.step() t = if \
                 True then box else f in n + 1 in get(f)\n\
@@ -6079,7 +6094,9 @@ main = outer(Box(step = fn () -> 1))|}
                 main = 0");
           test_case "a whole recursive group before either is generalized"
             `Quick
-            (has_signature "go" "fun go(f : () uses e -> a, n : Int) uses e : a"
+            (has_signature "go"
+               "fun go(f : () uses e -> a, n : b) uses e : a where b : \
+                Numeric, b : Eq"
                "fun go(f,n) = step(f,n)\n\
                 fun step(f,n) = if n == 0 then f() else go(f,n-1)\n\
                 main = 0");
@@ -6143,7 +6160,9 @@ main = outer(Box(step = fn () -> 1))|}
           test_case "come in source order, values included" `Quick
             (signatures
                [
-                 "main : Float"; "fun half(x : Float) : Float"; "limit : Float";
+                 "main : Float";
+                 "fun half(x : a) : Float where a : Numeric";
+                 "limit : Float";
                ]
                "main = half(limit)\nfun half(x) = x /. 2.0\nlimit : Float = 3.0");
           test_case "keep the names of type variables" `Quick
@@ -6194,7 +6213,11 @@ main = outer(Box(step = fn () -> 1))|}
                  main = swap(Both(1, 2.5))"));
           test_case "a value that holds a function" `Quick
             (signatures
-               [ "fun inc(n : Int) : Int"; "next : (Int) -> Int"; "main : Int" ]
+               [
+                 "fun inc(n : a) : a where a : Numeric";
+                 "next : (Int) -> Int";
+                 "main : Int";
+               ]
                "fun inc(n) = n + 1\nnext = inc\nmain = next(1)");
           test_case "can be checked as they are printed" `Quick
             (signatures
@@ -6740,8 +6763,8 @@ main = outer(Box(step = fn () -> 1))|}
                "main = True(1)");
           test_case "a constructor that was not given its arguments" `Quick
             (rejects
-               "2:8: `+` needs an Int on each side, but this is a function of \
-                type `(Float) -> Shape`"
+               "2:8: `+` needs a number, but this is a function of type \
+                `(Float) -> Shape`"
                (shape_type ^ "main = Circle + 1"));
           test_case "a constructor that was not given its arguments is told so"
             `Quick
@@ -6876,16 +6899,16 @@ main = outer(Box(step = fn () -> 1))|}
             (has_type "area" "(Shape) -> Float"
                (named_shape_type
               ^ "fun area(shape) = match shape with\n\
-                \  | Circle(radius = r) -> 3.0 *. r *. r\n\
-                \  | Rectangle(width = w, height = h) -> w *. h\n\
+                \  | Circle(radius = r) -> 3.0 * r * r\n\
+                \  | Rectangle(width = w, height = h) -> w * h\n\
                 \  end\n\
                  main = 1"));
           test_case "a field on its own gives its value that name" `Quick
             (has_type "area" "(Shape) -> Float"
                (named_shape_type
               ^ "fun area(shape) = match shape with\n\
-                \  | Circle(radius) -> 3.0 *. radius *. radius\n\
-                \  | Rectangle(width, height) -> width *. height\n\
+                \  | Circle(radius) -> 3.0 * radius * radius\n\
+                \  | Rectangle(width, height) -> width * height\n\
                 \  end\n\
                  main = 1"));
           test_case "a field that is not used" `Quick
@@ -7132,7 +7155,7 @@ main = outer(Box(step = fn () -> 1))|}
                (point_type
               ^ "x : Float = 1.0\n\
                  fun f(point) = match point with | Point(x = other, y) -> \
-                 other +. y +. x end\n\
+                 other + y + x end\n\
                  main = 1"));
           test_case "a numeric pattern inside a Float field" `Quick
             (accepts "Int"
@@ -7213,7 +7236,7 @@ main = outer(Box(step = fn () -> 1))|}
           test_case "of what a function returns" `Quick
             (accepts "Float"
                (point_type
-              ^ "fun at(x, y) = Point(x, y)\nmain = at(1.0, 2.0).x +. 1.0"));
+              ^ "fun at(x, y) = Point(x, y)\nmain = at(1.0, 2.0).x + 1.0"));
           test_case "of a field" `Quick
             (has_signature "left" "fun left(line : Line) : Float"
                (point_type
@@ -7240,8 +7263,7 @@ main = outer(Box(step = fn () -> 1))|}
           test_case "a field takes no name from the file" `Quick
             (has_signature "f" "fun f(x : Point) : Float"
                (point_type
-              ^ "y : Float = 1.0\nfun f(x : Point) = x.x +. x.y +. y\nmain = 1"
-               ));
+              ^ "y : Float = 1.0\nfun f(x : Point) = x.x + x.y + y\nmain = 1"));
           test_case "in an anonymous function whose parameter is known" `Quick
             (has_signature "names"
                "fun names(users : List<User>) : List<String>"
@@ -7277,7 +7299,7 @@ main = outer(Box(step = fn () -> 1))|}
                  main = 1"));
           test_case "the type of the field is known from then on" `Quick
             (has_signature "total" "fun total(point : Point) : Float"
-               (point_type ^ "fun total(point) = point.x +. point.y\nmain = 1"));
+               (point_type ^ "fun total(point) = point.x + point.y\nmain = 1"));
           test_case "a generic type" `Quick
             (has_signature "value_of" "fun value_of(box : Box<a>) : a"
                (box_type ^ "fun value_of(box) = box.value\nmain = 1"));
@@ -7312,7 +7334,7 @@ main = outer(Box(step = fn () -> 1))|}
             (rejects
                "2:19: the field `x` of `Point` is a Float, but it is used here \
                 as an Int"
-               (point_type ^ "fun next(point) = point.x + 1\nmain = 1"));
+               (point_type ^ "fun next(point) = point.x div 1\nmain = 1"));
           test_case "a value that turns out to be something else" `Quick
             (rejects "2:41: `it` is a number, not a record"
                (point_type
@@ -7361,7 +7383,9 @@ main = outer(Box(step = fn () -> 1))|}
               ^ "main = (fn (it) -> it.name)(Company(name = \"Acme\", count = \
                  1))"));
           test_case "a function of the same group" `Quick
-            (has_signature "first" "fun first(it : Company, n : Int) : String"
+            (has_signature "first"
+               "fun first(it : Company, n : a) : String where a : Numeric, a : \
+                Eq"
                (user_type ^ company_type
               ^ "fun first(it, n) = if n == 0 then it.name else second(it, n - \
                  1)\n\
@@ -7643,7 +7667,7 @@ main = outer(Box(step = fn () -> 1))|}
                  main = 1"));
           test_case "it is not generic in the type of a field that waits" `Quick
             (rejects
-               "7:21: `<>` needs a String on each side, but this is an Int"
+               "7:21: `<>` needs a String on each side, but this is a number"
                (box_type ^ pair_type
               ^ "fun both(box) =\n\
                 \  let\n\
@@ -7679,7 +7703,7 @@ main = outer(Box(step = fn () -> 1))|}
             (has_signature "moved"
                "fun moved(point : Point, dx : Float) : Point"
                (point_type
-              ^ "fun moved(point, dx) = Point(..point, x = point.x +. dx)\n\
+              ^ "fun moved(point, dx) = Point(..point, x = point.x + dx)\n\
                  main = 1"));
           test_case "a name on its own" `Quick
             (has_signature "at_x" "fun at_x(point : Point, x : Float) : Point"
@@ -7979,7 +8003,7 @@ main = outer(Box(step = fn () -> 1))|}
             (accepts "String"
                (pad_function ^ "main = pad(\"7\", ~width = 3, ~fill = \"0\")"));
           test_case "a signature is printed with its tildes" `Quick
-            (has_signature "add" "fun add(a : Int, ~to : Int) : Int"
+            (has_signature "add" "fun add(a : a, ~to : a) : a where a : Numeric"
                "fun add(a, ~to) = a + to\nmain = 1");
           test_case "a name is no part of the type" `Quick
             (has_type "pad" "(String, Int, String) -> String"
@@ -8010,7 +8034,9 @@ main = outer(Box(step = fn () -> 1))|}
                "fun area(~width, ~height) = width * height\n\
                 main = area(~width = 2, ~height = 3)");
           test_case "a function that calls itself" `Quick
-            (has_signature "count" "fun count(n : Int, ~up_to : Int) : Int"
+            (has_signature "count"
+               "fun count(n : a, ~up_to : a) : a where a : Numeric, a : \
+                Comparable"
                "fun count(n, ~up_to) = if n >= up_to then n else count(n + 1, \
                 ~up_to)\n\
                 main = count(0, ~up_to = 3)");
@@ -8341,7 +8367,7 @@ main = outer(Box(step = fn () -> 1))|}
                 main = 1");
           test_case "a function that calls itself through a pipe" `Quick
             (has_signature "count"
-               "fun count(list : List<a>, so_far : Int) : Int"
+               "fun count(list : List<a>, so_far : b) : b where b : Numeric"
                "fun count(list, so_far) =\n\
                \  match list with\n\
                \  | [] -> so_far\n\
@@ -8485,7 +8511,7 @@ main = outer(Box(step = fn () -> 1))|}
             `Quick
             (rejects
                "2:8: the value before a `|>` is the first argument of this \
-                function, which must be an Int, but this is a String"
+                function, which must be a number, but this is a String"
                "fun adder(n) = fn (x) -> x + n\nmain = \"a\" |> adder(3)()");
           test_case "a step that does not take what the one before it gives"
             `Quick
@@ -8567,15 +8593,15 @@ main = outer(Box(step = fn () -> 1))|}
                (shape_type
               ^ "fun area(shape) =\n\
                 \  match shape with\n\
-                \  | Circle(r) -> 3.0 *. r *. r\n\
-                \  | Rectangle(w, h) -> w *. h\n\
+                \  | Circle(r) -> 3.0 * r * r\n\
+                \  | Rectangle(w, h) -> w * h\n\
                 \  end\n\
                  main = 1"));
           test_case "has the type of its branches" `Quick
             (accepts "Int"
                (shape_type
               ^ "main = match Circle(1.0) with | Circle(r) -> Float.round(r) | \
-                 Rectangle(w, h) -> Float.round(w +. h) end"));
+                 Rectangle(w, h) -> Float.round(w + h) end"));
           test_case "on any expression" `Quick
             (accepts "Int" "main = match 1 + 2 with | x -> x + 1 end");
           test_case "a pattern says what is matched" `Quick
@@ -8583,8 +8609,8 @@ main = outer(Box(step = fn () -> 1))|}
                "fun f(o) = match o with | Some(x) -> x | None -> 0 end\n\
                 main = 1");
           test_case "the use of a name says what a constructor holds" `Quick
-            (has_type "f" "(Option<Float>) -> Float"
-               "fun f(o) = match o with | Some(x) -> x +. 1.0 | None -> 0.0 end\n\
+            (has_signature "f" "fun f(o : Option<a>) : a where a : Fractional"
+               "fun f(o) = match o with | Some(x) -> x + 1.0 | None -> 0.0 end\n\
                 main = 1");
           test_case "a function that matches is generic" `Quick
             (has_type "with_default" "(Option<a>, a) -> a"
@@ -8603,7 +8629,8 @@ main = outer(Box(step = fn () -> 1))|}
                "fun f(o) = match o with | Some(_) -> 1 | None -> 0 end\n\
                 main = f(Some(1.5)) + f(Some(True))");
           test_case "a recursive function over a recursive type" `Quick
-            (has_type "size" "(Tree<a>) -> Int"
+            (has_signature "size"
+               "fun size(tree : Tree<a>) : b where b : Numeric"
                (tree_type
               ^ "fun size(tree) =\n\
                 \  match tree with\n\
@@ -8707,7 +8734,7 @@ main = 0|});
             (accepts "Float"
                (pair_type
               ^ "main = match Both(1, 2.5) with | Both(n, x) -> \
-                 Int.to_float(n) +. x end"));
+                 Int.to_float(n) + x end"));
           test_case "a name is not in scope in the next branch" `Quick
             (rejects "1:50: there is no value named `x` in scope"
                "fun f(o) = match o with | Some(x) -> x | None -> x end\n\
@@ -8765,7 +8792,7 @@ main = 0|});
             `Quick
             (hints
                "`x` has no annotation, so its type comes from how it is used, \
-                and an earlier use made it an Int"
+                and an earlier use made it a number"
                "fun f(x) = let y = x + 1 in match x with | None -> y | _ -> 2 \
                 end\n\
                 main = 1");
@@ -9095,13 +9122,15 @@ main = 0|});
       ( "patterns in a let",
         [
           test_case "a pair is taken apart" `Quick
-            (has_signature "sum" "fun sum(pair : Pair<Int, Int>) : Int"
+            (has_signature "sum"
+               "fun sum(pair : Pair<a, a>) : a where a : Numeric"
                "fun sum(pair) = let Pair(a, b) = pair in a + b\nmain = 1");
           test_case "each name has the type of its part" `Quick
             (accepts "String"
                "main = let Pair(n, text) = Pair(1, \"one\") in text");
           test_case "the pattern says what the value is" `Quick
-            (has_signature "pick" "fun pick(pair : Pair<Bool, Int>) : Int"
+            (has_signature "pick"
+               "fun pick(pair : Pair<Bool, a>) : a where a : Numeric"
                "fun pick(pair) = let Pair(a, b) = pair in if a then b else b + 1\n\
                 main = 1");
           test_case "a type with one constructor that the program declares"
@@ -9113,11 +9142,12 @@ main = 0|});
           test_case "the data of a constructor by its names" `Quick
             (has_signature "norm" "fun norm(point : Point) : Float"
                "type Point = Point(x : Float, y : Float)\n\
-                fun norm(point) = let Point(x, y = up) = point in x *. x +. up \
-                *. up\n\
+                fun norm(point) = let Point(x, y = up) = point in x * x + up * \
+                up\n\
                 main = 1");
           test_case "a pattern inside a pattern" `Quick
-            (has_signature "f" "fun f(nested : Pair<Pair<Int, a>, Int>) : Int"
+            (has_signature "f"
+               "fun f(nested : Pair<Pair<a, b>, a>) : a where a : Numeric"
                "fun f(nested) = let Pair(Pair(a, _), c) = nested in a + c\n\
                 main = 1");
           test_case "a type with a parameter keeps it" `Quick
@@ -9140,16 +9170,17 @@ main = 0|});
                \  in\n\
                \  [a, b, c, d, total]");
           test_case "a local function uses the names" `Quick
-            (has_signature "f" "fun f(pair : Pair<Int, Int>) : Int"
+            (has_signature "f" "fun f(pair : Pair<a, a>) : a where a : Numeric"
                "fun f(pair) = let Pair(a, b) = pair fun add(n) = n + a in add(b)\n\
                 main = 1");
           test_case "an fn uses the names" `Quick
-            (has_signature "f" "fun f(pair : Pair<Int, Int>) : () -> Int"
+            (has_signature "f"
+               "fun f(pair : Pair<a, a>) : () -> a where a : Numeric"
                "fun f(pair) = let Pair(a, b) = pair in fn () -> a + b\nmain = 1");
           test_case "a field of a name from the pattern is read" `Quick
             (has_signature "f" "fun f(pair : Pair<Point, Float>) : Float"
                "type Point = Point(x : Float, y : Float)\n\
-                fun f(pair) = let Pair(point, n) = pair in point.x +. n\n\
+                fun f(pair) = let Pair(point, n) = pair in point.x + n\n\
                 main = 1");
           test_case "the value can be a read of a field" `Quick
             (has_signature "f" "fun f(line : Line) : Int"
@@ -9163,7 +9194,8 @@ main = 0|});
             (accepts "Int" "main = let Pair.Pair(a, b) = Pair(1, 2) in a + b");
           test_case "in a function that calls itself" `Quick
             (has_signature "go"
-               "fun go(pairs : List<Pair<Int, Int>>, total : Int) : Int"
+               "fun go(pairs : List<Pair<a, a>>, total : a) : a where a : \
+                Numeric"
                "fun go(pairs, total) =\n\
                \  match pairs with\n\
                \  | [] -> total\n\
@@ -9172,15 +9204,16 @@ main = 0|});
                \  end\n\
                 main = 1");
           test_case "a part that does not fit how it is used" `Quick
-            (rejects "1:64: `+` needs an Int on each side, but this is a String"
+            (rejects "1:64: `+` needs a number, but this is a String"
                "fun f(pair : Pair<Int, String>) = let Pair(a, b) = pair in a + b\n\
                 main = 1");
           test_case "a use that does not fit the parts" `Quick
             (rejects
-               "2:10: argument 1 of `f` must be a Pair<Int, Int>, but this is \
+               "3:10: argument 1 of `f` must be a Pair<Int, Int>, but this is \
                 a Pair<Int, Rational>"
                "fun f(pair) = let Pair(a, b) = pair in a + b\n\
-                main = f(Pair(1, 2.5))");
+                n = 1\n\
+                main = f(Pair(n, 2.5))");
           test_case "a name of a pattern has one type" `Quick
             (rejects
                "1:62: argument 1 of `same` must be a number, but this is a \
@@ -9199,7 +9232,7 @@ main = 0|});
           test_case "a value that the pattern does not take apart" `Quick
             (rejects
                "1:16: `Pair` is a constructor of `Pair`, but the value matched \
-                here is an Int"
+                here is a number"
                "fun f(n) = let Pair(a, b) = n + 1 in a + b\nmain = 1");
           test_case "too many parts" `Quick
             (rejects "1:19: `Pair` takes 2 arguments, but this pattern has 3"
@@ -9237,7 +9270,7 @@ main = 0|});
                 a number"
                "main = let assert 42 in True");
           test_case "even False doesn't excuse a type error" `Quick
-            (rejects "1:32: `+` needs an Int on each side, but this is a Bool"
+            (rejects "1:32: `+` needs a number, but this is a Bool"
                "main = let assert False in 1 + True");
           test_case "only the condition contributes requirements" `Quick
             (has_signature "keep"
@@ -9577,15 +9610,15 @@ main = 0|});
           test_case "a field on its own that a parameter is named after" `Quick
             (rejects "2:29: `x` is already defined"
                "type Point = Point(x : Float, y : Float)\n\
-                fun f(point, x) = let Point(x, y) = point in x +. y\n\
+                fun f(point, x) = let Point(x, y) = point in x + y\n\
                 main = 1");
           test_case "a field on its own gets the hint of a field" `Quick
             (hints "give the field's value another name, as in `x = other`"
                "type Point = Point(x : Float, y : Float)\n\
-                fun f(point, x) = let Point(x, y) = point in x +. y\n\
+                fun f(point, x) = let Point(x, y) = point in x + y\n\
                 main = 1");
           test_case "the same name in two blocks is two values" `Quick
-            (has_signature "f" "fun f(pair : Pair<Int, Int>) : Int"
+            (has_signature "f" "fun f(pair : Pair<a, a>) : a where a : Numeric"
                "fun f(pair) = (let Pair(a, _) = pair in a) + (let Pair(_, a) = \
                 pair in a)\n\
                 main = 1");
@@ -9597,15 +9630,15 @@ main = 0|});
                [ "fun norm(point : Point) : Float"; "main : Float" ]
                (with_points
                   "import Points exposing (Point(..))\n\
-                   fun norm(point) = let Point(x, y) = point in x *. x +. y *. y\n\
+                   fun norm(point) = let Point(x, y) = point in x * x + y * y\n\
                    main = norm(Point(x = 3.0, y = 4.0))"));
           test_case "a constructor with its module" `Quick
             (files_have_signatures
                [ "fun norm(point : Points.Point) : Float"; "main : Int" ]
                (with_points
                   "import Points\n\
-                   fun norm(point) = let Points.Point(x, y) = point in x *. x \
-                   +. y *. y\n\
+                   fun norm(point) = let Points.Point(x, y) = point in x * x + \
+                   y * y\n\
                    main = 1"));
           test_case "a constructor that the module keeps" `Quick
             (files_reject
@@ -9841,6 +9874,107 @@ main = 0|});
             (comparisons [ "== Int"; "== Bool" ]
                "fun f(a, b : Int) = a == b\nmain = f(1, 2) == True");
         ] );
+      ( "numeric operators",
+        [
+          test_case "generalize before defaulting, even without literals" `Quick
+            (signatures
+               [
+                 "fun square(x : a) : a where a : Numeric";
+                 "fun half(x : a) : Rational where a : Exact";
+                 "fun offset(x : a) : a where a : Exact";
+                 "empty : List<Int>";
+                 "exact : Bool";
+                 "approximate : Float";
+                 "main : Pair<Bool, Float>";
+               ]
+               {|fun square(x) = x * x
+fun half(x) = x / 2
+fun offset(x) = x + 9007199254740993
+empty = List.map([], square)
+exact = 0.1 + 0.2 == 0.3
+approximate : Float = 0.1 + 0.2
+main = Pair(exact, approximate)|});
+          test_case "one representation for arithmetic, independent divisors"
+            `Quick
+            (signatures
+               [
+                 "fun rise(x : a, n : Int) : a where a : Numeric";
+                 "fun subtract(x : a, y : a) : a where a : Numeric";
+                 "fun exact(x : a, y : b) : Rational where a : Exact, b : \
+                  Exact, b : Eq";
+                 "fun ratio(x : a, y : b) : Float where a : Numeric, b : \
+                  Numeric";
+                 "main : Pair<Rational, Float>";
+               ]
+               {|fun rise(x, n) = let assert n >= 0 in x ^ n
+fun subtract(x, y) = x - y
+fun exact(x, y) = let assert y /= 0 in x / y
+fun ratio(x, y) = x /. y
+main = Pair(exact(1, 1.5), ratio(1.5, 1))|});
+          test_case "an exact use strengthens numeric without losing fractional"
+            `Quick
+            (signatures
+               [
+                 "fun halves(x : a) : Pair<Rational, Float> where a : Exact";
+                 "fun step(x : a) : Pair<Rational, Float> where a : \
+                  Fractional, a : Exact";
+                 "main : Pair<Rational, Float>";
+               ]
+               {|fun halves(x) = Pair(x / 2, x /. 2)
+fun step(x) = halves(x + 0.5)
+main = step(1)|});
+          test_case "all three promises support arithmetic" `Quick
+            (accepts "Pair<Rational, Rational>"
+               {|fun squared(x : a) : a where a : Numeric = x * x
+fun neg(x : a) : a where a : Fractional = -x
+fun exact(x : a) : a where a : Exact = x + x
+main = Pair(squared(0.5), neg(exact(3)))|});
+          test_case "division doesn't require promotion" `Quick
+            (accepts "Pair<Pair<Rational, Rational>, Pair<Float, Float>>"
+               {|i = 1
+q = 1.0
+f : Float = 1
+main = Pair(Pair(i / q, q / i), Pair(i /. f, f /. q))|});
+          test_case "a wide integer narrows the promise" `Quick
+            (rejects
+               "1:47: this integer literal needs `a : Exact` because a Float \
+                can't represent it exactly"
+               "fun offset(x : a) : a where a : Numeric = x + 9007199254740993\n\
+                main = 1");
+          test_case "an existing quantity needs explicit conversion" `Quick
+            (rejects
+               "3:16: `*` needs two numbers of the same type, but the left \
+                side is a Rational and the right side is an Int"
+               "price = 1.5\nquantity = 2\nmain = price * quantity");
+          test_case "neither exact nor approximate values promote" `Quick
+            (rejects
+               "3:12: `-` needs two numbers of the same type, but the left \
+                side is a Rational and the right side is a Float"
+               "q = 1.0\nx : Float = 2\nmain = q - x");
+          test_case "two independent promises don't guarantee one type" `Quick
+            (rejects
+               "1:62: `+` needs two numbers of the same type, but the left \
+                side is a value of type `a` and the right side is a value of \
+                type `b`"
+               "fun f(x : a, y : b) : a where a : Numeric, b : Numeric = x + y\n\
+                main = 1");
+          test_case "a Float is never exact, even for an integral value" `Quick
+            (rejects "2:8: `/` needs an exact number, but this is a Float"
+               "f : Float = 2\nmain = f / 2");
+          test_case "a generic exact quotient rejects a Float too" `Quick
+            (rejects
+               "3:13: argument 1 of `half` must be an exact number, but this \
+                is a Float"
+               "fun half(x) = x / 2\nf : Float = 0.2\nmain = half(f)");
+          test_case "an annotated Float result doesn't change /" `Quick
+            (rejects
+               "1:16: `main` is annotated as a Float, but its definition is a \
+                Rational"
+               "main : Float = 1 / 3");
+          test_case "an exponent is an Int, not an independent number" `Quick
+            (rejects "3:12: `^` needs an Int exponent, but this is a Float"
+               "n = 2\nx : Float = 2\nmain = n ^ x");
+        ] );
       ( "numeric literals",
         [
           test_case "generalize functions, not their callers or values" `Quick
@@ -9865,7 +9999,7 @@ main : Pair<Float, Rational> = Pair(one(), wide())|});
             (accepts "Float" "main = let d = 0.1 r = Float.round(d) in d");
           test_case "each use of a local function chooses independently" `Quick
             (accepts "Pair<Rational, Float>"
-               "main = let fun x() = -1.25 in Pair(x(), x() /. 1)");
+               "main = let fun x() = -1.25 f : Float = x() in Pair(x(), f)");
           test_case "a local value cannot take two representations" `Quick
             (rejects
                "1:67: argument 1 of `Float.to_string` must be a Float, but \
@@ -10256,7 +10390,8 @@ main = Pair(zero(1), big(0.0))|});
                 \  end\n\
                  main = insert(insert(Leaf, 2.5), 1.5)"));
           test_case "functions that call each other" `Quick
-            (has_signature "odd" "fun odd(n : a, k : Int) : Bool where a : Eq"
+            (has_signature "odd"
+               "fun odd(n : a, k : b) : Bool where a : Eq, b : Numeric, b : Eq"
                "fun even(n, k) = if k == 0 then n == n else odd(n, k - 1)\n\
                 fun odd(n, k) = if k == 0 then False else even(n, k - 1)\n\
                 main = even(Some(1), 3)");
@@ -10755,7 +10890,7 @@ main = Pair(zero(1), big(0.0))|});
           test_case "the function has to fit the member" `Quick
             (rejects
                "2:27: to implement `Label` for `Int`, `text` must have type \
-                `(Int) -> String`, but it has type `(Int) -> Int`"
+                `(Int) -> String`, but it has type `(a) -> a`"
                (label_constraint
               ^ "implement Label for Int = text\nfun text(x) = x + 1\nmain=1"));
           test_case "the function needs more than was promised" `Quick
@@ -11821,7 +11956,7 @@ main = twice("a")|});
                "fun f(a, b) = a < b and a == \"\"\nmain = f(\"\", \"\")");
           test_case "an order that is settled later as one of Ints" `Quick
             (comparisons [ "< Int"; "== Int" ]
-               "fun f(a, b) = a < b and a + 0 == 0\nmain = f(1, 2)");
+               "fun f(a, b) = a < b and a div 1 == 0\nmain = f(1, 2)");
         ] );
       ( "string errors",
         [
@@ -11880,19 +12015,20 @@ x : Float = 1.5|});
             (hints "`<>` joins Strings; use `++` to append lists"
                "main = [1] <> [2]");
           test_case "+ on strings" `Quick
-            (rejects "1:8: `+` needs an Int on each side, but this is a String"
+            (rejects "1:8: `+` needs a number, but this is a String"
                {|main = "a" + "b"|});
           test_case "+ on strings is told about <>" `Quick
-            (hints "`+` works on Ints; use `<>` to join Strings"
+            (hints "`+` works on numbers; use `<>` to join Strings"
                {|main = "a" + "b"|});
           test_case "+ with a String on the right is told about <>" `Quick
-            (hints "`+` works on Ints; use `<>` to join Strings"
+            (hints "`+` works on numbers; use `<>` to join Strings"
                {|main = 1 + "a"|});
-          test_case "+. on strings is told about <>" `Quick
-            (hints "`+.` works on Floats; use `<>` to join Strings"
-               {|main = "a" +. "b"|});
+          test_case "a Float beside a String is told about <>" `Quick
+            (hints "`+` works on numbers; use `<>` to join Strings"
+               {|x : Float = 1.5
+main = x + "b"|});
           test_case "^ on strings, as in OCaml, is told about <>" `Quick
-            (hints "`^` works on Ints; use `<>` to join Strings"
+            (hints "`^` works on numbers; use `<>` to join Strings"
                {|main = "a" ^ "b"|});
           test_case "- on strings gets no hint" `Quick
             (has_no_hint {|main = "a" - "b"|});
@@ -12276,17 +12412,16 @@ x : Float = 1.5|});
                {|main = Float.round("2.5")|});
           test_case "a String literal that writes an Int beside an operator"
             `Quick
-            (rejects "1:8: `*` needs an Int on each side, but this is a String"
+            (rejects "1:8: `*` needs a number, but this is a String"
                "main = \"5\" * 2");
           test_case
             "such a literal beside an operator is told to drop the quotes"
             `Quick
             (hints "an Int is written without quotes: `5`" "main = \"5\" * 2");
-          test_case "any other String beside an operator of Ints gets no hint"
-            `Quick
+          test_case "any other String beside multiplication gets no hint" `Quick
             (has_no_hint "fun f(text : String) = text * 2\nmain = 1");
           test_case "a String beside + is still told about <>" `Quick
-            (hints "`+` works on Ints; use `<>` to join Strings"
+            (hints "`+` works on numbers; use `<>` to join Strings"
                "fun f(text : String) = text + 2\nmain = 1");
           test_case "a name of another language without a module" `Quick
             (rejects "1:8: there is no function named `parseInt` in scope"
@@ -12387,7 +12522,7 @@ x : Float = 1.5|});
             (hints "convert this Char with `Char.to_string(…)`"
                "fun f(char : Char) = char <> \"b\"\nmain = f('a')");
           test_case "a Char on the left of +" `Quick
-            (rejects "1:8: `+` needs an Int on each side, but this is a Char"
+            (rejects "1:8: `+` needs a number, but this is a Char"
                "main = 'a' + 1");
           test_case "a Char beside + is told how to convert" `Quick
             (hints "convert this Char with `Char.to_int(…)`" "main = 'a' + 1");
@@ -12595,7 +12730,8 @@ main = Team("a", ["b", "c"])|});
           test_case ":: and ++ together" `Quick
             (accepts "List<Int>" "main = 1 :: [2] ++ [3]");
           test_case "a function over any list" `Quick
-            (has_signature "length" "fun length(list : List<a>) : Int"
+            (has_signature "length"
+               "fun length(list : List<a>) : b where b : Numeric"
                (list_length ^ "main = length([1]) + length([\"a\"])"));
           test_case "a function that builds a list" `Quick
             (has_signature "single" "fun single(x : a) : List<a>"
@@ -12768,11 +12904,10 @@ main = [identity, record, "other"]|}
                 side is a List<Int> and the right side is a List<String>"
                {|main = [1] ++ ["a"]|});
           test_case "+ on lists, as in Python" `Quick
-            (rejects
-               "1:8: `+` needs an Int on each side, but this is a List<Int>"
+            (rejects "1:8: `+` needs a number, but this is a List<Int>"
                "main = [1] + [2]");
           test_case "+ on lists is told about ++" `Quick
-            (hints "`+` works on Ints; use `++` to append lists"
+            (hints "`+` works on numbers; use `++` to append lists"
                "main = [1] + [2]");
           test_case "an order between lists" `Quick
             (rejects
@@ -12984,7 +13119,7 @@ main = [identity, record, "other"]|}
                 others end\n\
                 main = rest([1])");
           test_case "a list of a fixed length" `Quick
-            (has_signature "sum" "fun sum(list : List<Int>) : Int"
+            (has_signature "sum" "fun sum(list : List<a>) : a where a : Numeric"
                "fun sum(list) = match list with | [a, b] -> a + b | _ -> 0 end\n\
                 main = sum([1, 2])");
           test_case "a pattern inside a list settles the element" `Quick
@@ -13137,7 +13272,7 @@ main = f(None)|});
                 rest -> flag :: rest | _ -> [] end\n\
                 main = f([])");
           test_case "the name is a String in the branch" `Quick
-            (rejects "1:50: `+` needs an Int on each side, but this is a String"
+            (rejects "1:50: `+` needs a number, but this is a String"
                "fun f(url) = match url with | \"http:\" <> rest -> rest + 1 | \
                 _ -> 0 end\n\
                 main = f(\"\")");
@@ -13630,7 +13765,7 @@ main = f('a')|});
           test_case "its declarations" `Quick
             (signatures
                [
-                 "fun length(list : List<a>) : Int";
+                 "fun length(list : List<a>) : b where b : Numeric";
                  "fun map(list : List<a>, f : (a) uses e -> b) uses e : List<b>";
                  "fun contains?(list : List<a>, wanted : a) : Bool where a : Eq";
                  "fun join(words : List<String>, separator : String) : String";
@@ -14776,8 +14911,7 @@ main = f('a')|});
                ]);
           test_case "such a type in a message" `Quick
             (files_reject
-               "main.nite:2:8: `+` needs an Int on each side, but this is an \
-                A.T"
+               "main.nite:2:8: `+` needs a number, but this is an A.T"
                [
                  boxed;
                  ("B.nite", "module B exposing (get)\nimport A\nget = A.make(3)");
@@ -14818,8 +14952,7 @@ main = f('a')|});
                    "import A\ntype W = W(A.H)\nmain = W(A.h) == W(A.h)" );
                ]);
           test_case "an error in a module names its file" `Quick
-            (files_reject
-               "A.nite:2:9: `+` needs an Int on each side, but this is a String"
+            (files_reject "A.nite:2:9: `+` needs a number, but this is a String"
                [
                  ("A.nite", "module A exposing (f)\nf = 1 + \"a\"");
                  ("main.nite", "import A\nmain = A.f + True");
@@ -14992,7 +15125,7 @@ main = f('a')|});
                (with_geometry
                   "import Geometry.Shape as Shape exposing (Shape(..), area)\n\
                    fun grow(shape : Shape) = shape\n\
-                   main = area(grow(Circle(1.0))) +. Shape.area(Shape.unit)"));
+                   main = area(grow(Circle(1.0))) + Shape.area(Shape.unit)"));
           test_case "types, constructors and patterns take it" `Quick
             (files_have_signatures
                [ "fun round(shape : G.Shape) : Bool"; "main : Bool" ]
@@ -15095,7 +15228,7 @@ main = f('a')|});
                    main = f(Mine, Mine)"));
           test_case "a type of a module the file does not import" `Quick
             (files_reject
-               "main.nite:2:8: `+` needs an Int on each side, but this is a \
+               "main.nite:2:8: `+` needs a number, but this is a \
                 Geometry.Shape.Shape"
                [
                  geometry;
@@ -15107,8 +15240,7 @@ main = f('a')|});
                ]);
           test_case "the same type where the file imports the module" `Quick
             (files_reject
-               "main.nite:3:8: `+` needs an Int on each side, but this is a \
-                Form.Shape"
+               "main.nite:3:8: `+` needs a number, but this is a Form.Shape"
                [
                  geometry;
                  ( "Pen.nite",
@@ -15939,7 +16071,7 @@ main = Cli.Failure("no")|}) ]);
                ]);
           test_case "a doc comment changes no type" `Quick
             (files_have_signatures
-               [ "fun inc(n : Int) : Int"; "main : Int" ]
+               [ "fun inc(n : a) : a where a : Numeric"; "main : Int" ]
                [
                  ( "main.nite",
                    "## One more.\n\

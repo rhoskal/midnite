@@ -630,7 +630,7 @@ for a list of anything.
   $ midnite run greetings.nite
   hello, Ada; hello, stranger; hello, Grace!
   $ midnite check greetings.nite
-  fun length(list : List<a>) : Int
+  fun length(list : List<a>) : b where b : Numeric
   fun map(list : List<a>, f : (a) uses e -> b) uses e : List<b>
   fun contains?(list : List<a>, wanted : a) : Bool where a : Eq
   fun join(words : List<String>, separator : String) : String

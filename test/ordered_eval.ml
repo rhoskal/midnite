@@ -83,15 +83,112 @@ let power base exponent =
   else if Z.fits_int exponent then Z.pow base (Z.to_int exponent)
   else failwith "power too large for the test evaluator"
 
+let rational_power base exponent =
+  let base = if Z.sign exponent < 0 then Q.inv base else base in
+  if not (Q.is_real base) then failwith "zero to a negative power";
+  let n = Z.abs exponent in
+  Q.make (power (Q.num base) n) (power (Q.den base) n)
+
+(* Fixed-point bounds independent of the backend's significand and exponent.
+   Keep every possible binary64 midpoint. Beyond 2^1075 even the reciprocal
+   will round to zero. *)
+let float_power base exponent =
+  let sign = if Float.sign_bit base && Z.is_odd exponent then -1. else 1. in
+  let x = Float.abs base in
+  if Z.equal exponent Z.zero then 1.
+  else if Float.is_nan x then Float.nan
+  else if x = 1. then sign
+  else if x = 0. || Float.is_infinite x then
+    sign *. if x = 0. = (Z.sign exponent < 0) then infinity else 0.
+  else
+    let q = Q.of_float x in
+    let rec at_precision bits =
+      let one = Z.shift_left Z.one bits in
+      let limit = Z.shift_left one 1076 in
+      let bound divide =
+        let mul a b = divide (Z.mul a b) one in
+        let rec loop n acc factor =
+          if Z.equal n Z.zero then acc
+          else if Z.geq factor limit then limit
+          else if Z.equal factor Z.zero then Z.zero
+          else
+            let acc = if Z.is_odd n then mul acc factor else acc in
+            loop (Z.shift_right n 1) acc (mul factor factor)
+        in
+        let start = divide (Z.mul (Q.num q) one) (Q.den q) in
+        let value = loop (Z.abs exponent) one start in
+        Q.to_float
+          (if Z.sign exponent < 0 then Q.make one value else Q.make value one)
+      in
+      let lo = bound Z.fdiv and hi = bound Z.cdiv in
+      if lo = hi then sign *. lo else at_precision (bits * 2)
+    in
+    at_precision 1152
+
+let numeric kind value =
+  match (kind, value) with
+  | Representation Integers, Scalar (Int _ as n)
+  | Representation Rationals, Scalar (Rational _ as n)
+  | Representation Floats, Scalar (Float _ as n) ->
+      n
+  | _ -> failwith "wrong numeric representation"
+
+let exact (n : literal) =
+  match n with
+  | Int x -> Q.of_bigint x
+  | Rational x -> x
+  | Float x -> Q.of_float x
+  | _ -> failwith "expected a number"
+
+let quotient op left right =
+  let divide () = Q.div (exact left) (exact right) in
+  match (op : Ast.binary_op) with
+  | DivExact ->
+      let q = divide () in
+      if not (Q.is_real q) then failwith "division by zero";
+      Scalar (Rational q)
+  | DivFloat ->
+      (* A rational alone can't distinguish the two floating zeros. *)
+      let signed (n : literal) =
+        match n with Float x -> x | _ -> float_of_int (Q.sign (exact n))
+      in
+      let a = signed left and b = signed right in
+      let x =
+        if a = 0. || b = 0. || not (Float.is_finite a && Float.is_finite b) then
+          a /. b
+        else Q.to_float (divide ())
+      in
+      Scalar (Float x)
+  | _ -> failwith "expected a quotient"
+
+let arithmetic (op : Ast.binary_op) kind a b =
+  let left = numeric kind a in
+  let right =
+    if op = Pow then numeric (Representation Integers) b else numeric kind b
+  in
+  let result : literal =
+    match (op, left, right) with
+    | Add, Int x, Int y -> Int (Z.add x y)
+    | Sub, Int x, Int y -> Int (Z.sub x y)
+    | Mul, Int x, Int y -> Int (Z.mul x y)
+    | Pow, Int x, Int n -> Int (power x n)
+    | Add, Rational x, Rational y -> Rational (Q.add x y)
+    | Sub, Rational x, Rational y -> Rational (Q.sub x y)
+    | Mul, Rational x, Rational y -> Rational (Q.mul x y)
+    | Pow, Rational x, Int n -> Rational (rational_power x n)
+    | Add, Float x, Float y -> Float (x +. y)
+    | Sub, Float x, Float y -> Float (x -. y)
+    | Mul, Float x, Float y -> Float (x *. y)
+    | Pow, Float x, Int n -> Float (float_power x n)
+    | _ -> failwith "invalid arithmetic operands"
+  in
+  Scalar result
+
 let integer (op : Ast.binary_op) a b =
   let number n = Scalar (Int n) in
   match op with
-  | Add -> number (Z.add a b)
-  | Sub -> number (Z.sub a b)
-  | Mul -> number (Z.mul a b)
   | Div -> number (Z.fdiv a b)
   | Mod -> number Z.(a - (b * fdiv a b))
-  | Pow -> number (power a b)
   | Lt -> bool (Z.lt a b)
   | LtEq -> bool (Z.leq a b)
   | Gt -> bool (Z.gt a b)
@@ -109,7 +206,6 @@ let binary (op : Ast.binary_op) a b =
   | Eq, _, _ -> bool (scalar_equal a b)
   | NotEq, _, _ -> bool (not (scalar_equal a b))
   | _, Scalar (Int x), Scalar (Int y) -> integer op x y
-  | DivFloat, Scalar (Float x), Scalar (Float y) -> Scalar (Float (x /. y))
   | Lt, Scalar (Float x), Scalar (Float y) -> bool (x < y)
   | LtEq, Scalar (Float x), Scalar (Float y) -> bool (x <= y)
   | Gt, Scalar (Float x), Scalar (Float y) -> bool (x > y)
@@ -176,6 +272,8 @@ let rec perform id handlers args =
    not that call reaches pause. No timing or queueing is simulated here. *)
 let foreign (b : Core.binding) _ args =
   match (b.id.owner, b.name, args) with
+  | Some "Float", "pow", [ Scalar (Float x); Scalar (Float y) ] ->
+      Scalar (Float (x ** y))
   | Some "Int", "to_rational", [ Scalar (Int n) ] ->
       Scalar (Rational (Q.of_bigint n))
   | Some "Rational", "reduced", [ Scalar (Int n); Scalar (Int d) ] ->
@@ -371,20 +469,20 @@ let run (program : Type_checker.program) =
     in
     match op with
     | Atom x -> operand !frame x
-    | Unary (Not, a) -> bool (not (truth (at a)))
-    | Unary (Negate, a) -> (
-        match at a with
-        | Scalar (Int n) -> Scalar (Int (Z.neg n))
-        | _ -> failwith "expected Int")
-    | Unary (NegateFloat, a) -> (
-        match at a with
-        | Scalar (Float n) -> Scalar (Float (-.n))
-        | _ -> failwith "expected Float")
-    | Binary (op, a, b, None) -> binary op (at a) (at b)
+    | Not a -> bool (not (truth (at a)))
+    | Negate (a, kind) ->
+        Scalar (Literal.negate (numeric (evidence !frame kind) (at a)))
+    | Binary (op, a, b, Direct) -> binary op (at a) (at b)
+    | Binary (op, a, b, Preserve kind) ->
+        arithmetic op (evidence !frame kind) (at a) (at b)
+    | Binary (op, a, b, Divide (x, y)) ->
+        quotient op
+          (numeric (evidence !frame x) (at a))
+          (numeric (evidence !frame y) (at b))
     | Bind_evidence use -> reference !frame use
-    | Binary (((Eq | NotEq) as op), a, b, Some arg) ->
+    | Binary (((Eq | NotEq) as op), a, b, Compare arg) ->
         bool (equal (evidence !frame arg) (at a) (at b) = (op = Eq))
-    | Binary (((Lt | LtEq | Gt | GtEq) as op), a, b, Some arg) -> (
+    | Binary (((Lt | LtEq | Gt | GtEq) as op), a, b, Compare arg) -> (
         let nan = function Scalar (Float x) -> Float.is_nan x | _ -> false in
         if nan (at a) || nan (at b) then bool false
         else
@@ -393,7 +491,7 @@ let run (program : Type_checker.program) =
           | Data ((Some "Order", "Equal"), []) -> bool (op = LtEq || op = GtEq)
           | Data ((Some "Order", "Greater"), []) -> bool (op = Gt || op = GtEq)
           | _ -> failwith "expected Order")
-    | Binary (_, _, _, Some _) -> failwith "unexpected comparison evidence"
+    | Binary (_, _, _, Compare _) -> failwith "unexpected comparison evidence"
     | List xs -> Elements (List.map at xs)
     | Field (a, i) -> List.nth (fields a) i
     | Update (c, base, changes) ->

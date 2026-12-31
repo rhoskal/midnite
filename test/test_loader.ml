@@ -328,7 +328,7 @@ let test_library_declares_foreign_functions () =
     (foreign "Rational");
   check (list string) "Char" [ "to_int"; "to_string" ] (foreign "Char");
   check (list string) "Float"
-    [ "round"; "floor"; "ceiling"; "truncate"; "to_string" ]
+    [ "pow"; "round"; "floor"; "ceiling"; "truncate"; "to_string" ]
     (foreign "Float");
   check (list string) "String"
     [

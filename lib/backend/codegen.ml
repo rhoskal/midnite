@@ -267,18 +267,95 @@ let number (literal : Literal.t) =
       |> choose Integers (Option.map integer n.integer)
   | Char _ | String _ -> invalid_arg "Codegen: not a number"
 
+(* A known representation has no dispatch. For a parameter, evaluate the
+   operands once, in order, outside the choice. This also keeps chains of
+   generic operations linear and lets an operand suspend in its own frame. *)
+let numeric kind operands ~rational ?float scalar =
+  let floating = Option.value float ~default:scalar in
+  match (kind : Evidence.argument) with
+  | Representation Integers -> scalar operands
+  | Representation Rationals -> rational operands
+  | Representation Floats -> floating operands
+  | Bound id ->
+      let params = List.mapi (fun i _ -> "$x" ^ string_of_int i) operands in
+      let args = List.map (fun name -> Js.Ident name) params in
+      let choose kind yes no =
+        let test =
+          Js.Binary
+            (StrictEqual, Js.Ident (implicit_name id), representation kind)
+        in
+        Js.Conditional (test, yes, no)
+      in
+      let other =
+        match float with
+        | None -> scalar args
+        | Some fn -> choose Floats (fn args) (scalar args)
+      in
+      let body = Js.Expression (choose Rationals (rational args) other) in
+      Js.Call (Js.Arrow (params, body), operands)
+  | _ -> invalid_arg "Codegen: expected a numeric representation"
+
+(* Reuse the portable reduction and cancellation in the standard library. *)
+let rational context name args =
+  Js.Call (resolved context (Some "Rational") name, args)
+
+let checked_fraction context name message args =
+  Js.Call
+    ( helper context Runtime.Rational_result,
+      [ rational context name args; Js.String message ] )
+
+let fraction kind value =
+  let whole n = ratio n (Js.BigInt "1") in
+  match (kind : Evidence.argument) with
+  | Representation Integers -> whole value
+  | Representation Rationals -> value
+  | Bound id ->
+      let test =
+        Js.Binary
+          (StrictEqual, Js.Ident (implicit_name id), representation Integers)
+      in
+      let x = Js.Ident "$x" in
+      Js.Call
+        ( Js.Arrow ([ "$x" ], Expression (Conditional (test, whole x, x))),
+          [ value ] )
+  | _ -> invalid_arg "Codegen: expected an exact representation"
+
+let arithmetic context (op : Ast.binary_op) selection left right =
+  let args = [ left; right ] in
+  let combine kind name op =
+    numeric kind args ~rational:(rational context name) (function
+      | [ a; b ] -> Js.Binary (op, a, b)
+      | _ -> assert false)
+  in
+  match (op, (selection : Evidence.argument Core.operator)) with
+  | Add, Preserve kind -> combine kind "add" Add
+  | Sub, Preserve kind -> combine kind "subtract" Subtract
+  | Mul, Preserve kind -> combine kind "multiply" Multiply
+  | Pow, Preserve kind ->
+      let call fn args = Js.Call (helper context fn, args) in
+      numeric kind args
+        ~rational:(checked_fraction context "power" "zero to a negative power")
+        ~float:(call Pow_float) (call Pow)
+  | DivExact, Divide (a, b) ->
+      checked_fraction context "divide" "division by zero"
+        [ fraction a left; fraction b right ]
+  | DivFloat, Divide (Representation Floats, Representation Floats) ->
+      Js.Binary (Divide, left, right)
+  | DivFloat, Divide (a, b) ->
+      Js.Call
+        ( helper context Divide_float,
+          [ evidence context a; evidence context b; left; right ] )
+  | _ -> invalid_arg "Codegen: missing arithmetic evidence"
+
 let binary context (op : Ast.binary_op) left right =
   let operator op = Js.Binary (op, left, right) in
   let call wanted = Js.Call (helper context wanted, [ left; right ]) in
   match op with
-  | Add | AddFloat | Concat -> operator Add
-  | Sub | SubFloat -> operator Subtract
-  | Mul | MulFloat -> operator Multiply
-  | DivFloat -> operator Divide
-  | PowFloat -> operator Exponent
+  | Add | Sub | Mul | Pow | DivExact | DivFloat ->
+      invalid_arg "Codegen: expected a resolved arithmetic operator"
+  | Concat -> operator Add
   | Div -> call Div
   | Mod -> call Mod
-  | Pow -> call Pow
   | Eq -> operator StrictEqual
   | NotEq -> operator StrictNotEqual
   | Lt -> operator Less
@@ -387,6 +464,10 @@ let foreign_calls : (string * (context -> Js.expr list -> Js.expr)) list =
     ( "Char.to_string",
       fun _ arguments ->
         Js.Call (Js.Member (Js.Ident "String", "fromCodePoint"), arguments) );
+    ( "Float.pow",
+      fun _ -> function
+        | [ base; exponent ] -> Js.Binary (Exponent, base, exponent)
+        | _ -> invalid_arg "Codegen: Float.pow takes two arguments" );
     ( "Float.round",
       fun context arguments -> Js.Call (helper context Runtime.Round, arguments)
     );
@@ -680,8 +761,14 @@ let rec expression context (expr : Ast.expr) : Js.expr =
       Js.Call
         ( helper context Runtime.List,
           [ Js.Array (List.map (expression context) elements) ] )
-  | Unary ((Negate | NegateFloat), operand) ->
-      Js.Unary (Js.Negate, expression context operand)
+  | Unary (Negate, operand) -> (
+      match Core.operator context.core expr with
+      | Preserve kind ->
+          numeric kind
+            [ expression context operand ]
+            ~rational:(rational context "negate")
+            (function [ x ] -> Js.Unary (Negate, x) | _ -> assert false)
+      | _ -> invalid_arg "Codegen: expected a numeric negation")
   | Unary (Not, operand) -> Js.Unary (Js.Not, expression context operand)
   | Binary (((Eq | NotEq) as op), left, right) -> (
       let a = expression context left in
@@ -719,10 +806,12 @@ let rec expression context (expr : Ast.expr) : Js.expr =
             (fun text part -> Js.Binary (Js.Add, text, part))
             first rest
       | [] -> invalid_arg "Codegen: nothing to join")
-  | Binary (op, left, right) ->
+  | Binary (op, left, right) -> (
       let left = expression context left in
       let right = expression context right in
-      binary context op left right
+      match Core.operator context.core expr with
+      | Direct -> binary context op left right
+      | selection -> arithmetic context op selection left right)
   | Access (value, field) ->
       let index = Core.field_index context.core field in
       Js.Member (expression context value, field_at index)

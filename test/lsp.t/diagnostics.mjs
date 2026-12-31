@@ -44,7 +44,7 @@ await checking(async ({ open, change, save, publication }) => {
     uri: main, version: 1,
     diagnostics: [{
       range: argument, severity: 1, source: "midnite",
-      message: "argument 1 of `double` must be an Int, but this is a String",
+      message: "argument 1 of `double` must be a number, but this is a String",
     }],
   });
   change(main, 3, { range: argument, text: "21" });
@@ -78,8 +78,8 @@ await checking(async ({ open, change, publication }) => {
     uri: main, version: 1,
     diagnostics: [{
       range: range(1, 11, 21), severity: 1, source: "midnite",
-      message: "`+` needs an Int on each side, but this is a String\n\n" +
-        "hint: `+` works on Ints; use `<>` to join Strings",
+      message: "`+` needs a number, but this is a String\n\n" +
+        "hint: `+` works on numbers; use `<>` to join Strings",
     }],
   });
   change(shape, 3, { text: area("(") });
@@ -163,8 +163,8 @@ await checking(async ({ open, change, save, close, publication, quiet }) => {
     writeFileSync(new URL(shared), disk);
     const plusError = range => ({
       range, severity: 1, source: "midnite",
-      message: "`+` needs an Int on each side, but this is a String\n\n" +
-        "hint: `+` works on Ints; use `<>` to join Strings",
+      message: "`+` needs a number, but this is a String\n\n" +
+        "hint: `+` works on numbers; use `<>` to join Strings",
     });
     const onDisk = { uri: shared, diagnostics: [plusError(range(1, 25, 30))] };
     const caller = "import Shared\nmain = 1 + Shared.value";

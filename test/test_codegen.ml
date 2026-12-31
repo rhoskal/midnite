@@ -73,11 +73,12 @@ let generates expected source () =
   check string source expected (javascript source)
 
 (* What the Midnite expression [source] compiles to, taken from the module
-   generated for [main = source]. *)
-let expression source =
+   generated for [main = source], optionally with a result annotation. *)
+let expression ?as_type source =
   let prefix = "const main = " in
   let suffix = ";\n\nexport { main };\n" in
-  let javascript = javascript ("main = " ^ source) in
+  let annotation = match as_type with None -> "" | Some ty -> " : " ^ ty in
+  let javascript = javascript ("main" ^ annotation ^ " = " ^ source) in
   let without_helpers =
     (* Skip anything emitted before [main], such as the [$mod] helper. *)
     let rec find index =
@@ -94,8 +95,8 @@ let expression source =
   String.sub without_helpers (String.length prefix)
     (String.length without_helpers - String.length prefix - String.length suffix)
 
-let compiles_to expected source () =
-  check string source expected (expression source)
+let compiles_to ?as_type expected source () =
+  check string source expected (expression ?as_type source)
 
 (* What the function that JavaScript knows as [name] compiles to, taken from
    the module generated for [source]. *)
@@ -269,7 +270,7 @@ let shape =
      secret = Small\n\
      fun area(shape) =\n\
     \  match shape with\n\
-    \  | Circle(radius) -> 3.0 *. radius *. radius\n\
+    \  | Circle(radius) -> 3.0 * radius * radius\n\
     \  | Dot -> 0.0\n\
     \  end" )
 
@@ -1030,7 +1031,7 @@ let test_example_locals () =
         ( "Steps.nite",
           {|## ```
 ## let fun next(f : (Int) -> Int) = f(1) + 1 in next(Steps.inc) == 3
-## let fun next(f) : Int = f(1 + 1) + 1 in next(Steps.inc) == 4
+## let fun next(f) : Int = f((1 + 1) div 1) + 1 in next(Steps.inc) == 4
 ## ```
 module Steps exposing (inc)
 fun inc(x) = x + 1|}
@@ -1039,7 +1040,7 @@ fun inc(x) = x + 1|}
   in
   let js = List.assoc "Steps.examples.mjs" compiled.modules in
   check bool "first example" true (contains "f(1n)" js);
-  check bool "second example" true (contains "f(1n + 1n)" js);
+  check bool "second example" true (contains "f($div(1n + 1n, 1n))" js);
   check bool "no continuation in either" false (contains "function*" js)
 
 let test_check_sequence () =
@@ -1551,7 +1552,7 @@ saved = class|}
 }
 |}
                {|fun sample(n, observe) =
-  let fun inc(x) = x + 1 in Pair(inc(n), observe(n))
+  let fun inc(x : Int) = x + 1 in Pair(inc(n), observe(n))
 main = 0|});
           test_case "a pipe into a pure local can avoid a generator" `Quick
             (defines "plain"
@@ -1605,7 +1606,7 @@ export { repeat, main };
 |}
                {|fun repeat(step : (Int) -> Int, n) =
   let
-    fun loop(left, acc) =
+    fun loop(left : Int, acc) =
       if left == 0 then acc else loop(left - 1, step(acc))
   in
   loop(n, 0)
@@ -1679,7 +1680,7 @@ main = 0|});
 |}
                {|effect Time = fun now() : Int end
 type Watch = Watch(read : () uses Time -> Int)
-fun double(n) = n + n
+fun double(n : Int) = n + n
 fun mixed(watch) = Pair(double(watch.read()), Int.to_string(now()))
 main = Watch(read = now)|});
           test_case "an unused allowance needs no parameter" `Quick
@@ -1798,31 +1799,37 @@ main = [later(3)]|});
       ( "parentheses",
         [
           test_case "kept on the right of subtraction" `Quick
-            (compiles_to "1.0 - (2.0 - 3.0)" "1.0 -. (2.0 -. 3.0)");
+            (compiles_to ~as_type:"Float" "1.0 - (2.0 - 3.0)"
+               "1.0 - (2.0 - 3.0)");
           test_case "dropped on the left of subtraction" `Quick
-            (compiles_to "1.0 - 2.0 - 3.0" "(1.0 -. 2.0) -. 3.0");
+            (compiles_to ~as_type:"Float" "1.0 - 2.0 - 3.0" "(1.0 - 2.0) - 3.0");
           test_case "kept around a sum that is multiplied" `Quick
-            (compiles_to "(1.0 + 2.0) * 3.0" "(1.0 +. 2.0) *. 3.0");
+            (compiles_to ~as_type:"Float" "(1.0 + 2.0) * 3.0"
+               "(1.0 + 2.0) * 3.0");
           test_case "dropped where precedence already agrees" `Quick
-            (compiles_to "1.0 + 2.0 * 3.0" "1.0 +. (2.0 *. 3.0)");
+            (compiles_to ~as_type:"Float" "1.0 + 2.0 * 3.0" "1.0 + (2.0 * 3.0)");
           test_case "kept on the right of division" `Quick
-            (compiles_to "8.0 / (4.0 / 2.0) / 1.0" "8.0 /. (4.0 /. 2.0) /. 1.0");
+            (compiles_to "Number(8n) / (Number(4n) / Number(2n)) / Number(1n)"
+               "Int.to_float(8) /. (Int.to_float(4) /. Int.to_float(2)) /. \
+                Int.to_float(1)");
           test_case "double negation is not a decrement" `Quick
-            (compiles_to "-(-5.0)" "-. -5.0");
+            (compiles_to ~as_type:"Float" "-(-5.0)" "- -5.0");
           test_case "subtracting a negative" `Quick
-            (compiles_to "1.0 - -2.0" "1.0 -. -2.0");
+            (compiles_to ~as_type:"Float" "1.0 - -2.0" "1.0 - -2.0");
           test_case "negating a sum" `Quick
-            (compiles_to "-(1.0 + 2.0)" "-.(1.0 +. 2.0)");
+            (compiles_to ~as_type:"Float" "-(1.0 + 2.0)" "-(1.0 + 2.0)");
           test_case "power is right-associative" `Quick
-            (compiles_to "2.0 ** 3.0 ** 2.0" "2.0 ^. 3.0 ^. 2.0");
+            (compiles_to "2.0 ** 3.0 ** 2.0"
+               "Float.pow(2, ~exponent = Float.pow(3, ~exponent = 2))");
           test_case "power on the left of power" `Quick
-            (compiles_to "(2.0 ** 3.0) ** 2.0" "(2.0 ^. 3.0) ^. 2.0");
+            (compiles_to "(2.0 ** 3.0) ** 2.0"
+               "Float.pow(Float.pow(2, ~exponent = 3), ~exponent = 2)");
           test_case "negative base must be parenthesized" `Quick
-            (compiles_to "(-2.0) ** 2.0" "(-2.0) ^. 2.0");
+            (compiles_to "(-2.0) ** 2.0" "Float.pow(-2, ~exponent = 2)");
           test_case "negated power" `Quick
-            (compiles_to "-(2.0 ** 2.0)" "-2.0 ^. 2.0");
-          test_case "a floating power sets the base type before negation" `Quick
-            (compiles_to "-(2.0 ** 2.0)" "-2 ^. 2");
+            (compiles_to "-(2.0 ** 2.0)" "-Float.pow(2, ~exponent = 2)");
+          test_case "negate after a Float raised to an Int power" `Quick
+            (compiles_to ~as_type:"Float" "-$pow_float(2.0, 2n)" "-2 ^ 2");
           test_case "or inside and" `Quick
             (compiles_to "true && (false || true)" "True and (False or True)");
           test_case "and inside or" `Quick
@@ -1898,15 +1905,28 @@ main = B.shift_right(top(1), ~by = 99)|});
           test_case "negated int power" `Quick
             (compiles_to "-$pow(2n, 2n)" "-2 ^ 2");
           test_case "negative float literal" `Quick
-            (compiles_to "2.0 * -1.5" "2.0 *. -1.5");
-          test_case "dotted negation" `Quick (compiles_to "-1.5" "-.1.5");
+            (compiles_to ~as_type:"Float" "2.0 * -1.5" "2.0 * -1.5");
+          test_case "negate a decimal exactly by default" `Quick
+            (compiles_to "{ n: -3n, d: 2n }" "-1.5");
           test_case "float operators" `Quick
-            (compiles_to "1.5 + 2.5 * 2.0 - 1.0 / 4.0"
-               "1.5 +. 2.5 *. 2.0 -. 1.0 /. 4.0");
+            (compiles_to "1.5 + 2.5 * 2.0 - Number(1n) / Number(4n)"
+               "1.5 + 2.5 * 2.0 - Int.to_float(1) /. Int.to_float(4)");
+          test_case "exact division does not convert through Number" `Quick
+            (compiles_to
+               {|$rational_result($Rational.divide({ n: 1n, d: 1n }, { n: 3n, d: 2n }), "division by zero")|}
+               "1 / 1.5");
+          test_case "exact arithmetic uses reduced fractions" `Quick
+            (compiles_to "$Rational.add({ n: 1n, d: 10n }, { n: 1n, d: 5n })"
+               "0.1 + 0.2");
+          test_case "floating power keeps the exponent as a bigint" `Quick
+            (compiles_to ~as_type:"Float" "$pow_float(-1.0, 9007199254740993n)"
+               "(-1) ^ 9007199254740993");
           test_case "nested mod" `Quick
             (compiles_to "$mod(8n, $mod(5n, 3n))" "8 mod (5 mod 3)");
           test_case "Int.to_float converts only the result" `Quick
-            (compiles_to "Number(1n + 2n) / 2.0" "Int.to_float(1 + 2) /. 2.0");
+            (compiles_to
+               {|$divide_float("Float", "Rational", Number(1n + 2n), { n: 2n, d: 1n })|}
+               "Int.to_float(1 + 2) /. 2.0");
           test_case "round" `Quick
             (compiles_to "$round(2.5)" "Float.round(2.5)");
           test_case "floor, ceiling and truncate" `Quick
@@ -1921,15 +1941,18 @@ main = B.shift_right(top(1), ~by = 99)|});
           test_case "binary and octal are written in decimal" `Quick
             (compiles_to "240n + 493n + -5n" "0b1111_0000 + 0o7_55 + -0b101");
           test_case "floats keep their value" `Quick
-            (compiles_to "3.14159 + 0.1 + 100.0" "3.14159 +. 0.1 +. 100.0");
+            (compiles_to ~as_type:"Float" "3.14159 + 0.1 + 100.0"
+               "3.14159 + 0.1 + 100.0");
           test_case "a Float with an exponent is the number it writes" `Quick
-            (compiles_to "1500.0 + 0.0025 + -1000.0" "1.5e3 +. 2.5e-3 +. -1.0e3");
+            (compiles_to ~as_type:"Float" "1500.0 + 0.0025 + -1000.0"
+               "1.5e3 + 2.5e-3 + -1.0e3");
           test_case "a large or a small Float keeps an exponent" `Quick
-            (compiles_to "1e+21 + 6.02214076e+23 + 1e-07 + 1.5e-10"
-               "1.0e21 +. 6.02214076e23 +. 1.0e-7 +. 1.5e-10");
+            (compiles_to ~as_type:"Float"
+               "1e+21 + 6.02214076e+23 + 1e-07 + 1.5e-10"
+               "1.0e21 + 6.02214076e23 + 1.0e-7 + 1.5e-10");
           test_case "the largest Float and the smallest above zero" `Quick
-            (compiles_to "1.7976931348623157e+308 + 5e-324"
-               "1.7976931348623157e308 +. 5.0e-324");
+            (compiles_to ~as_type:"Float" "1.7976931348623157e+308 + 5e-324"
+               "1.7976931348623157e308 + 5.0e-324");
           test_case "two negations cannot turn into a decrement" `Quick
             (compiles_to "-(-9223372036854775808n)" "-(-0x8000_0000_0000_0000)");
           test_case "wide Int in decimal" `Quick
@@ -2081,14 +2104,16 @@ main = before?("a", "b") and "b" <= "a" and "b" > "a" and "a" >= "a"|});
           test_case "an order that is settled later as one of Ints" `Quick
             (generates
                {|function f(a, b) {
-  return a < b && a + 0n === 0n;
+  return a < b && a + 0n === zero;
 }
+
+const zero = 0n;
 
 const main = f(1n, 2n);
 
-export { f, main };
+export { f, zero, main };
 |}
-               "fun f(a, b) = a < b and a + 0 == 0\nmain = f(1, 2)");
+               "zero = 0\nfun f(a, b) = a < b and a + 0 == zero\nmain = f(1, 2)");
           test_case "a Char pattern tests the number" `Quick
             (generates
                {|function kind(char) {
@@ -2270,8 +2295,8 @@ const main = length($list([1n, 2n]));
 
 export { length, main };
 |}
-               "fun length(list) = match list with | [] -> 0 | _ :: rest -> 1 \
-                + length(rest) end\n\
+               "fun length(list) : Int = match list with | [] -> 0 | _ :: rest \
+                -> 1 + length(rest) end\n\
                 main = length([1, 2])");
           test_case "lists of a fixed length" `Quick
             (generates
@@ -2296,8 +2321,8 @@ const main = f($empty);
 
 export { f, main };
 |}
-               "fun f(l) = match l with | [] -> 0 | [1, x] -> x | [_] -> 1 | a \
-                :: b :: _ -> a + b end\n\
+               "fun f(l) : Int = match l with | [] -> 0 | [1, x] -> x | [_] -> \
+                1 | a :: b :: _ -> a + b end\n\
                 main = f([])");
           test_case "a list in front of a list" `Quick
             (generates
@@ -2596,8 +2621,8 @@ export { Circle, Rectangle, area, square, main };
 |}
                {|type Shape = Circle(radius : Float) | Rectangle(width : Float, height : Float)
 fun area(shape) = match shape with
-  | Circle(radius) -> 3.0 *. radius *. radius
-  | Rectangle(width = w, height = h) -> w *. h
+  | Circle(radius) -> 3.0 * radius * radius
+  | Rectangle(width = w, height = h) -> w * h
   end
 fun square(width) = Rectangle(width, height = width)
 main = area(Rectangle(width = 2.0, height = 3.5))|});
@@ -2636,7 +2661,7 @@ const main = area(2n, 3n) + square(4n);
 
 export { area, square, main };
 |}
-               {|fun area(~width, ~height) = width * height
+               {|fun area(~width : Int, ~height) = width * height
 fun square(width) = area(~width, ~height = width)
 main = area(~width = 2, ~height = 3) + square(4)|});
           test_case "a function that goes round passes them the same way" `Quick
@@ -2657,7 +2682,7 @@ const main = pad("7", 3n, "0");
 
 export { pad, main };
 |}
-               {|fun pad(text, ~width, ~fill) =
+               {|fun pad(text, ~width : Int, ~fill) =
   if width <= 0 then text else pad(fill <> text, ~width = width - 1, ~fill)
 main = pad("7", ~width = 3, ~fill = "0")|});
         ] );
@@ -2693,7 +2718,7 @@ const main = adder(3n)(10n);
 
 export { adder, main };
 |}
-               "fun adder(n) = fn (x) -> x + n\nmain = 10 |> adder(3)()");
+               "fun adder(n : Int) = fn (x) -> x + n\nmain = 10 |> adder(3)()");
           test_case "a function that calls itself through a pipe goes round"
             `Quick
             (defines "count"
@@ -2710,7 +2735,7 @@ export { adder, main };
   }
 }
 |}
-               {|fun count(list, so_far) =
+               {|fun count(list, so_far : Int) =
   match list with
   | [] -> so_far
   | _ :: rest -> rest |> count(so_far + 1)
@@ -2730,7 +2755,7 @@ main = [1, 2] |> count(0)|});
   }
 }
 |}
-               {|fun down(n, ~steps) =
+               {|fun down(n : Int, ~steps : Int) =
   if n <= 0 then steps else n - 1 |> down(~steps = steps + 1)
 main = 3 |> down(~steps = 0)|});
           test_case "on the right of an and" `Quick
@@ -2769,7 +2794,7 @@ main = [0] |> all_zero?()|});
   }
 }
 |}
-               {|fun length(list) =
+               {|fun length(list) : Int =
   match list with
   | [] -> 0
   | _ :: rest -> 1 + (rest |> length())
@@ -2838,7 +2863,7 @@ export { Point, Line, width, main };
 |}
                {|type Point = Point(x : Float, y : Float)
 type Line = Line(start : Point, stop : Point)
-fun width(line) = line.stop.x -. line.start.x
+fun width(line) = line.stop.x - line.start.x
 main = width(Line(start = Point(x = 1.0, y = 0.0), stop = Point(x = 4.5, y = 0.0)))|});
           test_case "a field that holds a function is called" `Quick
             (generates
@@ -2884,7 +2909,7 @@ const main = moved(Point(1.0, 2.0), 0.5);
 export { Point, moved, main };
 |}
                {|type Point = Point(x : Float, y : Float)
-fun moved(point, dx) = Point(..point, x = point.x +. dx)
+fun moved(point, dx) = Point(..point, x = point.x + dx)
 main = moved(Point(x = 1.0, y = 2.0), 0.5)|});
           test_case "an update of several fields, one by a name on its own"
             `Quick
@@ -2947,7 +2972,7 @@ const main = first.$0 + 1.0;
 export { Point, base, first, main };
 |}
                {|type Point = Point(x : Float, y : Float)
-main = first.x +. 1.0
+main = first.x + 1.0
 first = Point(..base, x = 2.0)
 base = Point(x = 0.0, y = 0.0)|});
           test_case "an update as the body of an anonymous function" `Quick
@@ -2967,7 +2992,7 @@ const main = 1n;
 export { Point, flipped, main };
 |}
                {|type Point = Point(x : Float, y : Float)
-fun flipped(points) = List.map(points, fn (point) -> Point(..point, y = 0.0 -. point.y))
+fun flipped(points) = List.map(points, fn (point) -> Point(..point, y = 0.0 - point.y))
 main = 1|});
           test_case "an update at the start of an arrow's condition" `Quick
             (defines "flags"
@@ -2980,7 +3005,7 @@ main = 1|});
 |}
                {|type Box = Box(value : Int, flag : Bool)
 fun flags(boxes) =
-  let fun inc(n) = n + 1 in
+  let fun inc(n : Int) = n + 1 in
   List.map(boxes, fn (b) -> if Box(..b, value = inc(b.value)).value == 1 then b.flag else False)
 main = flags([Box(value = 0, flag = True)])|});
           test_case "an update at the start of a call for Unit" `Quick
@@ -3043,7 +3068,7 @@ const main = spread(3n);
 
 export { spread, main };
 |}
-               {|fun spread(n) = let Pair(low, high) = Pair(n - 1, n + 1) in high - low
+               {|fun spread(n : Int) = let Pair(low, high) = Pair(n - 1, n + 1) in high - low
 main = spread(3)|});
           test_case "a part inside a part, and one without a name" `Quick
             (generates
@@ -3059,7 +3084,7 @@ const main = f($Pair.Pair($Pair.Pair(1n, 2n), 3n));
 
 export { f, main };
 |}
-               {|fun f(nested) = let Pair(Pair(a, _), c) = nested in a + c
+               {|fun f(nested) : Int = let Pair(Pair(a, _), c) = nested in a + c
 main = f(Pair(Pair(1, 2), 3))|});
           test_case "the names of fields are their places" `Quick
             (generates
@@ -3078,7 +3103,7 @@ const main = norm(Point(3.0, 4.0));
 export { Point, norm, main };
 |}
                {|type Point = Point(x : Float, y : Float)
-fun norm(point) = let Point(x, y = up) = point in x *. x +. up *. up
+fun norm(point) = let Point(x, y = up) = point in x * x + up * up
 main = norm(Point(x = 3.0, y = 4.0))|});
           test_case "among other bindings, in the order they are written" `Quick
             (generates
@@ -3099,7 +3124,7 @@ const main = f($Pair.Pair(1n, 2n), $Pair.Pair($Pair.Pair(3n, 4n), 5n));
 
 export { f, main };
 |}
-               {|fun f(pair, other) =
+               {|fun f(pair, other) : Int =
   let
     doubled = 2
     Pair(a, b) = pair
@@ -3124,7 +3149,7 @@ const main = f($Pair.Pair(2n, 3n));
 
 export { f, main };
 |}
-               {|fun f(pair) = 1 + (let Pair(a, b) = pair in a * b)
+               {|fun f(pair) : Int = 1 + (let Pair(a, b) = pair in a * b)
 main = f(Pair(2, 3))|});
           test_case "in a top-level value" `Quick
             (generates
@@ -3165,7 +3190,7 @@ const main = go($empty, 0n);
 
 export { go, main };
 |}
-               {|fun go(pairs, total) =
+               {|fun go(pairs, total : Int) =
   match pairs with
   | [] -> total
   | pair :: rest -> let Pair(a, b) = pair in go(rest, total + a * b)
@@ -3210,7 +3235,7 @@ main = 1|});
   })(), 0n);
 }
 |}
-               {|fun fallback(value) =
+               {|fun fallback(value) : Int =
   Option.with_default(let Some(n) <- value in Some(n + 1), ~fallback = 0)
 main = 0|});
           test_case "the right side counts for the order of top-level values"
@@ -3248,7 +3273,7 @@ export { value, main };
   })());
 }
 |}
-               {|fun go(n, step) =
+               {|fun go(n : Int, step) =
   let Ok(Unit) <- step(fn () -> n) in
   n - 1 |> go(step)
 main = 0|});
@@ -3294,8 +3319,8 @@ export { Circle, Rectangle, area, main };
                {|type Shape = Circle(Float) | Rectangle(Float, Float)
 fun area(shape) =
   match shape with
-  | Circle(radius) -> 3.0 *. radius *. radius
-  | Rectangle(width, height) -> width *. height
+  | Circle(radius) -> 3.0 * radius * radius
+  | Rectangle(width, height) -> width * height
   end
 main = Float.round(area(Circle(1.0)))|});
           test_case "a constructor without data is told by its tag" `Quick
@@ -3559,7 +3584,7 @@ const main = f(Full(1n));
 export { Full, Empty, f, main };
 |}
                {|type Slot<a> = Full(a) | Empty
-fun f(o) = 1 + match o with | Full(y) -> y | Empty -> 0 end
+fun f(o) : Int = 1 + match o with | Full(y) -> y | Empty -> 0 end
 main = f(Full(1))|});
           test_case "as a condition becomes a called function" `Quick
             (generates
@@ -3635,7 +3660,7 @@ const main = f(Full(2n));
 export { Full, Empty, f, main };
 |}
                {|type Slot<a> = Full(a) | Empty
-fun f(o) =
+fun f(o) : Int =
   match o with
   | Full(x) ->
       let y = x * 2 in y + 1
@@ -3739,7 +3764,7 @@ main = f(Full(1)) + g(2)|});
   }
 }
 |}
-               {|fun sum_from(list, total) =
+               {|fun sum_from(list, total : Int) =
   match list with
   | [] -> total
   | first :: rest -> sum_from(rest, total + first)
@@ -3763,7 +3788,7 @@ main = sum_from([1, 2], 0)|});
   }
 }
 |}
-               {|fun collatz(n, steps) =
+               {|fun collatz(n, steps : Int) =
   if n == 1 then steps
   else if n mod 2 == 0 then collatz(n div 2, steps + 1)
   else collatz(3 * n + 1, steps + 1)
@@ -3784,7 +3809,7 @@ main = collatz(27, 0)|});
   }
 }
 |}
-               {|fun with_let(n, total) =
+               {|fun with_let(n : Int, total) =
   if n == 0 then total
   else
     let
@@ -3861,7 +3886,7 @@ main = all_positive([1, 2])|});
   }
 }
 |}
-               {|fun fib_from(n, a, b) = if n == 0 then a else fib_from(n - 1, b, a + b)
+               {|fun fib_from(n : Int, a : Int, b) = if n == 0 then a else fib_from(n - 1, b, a + b)
 main = fib_from(50, 0, 1)|});
           test_case "two parameters that trade places" `Quick
             (defines "swap"
@@ -3879,7 +3904,7 @@ main = fib_from(50, 0, 1)|});
   }
 }
 |}
-               {|fun swap(n, a, b) = if n == 0 then a - b else swap(n - 1, b, a)
+               {|fun swap(n : Int, a : Int, b) = if n == 0 then a - b else swap(n - 1, b, a)
 main = swap(3, 7, 3)|});
           test_case "a call inside an argument is still a call" `Quick
             (defines "nest"
@@ -3894,7 +3919,7 @@ main = swap(3, 7, 3)|});
   }
 }
 |}
-               {|fun nest(n) = if n == 0 then 0 else nest(nest(n - 1))
+               {|fun nest(n : Int) = if n == 0 then 0 else nest(nest(n - 1))
 main = nest(3)|});
           test_case "a call that is not the last thing is still a call" `Quick
             (defines "count"
@@ -3902,7 +3927,7 @@ main = nest(3)|});
   return n === 0n ? 0n : 1n + count(n - 1n);
 }
 |}
-               {|fun count(n) = if n == 0 then 0 else 1 + count(n - 1)
+               {|fun count(n : Int) : Int = if n == 0 then 0 else 1 + count(n - 1)
 main = count(3)|});
           test_case "functions that call each other still call" `Quick
             (defines "is_even"
@@ -3910,7 +3935,7 @@ main = count(3)|});
   return n === 0n ? true : is_odd(n - 1n);
 }
 |}
-               {|fun is_even(n) = if n == 0 then True else is_odd(n - 1)
+               {|fun is_even(n : Int) = if n == 0 then True else is_odd(n - 1)
 fun is_odd(n) = if n == 0 then False else is_even(n - 1)
 main = is_even(4)|});
           test_case "a match inside a larger expression is not the last thing"
@@ -3926,7 +3951,7 @@ main = is_even(4)|});
   })();
 }
 |}
-               {|fun inside(n) = 1 + (match n with | 0 -> 0 | _ -> inside(n - 1) end)
+               {|fun inside(n : Int) : Int = 1 + (match n with | 0 -> 0 | _ -> inside(n - 1) end)
 main = inside(3)|});
           test_case "neither is the body of an fn" `Quick
             (defines "later"
@@ -3936,7 +3961,7 @@ main = inside(3)|});
   })()));
 }
 |}
-               {|fun later(n) = if n == 0 then fn(x) -> x else fn(x) -> later(n - 1)(x) + 1
+               {|fun later(n : Int) = if n == 0 then fn(x : Int) -> x else fn(x) -> later(n - 1)(x) + 1
 main = later(2)(0)|});
           test_case "a parameter that an fn reads is copied every turn" `Quick
             (defines "adders"
@@ -3953,7 +3978,7 @@ main = later(2)(0)|});
   }
 }
 |}
-               {|fun adders(n, made) =
+               {|fun adders(n : Int, made) =
   if n == 0 then made else adders(n - 1, (fn(x) -> x + n) :: made)
 main = adders(3, [])|});
           test_case "so is one that a local fun reads" `Quick
@@ -3974,7 +3999,7 @@ main = adders(3, [])|});
   }
 }
 |}
-               {|fun delayed(n, made) =
+               {|fun delayed(n : Int, made) =
   if n == 0 then made
   else
     let
@@ -4017,7 +4042,7 @@ main = through(3, fn(x) -> x)|});
   }
 }
 |}
-               {|fun each(n, step, made) =
+               {|fun each(n : Int, step : Int, made) =
   if n == 0 then made else each(n - 1, step, (fn(x) -> x + step) :: made)
 main = each(3, 1, [])|});
           test_case "a local fun can be a loop" `Quick
@@ -4038,7 +4063,7 @@ main = each(3, 1, [])|});
   return go(0n, 0n);
 }
 |}
-               {|fun local_loop(limit) =
+               {|fun local_loop(limit : Int) =
   let
     fun go(n, total) = if n > limit then total else go(n + 1, total + n)
   in
@@ -4059,7 +4084,7 @@ main = local_loop(3)|});
   }
 }
 |}
-               {|fun count_down(_, n) : Int = if n == 0 then 0 else count_down(n, n - 1)
+               {|fun count_down(_, n : Int) : Int = if n == 0 then 0 else count_down(n, n - 1)
 main = count_down(0, 3)|});
           test_case "names that JavaScript reserves" `Quick
             (defines "class$"
@@ -4076,7 +4101,7 @@ main = count_down(0, 3)|});
   }
 }
 |}
-               {|fun class(new, var) = if new == 0 then var else class(new - 1, var + new)
+               {|fun class(new : Int, var) = if new == 0 then var else class(new - 1, var + new)
 main = class(3, 0)|});
           test_case "a function without parameters" `Quick
             (defines "spin"
@@ -4247,13 +4272,13 @@ main = same(1, 1) and differ(True, False)|});
   return $relation($e1, x, x) < 0 || n === 0n;
 }
 
-const main = f($order, $equal_scalar, 1.5 / 1.0, 0n);
+const main = f($order, $equal_scalar, Number(3n) / Number(2n), 0n);
 
 export { f as $generic$f, main };
 |}
                )
                {|fun f(x, n : Int) = x < x or n == 0
-main = f(1.5 /. 1.0, 0)|});
+main = f(Int.to_float(3) /. Int.to_float(2), 0)|});
         ] );
       ( "underscore",
         [
@@ -4377,7 +4402,7 @@ export { moved, main };
                  ( "main.nite",
                    "import Points\n\
                     fun moved(point) = Points.Point(..point, x = point.y)\n\
-                    main = moved(Points.origin).x +. Points.origin.y" );
+                    main = moved(Points.origin).x + Points.origin.y" );
                ]);
           test_case "an update by a constructor that an import lists or renames"
             `Quick
@@ -4452,7 +4477,7 @@ export { build, other, main };
                   "import Shape exposing (Shape(..))\n\
                    build = Circle\n\
                    other = Shape.Circle\n\
-                   main = Shape.area(build(2.0)) +. Shape.area(Dot) +. \
+                   main = Shape.area(build(2.0)) + Shape.area(Dot) + \
                    Shape.area(Shape.Dot)"));
           test_case "a pattern of another module tests the same name" `Quick
             (generates_module "entry"
@@ -4571,7 +4596,7 @@ export { even$q, odd$q };
                [
                  ( "Parity.nite",
                    "module Parity exposing (even?, odd?)\n\
-                    fun even?(n) = n == 0 or odd?(n - 1)\n\
+                    fun even?(n : Int) = n == 0 or odd?(n - 1)\n\
                     fun odd?(n) = n /= 0 and even?(n - 1)" );
                  ("main.nite", "import Parity\nmain = Parity.even?(2)");
                ]);
@@ -4586,7 +4611,7 @@ export { main };
                [
                  ( "Parity.nite",
                    "module Parity exposing (even?, odd?)\n\
-                    fun even?(n) = n == 0 or odd?(n - 1)\n\
+                    fun even?(n : Int) = n == 0 or odd?(n - 1)\n\
                     fun odd?(n) = n /= 0 and even?(n - 1)" );
                  ( "main.nite",
                    "import Parity exposing (odd?)\n\
@@ -5152,7 +5177,7 @@ main = TimeZone.lookup("UTC", ~rules = Tzdb.v2026f)|}
                  (with_bool
                     "module Bool exposing (nearest_even)\n\
                      import Float\n\
-                     fun nearest_even(x) = Float.round(x /. 2.0) * 2")
+                     fun nearest_even(x : Float) = Float.round(x /. 2) * 2")
                "entry"
                {|import * as $Bool from "./midnite/Bool.mjs";
 

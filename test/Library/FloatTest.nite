@@ -1,0 +1,19 @@
+module Library.FloatTest exposing
+    ( powers
+    )
+
+import Test
+
+
+fun powers() =
+    let
+        pow = Float.pow
+        nan = Float.pow(-4, ~exponent = 0.5)
+    in
+    [ Float.pow(9, ~exponent = 0.5) == 3
+    , pow(16, -0.5) == 0.25
+    , pow(-2, 3) == -8
+    , pow(-0, -3) == -1 /. 0
+    , nan /= nan
+    ]
+    |> Test.equal(~expected = [True, True, True, True, True])

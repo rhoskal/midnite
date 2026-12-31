@@ -16,7 +16,22 @@
 type helper =
   | Div  (** [$div(a, b)]: [Int] division rounded down; fails on zero. *)
   | Mod  (** [$mod(a, b)]: the remainder that goes with [Div]. *)
-  | Pow  (** [$pow(base, exponent)]: fails on a negative exponent. *)
+  | Pow
+      (** [$pow(base, exponent)]: integer power; fails on a negative exponent.
+      *)
+  | Rational_result
+      (** Require a [Some] result from the checked rational operation. *)
+  | Binary64
+      (** [$binary64(n, d, scale)]: round [n/d] times two to the power [scale]
+          to nearest, ties to even. [n] and [d] must be positive. *)
+  | Float_parts
+      (** The exact integer significand and binary exponent of a finite,
+          positive [Float], including subnormals. *)
+  | Divide_float
+      (** [/.] given each operand's representation, then both values. *)
+  | Pow_float
+      (** [$pow_float(base, exponent)]: [Float] raised to a signed [Int],
+          without converting the exponent to a [Float]. *)
   | Shift_count
       (** [$shift_count(count)]: the count for a shift, failing when negative.
       *)

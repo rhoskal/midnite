@@ -7,4 +7,4 @@ module Rounding exposing (nearest)
 ## Rounding.nearest(21.4, ~step = 5) == 20
 ## Rounding.nearest(23.0, 5) == 25
 ## ```
-fun nearest(degrees, ~step) = Float.round(degrees /. Int.to_float(step)) * step
+fun nearest(degrees : Float, ~step) = Float.round(degrees /. step) * step

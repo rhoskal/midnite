@@ -6,13 +6,13 @@ type Shape =
 
 fun moved(point, dx) =
   match point with
-  | Point(x, y) -> Point(x = x +. dx, y)
+  | Point(x, y) -> Point(x = x + dx, y)
   end
 
 fun width(shape) =
   match shape with
-  | Circle(_, radius) -> 2.0 *. radius
-  | Box(from = Point(x = left, _), to = Point(x = right, _)) -> right -. left
+  | Circle(_, radius) -> 2.0 * radius
+  | Box(from = Point(x = left, _), to = Point(x = right, _)) -> right - left
   end
 
 origin = Point(x = 0.0, y = 0.0)
