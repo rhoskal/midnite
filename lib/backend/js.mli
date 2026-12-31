@@ -59,6 +59,7 @@ and stmt =
   | Function of string * string list * stmt list
       (** [function name(params) { body }] *)
   | Return of expr
+  | Throw_error of string  (** [throw new Error(message);] *)
   | Evaluate of expr  (** An expression as a statement, for what it does. *)
   | If of expr * stmt list * stmt list
       (** [if (condition) { … } else { … }]; an empty second list means no

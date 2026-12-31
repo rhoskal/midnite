@@ -74,6 +74,9 @@ type body = private
       (** Bind a local function, in scope in its own body and the rest of this
           one. Its body doesn't run here. *)
   | Unpack of pattern * atom * body  (** An irrefutable pattern. *)
+  | Assert of { condition : atom; message : string; next : body }
+      (** The [Bool] is ready, with the location of its source expression.
+          Continue on [True], otherwise fail at run time with [message]. *)
   | On_success of {
       value : atom;
       success : Core.constructor;

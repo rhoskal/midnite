@@ -189,6 +189,20 @@ result is the one local needed on resuming observe.
     %2 = observe(n)  (handlers, resume [%1])
     return Pair.Pair(%1, %2)  (immediate)
 
+A condition must resume to check its answer. The next assertion is the
+only use of ready; the result still needs x.
+
+  $ cat > example.nite <<'EOF'
+  > fun keep(test, ready, x) = let assert test() assert ready in x
+  > main = keep(fn () -> True, True, 42)
+  > EOF
+  $ ./calls.exe --ordered example.nite keep
+  fun keep(test, ready, x)  (handlers, may suspend)  captures []
+    %1 = test()  (handlers, resume [ready, x])
+    assert %1
+    assert ready
+    return x
+
 Each failure answers just its own block. The inner step still needs x from
 outside, and the last note needs the first argument, not x or inner.
 

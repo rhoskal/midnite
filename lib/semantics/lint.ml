@@ -142,7 +142,7 @@ let check (file : Type_checker.checked) =
             | Ast.Declared decl ->
                 let block = Location.merge decl.location expr.location in
                 declaration (Local block.span) decl
-            | TakenApart _ | Fallible _ -> ())
+            | TakenApart _ | Fallible _ | Assert _ -> ())
           locals
     | _ -> ());
     List.iter visit (Ast.children expr)

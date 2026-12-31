@@ -45,6 +45,7 @@ and stmt =
   | Const of string * expr
   | Function of string * string list * stmt list
   | Return of expr
+  | Throw_error of string
   | Evaluate of expr
   | If of expr * stmt list * stmt list
   | Loop of stmt list
@@ -329,6 +330,11 @@ and stmt buffer indent statement =
       add "return ";
       expr buffer indent arrow_level value;
       add ";\n"
+  | Throw_error message ->
+      pad buffer indent;
+      add "throw new Error(";
+      add (string_literal message);
+      add ");\n"
   | Evaluate value ->
       pad buffer indent;
       expr ~no_brace:true buffer indent arrow_level value;

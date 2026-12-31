@@ -378,6 +378,7 @@ let test_keywords () =
       "Fun";
       "Fn";
       "Let";
+      "Assert";
       "In";
       "If";
       "Then";
@@ -395,8 +396,8 @@ let test_keywords () =
       "Where";
     ]
     (kinds
-       "fun fn let in if then else and or not div mod type match handle with \
-        end where");
+       "fun fn let assert in if then else and or not div mod type match handle \
+        with end where");
   check (list string) "xor is a name"
     [ "LowerIdent"; "LowerIdent" ]
     (kinds "xor xor?")
@@ -414,6 +415,9 @@ let test_keyword_prefixes_are_names () =
   check (list string) "kinds"
     [ "LowerIdent"; "LowerIdent"; "UpperIdent" ]
     (kinds "handles handler Handle");
+  check (list string) "kinds"
+    [ "LowerIdent"; "LowerIdent"; "UpperIdent" ]
+    (kinds "assertion asserted? Assert");
   check (list string) "kinds"
     [ "LowerIdent"; "LowerIdent"; "UpperIdent" ]
     (kinds "whereas somewhere Where");

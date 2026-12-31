@@ -237,6 +237,9 @@ let run (program : Type_checker.program) =
           | Data ((Some "Result", "Err"), [ _ ]) ) as error ->
             error
         | _ -> failwith "invalid fallible binding")
+    | Assert { condition; message; next = rest } ->
+        if not (truth (at condition)) then failwith message;
+        next rest
     | If (test, yes, no) -> next (if truth (at test) then yes else no)
     | Match (subject, arms) -> (
         let value = at subject in

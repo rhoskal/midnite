@@ -25,9 +25,10 @@
     apart from each other.
 
     Midnite is expression-based and JavaScript is not, so a function body is
-    compiled as statements wherever possible: a [let] block becomes [const]
-    declarations followed by a [return]. A [let] in the middle of a larger
-    expression becomes an immediately-invoked arrow function.
+    compiled as statements wherever possible: a [let] block becomes a sequence
+    of steps followed by a [return]. An [assert] tests its condition once and
+    throws an [Error] on failure. A [let] in the middle of a larger expression
+    becomes an immediately-invoked arrow function.
 
     A function is a value in JavaScript too. An [fn] becomes an arrow function,
     and a [fun] that is passed along is referred to by name. A foreign function

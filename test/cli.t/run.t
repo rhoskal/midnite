@@ -131,6 +131,57 @@ A binding evaluates its right side even if nothing uses the answer.
   midnite: the program exited with code 1
   [123]
 
+An assertion is checked in a built module too. On failure the diagnostic
+uses the original condition, not a second call. The next binding never runs.
+
+  $ cat > invariant.nite <<'EOF'
+  > fun verify(note) =
+  >   let
+  >     first = note("first")
+  >     assert note("check") == # one more
+  >       first + 1
+  >     last = note("last")
+  >   in last
+  > main = let assert True in 42
+  > EOF
+  $ midnite build invariant.nite
+  Compiled invariant.nite to invariant.mjs
+  $ node --input-type=module -e '
+  > import { main, verify } from "./invariant.mjs";
+  > console.log(main);
+  > try { verify(label => { console.log(label); return 0n; }); }
+  > catch (error) { console.log(error.message); }
+  > '
+  42n
+  first
+  check
+  assertion failed at invariant.nite:4:12: note("check") == first + 1
+
+A condition can suspend. Its failure stops the group before the peer can
+wake, skips the later `<-` and still waits for cleanup. Both failures count.
+
+  $ cat > stopped.nite <<'EOF'
+  > import Task
+  > fun ready?() = let Unit = Task.yield() in False
+  > fun work() =
+  >   let
+  >     assert ready?()
+  >     Some(_) <- None
+  >   in Some(1)
+  > fun release() =
+  >   let
+  >     Unit = Task.sleep(~milliseconds = 5)
+  >     assert False
+  >   in Unit
+  > fun guarded() = Task.ensure(work, ~cleanup = release)
+  > fun peer() = let Unit = Task.sleep(~milliseconds = 1) assert False in 0
+  > main = Task.simulate(fn () -> Task.both(guarded, peer))
+  > EOF
+  $ midnite run stopped.nite
+  runtime error: assertion failed at stopped.nite:5:12: ready?(); during cleanup: assertion failed at stopped.nite:11:12: False
+  midnite: the program exited with code 1
+  [123]
+
 After resuming from a wait, the addition still fails before the division.
 Even that failure doesn't skip cleanup.
 

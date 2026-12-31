@@ -1,5 +1,6 @@
 module Language.EvaluationTest exposing
     ( Traces
+    , assertions
     , bound
     , branches
     , callbacks
@@ -243,6 +244,10 @@ fun searches() =
         ~expected =
             Trace(calls = [1, 2, 4, 6, 7], answer = Pair(Some(2), Pair(True, False)))
     )
+
+
+fun assertions() =
+    numbers(Example.assertions, ~expected = Trace(calls = [1, 2, 3], answer = Some(4)))
 
 
 fun options() =

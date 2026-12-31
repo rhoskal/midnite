@@ -166,6 +166,10 @@ let verify (file : Type_checker.checked) =
           supply scope callee;
           application scope typ callee.typ arguments;
           scope
+      | Assert { condition; next = rest; _ } ->
+          atom scope condition;
+          same (Data ("Bool", [])) condition.typ;
+          next scope rest
       | If (test, yes, no) ->
           atom scope test;
           same (Data ("Bool", [])) test.typ;
@@ -334,6 +338,12 @@ let execute suite () =
   let path = Filename.concat (Sys.getcwd ()) suite in
   Ordered_eval.run (program ~path (source path))
 
+let assertion_failure () =
+  let file = program "main = let assert (1 == 2) assert False in 42" in
+  check_raises "the first failure, with the whole condition"
+    (Failure "assertion failed at main.nite:1:19: (1 == 2)") (fun () ->
+      Ordered_eval.run file)
+
 let examples () =
   verify (Lazy.force evaluation);
   List.iter
@@ -477,6 +487,7 @@ let () =
       ( "destinations",
         [
           test_case "function and argument order" `Quick piping;
+          test_case "a false assertion stops here" `Quick assertion_failure;
           test_case "execute evaluation tests with trimmed frames" `Quick
             (execute "Language/EvaluationTest.nite");
           test_case "execute equality tests with trimmed frames" `Quick

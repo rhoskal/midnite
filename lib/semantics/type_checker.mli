@@ -129,6 +129,8 @@
       branches of a [match] must all have the type of the first.
     - A [match] has to cover every value, and each branch has to be reachable;
       {!Coverage} decides both.
+    - An [assert] in a [let] checks its condition just like an [if]. It binds no
+      name and doesn't change the type of the rest of the block.
     - A pattern before [=] in a [let] block has to match every value on its own,
       which {!Coverage} decides as well. Its names have one type each, like the
       name of any value. [Unit = expression] checks that the answer is the

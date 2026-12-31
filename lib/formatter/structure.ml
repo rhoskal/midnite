@@ -137,6 +137,8 @@ and argument = function
 
 and local = function
   | Declared d -> Declared (decl d)
+  | Assert { condition; text = _ } ->
+      Assert { condition = expr condition; text = "" }
   | TakenApart { pattern = p; body } ->
       TakenApart { pattern = pattern p; body = expr body }
   | Fallible { pattern = p; body; arrow = _ } ->

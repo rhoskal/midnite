@@ -9132,6 +9132,36 @@ main = 0|});
                 function can end in `?`"
                "fun f(pair) = let Pair(empty?, b) = pair in b\nmain = 1");
         ] );
+      ( "assertions",
+        [
+          test_case "the condition must be a Bool" `Quick
+            (rejects
+               "1:19: the condition of an `assert` must be a Bool, but this is \
+                an Int"
+               "main = let assert 42 in True");
+          test_case "even False doesn't excuse a type error" `Quick
+            (rejects "1:32: `+` needs an Int on each side, but this is a Bool"
+               "main = let assert False in 1 + True");
+          test_case "only the condition contributes requirements" `Quick
+            (has_signature "keep"
+               "fun keep(x : a, test : (a) uses e -> Bool) uses e : a where a \
+                : Eq"
+               "fun keep(x, test) = let assert test(x) assert x == x in x\n\
+                main = 1");
+          test_case "a pure signature still rules out an operation" `Quick
+            (rejects "2:31: this call needs `Time`"
+               (clock
+              ^ "fun test() : Int = let assert now() == 1 in 0\nmain = 0"));
+          test_case "a skipped condition still contributes its effects" `Quick
+            (has_signature "run" "fun run() uses Time : Option<Int>"
+               (clock
+              ^ "fun run() = let Some(_) <- None assert now() == 1 in Some(2)\n\
+                 main = 0"));
+          test_case "a condition can settle an earlier binding's type" `Quick
+            (has_signature "keep" "fun keep(ok : Bool, x : a) : a"
+               "fun keep(ok, x) = let flag = ok assert flag in x\n\
+                main = keep(True, 42)");
+        ] );
       ( "fallible bindings",
         [
           test_case "an Option step can change the type of the success" `Quick

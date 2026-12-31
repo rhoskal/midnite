@@ -32,6 +32,7 @@ type token_kind =
   | Fun
   | Fn
   | Let
+  | Assert  (** Checks a condition in a [let] block. *)
   | In
   | If
   | Then

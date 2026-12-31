@@ -252,6 +252,7 @@ let rec show (expr : Ast.expr) =
 and show_local (local : Ast.local) =
   match local with
   | Declared decl -> show_decl decl
+  | Assert { condition; _ } -> Printf.sprintf "(assert %s)" (show condition)
   | TakenApart { pattern; body } ->
       Printf.sprintf "(%s = %s)" (Ast.pattern_source pattern) (show body)
   | Fallible { pattern; body; _ } ->
@@ -744,6 +745,26 @@ let test_call_inputs () =
   check (list string) "a named argument follows the input"
     [ "List.take"; "xs"; "(call count)" ]
     (inputs (parse "xs |> List.take(~count = count())"))
+
+let test_assertion_location () =
+  let spelling condition =
+    let source = "let assert " ^ condition ^ " in n" in
+    match (parse source).node with
+    | Ast.Let ([ Assert { condition = expr; text } ], _) ->
+        let span = expr.location.span in
+        check string "the original expression" condition
+          (String.sub source span.start (span.stop - span.start));
+        text
+    | _ -> fail "expected an assertion"
+  in
+  check string "one line, without the comment" {|(n == 0x1F or text == "#  a")|}
+    (spelling "(n == 0x1F # a comment\n or text == \"#  a\")");
+  check string "keep line breaks inside a literal as escapes"
+    {|text == "a\n#  b"|}
+    (spelling {|text == """
+  a
+  #  b
+  """|})
 
 let test_fallible_locations () =
   match (parse "let Some(n)<-read() in Some(n)").node with
@@ -1766,12 +1787,12 @@ let () =
                "1:23: `0b102` is not a valid number: `2` is not a binary \
                 digit; those are `0` and `1`"
                "main = match x with | 0b102 -> 1 | _ -> 0 end");
-          test_case "let without bindings" `Quick
-            (fails_with "1:12: this `let` block has no bindings"
-               "main = let in 1");
+          test_case "empty let" `Quick
+            (fails_with "1:12: this `let` block is empty" "main = let in 1");
           test_case "let without in" `Quick
             (fails_with
-               "1:18: expected a binding or `in`, but found the number `2`"
+               "1:18: expected a binding, `assert` or `in`, but found the \
+                number `2`"
                "main = let x = 1 2");
           test_case "function without fun" `Quick
             (fails_with
@@ -2256,6 +2277,32 @@ let () =
           test_case "a pattern that is a list of a first and the rest" `Quick
             (parses_as "(let [(Pair(a, b) :: rest = pairs)] a)"
                "let Pair(a, b) :: rest = pairs in a");
+        ] );
+      ( "assertions",
+        [
+          test_case "the only step" `Quick
+            (parses_as "(let [(assert True)] 42)" "let assert True in 42");
+          test_case "expressions and adjacent steps" `Quick
+            (parses_as
+               "(let [(x = True) (assert x) (assert (or (> n 0) (call ok? n))) \
+                (Some(y) <- v)] y)"
+               "let x = True assert x assert n > 0 or ok?(n) Some(y) <- v in y");
+          test_case "condition location and spelling" `Quick
+            test_assertion_location;
+          test_case "not an expression" `Quick
+            (fails_with
+               "1:8: `assert` belongs only in a `let` block, before `in`"
+               "main = assert(True)");
+          test_case "not a declaration" `Quick
+            (fails_with
+               "1:1: `assert` belongs only in a `let` block, before `in`"
+               "assert True\nmain = 1");
+          test_case "missing condition" `Quick
+            (fails_with "1:19: expected a condition after `assert`"
+               "main = let assert in 1");
+          test_case "comparison, not a binding" `Quick
+            (hints "use `==` to compare two values, as in `assert x == y`"
+               "main = let assert x = y in 1");
         ] );
       ( "fallible bindings",
         [
@@ -2863,8 +2910,8 @@ let () =
                {|main = match x with | "a" <> rest? -> 1 end|});
           test_case "on the left of a binding in a let" `Quick
             (fails_with
-               "1:12: expected a binding or `in`, but found the string \
-                `\"http:\"`"
+               "1:12: expected a binding, `assert` or `in`, but found the \
+                string `\"http:\"`"
                {|main = let "http:" <> rest = url in rest|});
           test_case "on the left of a binding is told to use a match" `Quick
             (hints
@@ -3962,7 +4009,8 @@ let () =
             (fails_with "1:12: this binding gives no name to anything"
                "main = let Shape.Unit = unit in 1");
           test_case "parentheses in place of a pair" `Quick
-            (fails_with "1:12: expected a binding or `in`, but found `(`"
+            (fails_with
+               "1:12: expected a binding, `assert` or `in`, but found `(`"
                "main = let (a, b) = pair in a");
           test_case "parentheses in place of a pair get a hint" `Quick
             (hints
@@ -3971,7 +4019,8 @@ let () =
                 with `Pair(first, second) = …`"
                "main = let (a, b) = pair in a");
           test_case "parentheses after another binding are a call" `Quick
-            (fails_with "4:12: expected a binding or `in`, but found `=`"
+            (fails_with
+               "4:12: expected a binding, `assert` or `in`, but found `=`"
                "main =\n  let\n    c = d\n    (a, b) = pair\n  in a");
           test_case "parentheses after another binding get a hint" `Quick
             (hints
@@ -3980,7 +4029,8 @@ let () =
                 the start of a line continue the line before"
                "main =\n  let\n    c = d\n    (a, b) = pair\n  in a");
           test_case "a list on the left" `Quick
-            (fails_with "1:12: expected a binding or `in`, but found `[`"
+            (fails_with
+               "1:12: expected a binding, `assert` or `in`, but found `[`"
                "main = let [a, b] = list in a");
           test_case "a list on the left gets a hint" `Quick
             (hints
@@ -6391,7 +6441,7 @@ let () =
                 import Float exposing (round)\n\
                 one = 1");
           test_case "above a value of a let" `Quick
-            (fails_with "3:5: a declaration of a `let` block has no doc comment"
+            (fails_with "3:5: a step in a `let` block has no doc comment"
                "main =\n  let\n    ## One.\n    one = 1\n  in\n  one");
           test_case "above a value of a let gets a hint" `Quick
             (hints
@@ -6399,7 +6449,7 @@ let () =
                 start this one with one `#`"
                "main =\n  let\n    ## One.\n    one = 1\n  in\n  one");
           test_case "above a fun of a let" `Quick
-            (fails_with "4:5: a declaration of a `let` block has no doc comment"
+            (fails_with "4:5: a step in a `let` block has no doc comment"
                "main =\n\
                \  let\n\
                \    one = 1\n\
@@ -6408,7 +6458,7 @@ let () =
                \  in\n\
                \  inc(1)");
           test_case "above a pattern of a let" `Quick
-            (fails_with "3:5: a declaration of a `let` block has no doc comment"
+            (fails_with "3:5: a step in a `let` block has no doc comment"
                "main =\n\
                \  let\n\
                \    ## The two.\n\

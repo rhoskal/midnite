@@ -500,6 +500,9 @@ and locals c = function
 
 and local c = function
   | Declared d -> declaration c d
+  | Assert { condition; _ } ->
+      let keyword = take c "assert" in
+      rhs keyword (expr c condition)
   | TakenApart { pattern = p; body } ->
       let lhs = pattern c p in
       let head = lhs +^ take c "=" in

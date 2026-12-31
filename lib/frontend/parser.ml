@@ -1020,14 +1020,38 @@ let not_composed parser (left : Ast.expr) (first : Token.token)
     ~hint
     (Printf.sprintf "`%s` is not an operator in Midnite" symbol)
 
-(* Fail if a doc comment stands in front of the next token, which starts a
-   binding of a [let] block. *)
+(* Fail if a doc comment stands in front of a step of a [let] block. *)
 let no_local_doc parser =
   no_doc parser
     ~hint:
       "a doc comment is for what a file declares at its top level; start this \
        one with one `#`"
-    "a declaration of a `let` block has no doc comment"
+    "a step in a `let` block has no doc comment"
+
+let misplaced_assert location =
+  Diagnostics.fail location
+    ~hint:"write `let assert condition in …` to check an internal invariant"
+    "`assert` belongs only in a `let` block, before `in`"
+
+(* Keep just the condition for the runtime, not the entire source file.
+   Read its tokens from the copy just after [assert] so comments and line
+   breaks become spaces without changing the contents of literals. *)
+let assertion_text lexer (span : Location.span) =
+  let text = Buffer.create 64 in
+  let rec copy offset =
+    if offset < span.stop then begin
+      let token = Lexer.next_token lexer in
+      if token.location.span.start > offset then Buffer.add_char text ' ';
+      Buffer.add_string text
+        (match token.kind with
+        | String s when String.contains token.lexeme '\n' ->
+            Token.string_literal s
+        | _ -> token.lexeme);
+      copy token.location.span.stop
+    end
+  in
+  copy span.start;
+  Buffer.contents text
 
 (* A [match] and a [handle] have different heads on their branches, but
    the same rules for the bars and the closing [end]. *)
@@ -1479,6 +1503,7 @@ and parse_prefix parser : Ast.expr =
       prefix Ast.Not not_power
   | If -> parse_if parser
   | Let -> parse_let parser
+  | Assert -> misplaced_assert tok.location
   | Fn -> parse_lambda parser
   | Tilde ->
       Diagnostics.fail tok.location
@@ -2318,13 +2343,18 @@ and parse_list_pattern parser : Ast.pattern =
 
 and parse_let parser : Ast.expr =
   let let_tok = advance parser in
-  let rec declarations parsed =
+  let rec steps parsed =
     let tok = peek parser in
+    let expected_step hint =
+      Diagnostics.fail tok.location ~hint
+        (Printf.sprintf "expected a binding, `assert` or `in`, but found %s"
+           (found tok))
+    in
     match tok.kind with
     | In when parsed = [] ->
         Diagnostics.fail tok.location
           ~hint:"a `let` block looks like `let x = 1 in x + 1`"
-          "this `let` block has no bindings"
+          "this `let` block is empty"
     | In ->
         ignore (advance parser);
         List.rev parsed
@@ -2344,45 +2374,53 @@ and parse_let parser : Ast.expr =
              name)
     | LowerIdent _ | Fun ->
         no_local_doc parser;
-        declarations
-          (Ast.Declared (parse_declaration ~doc:None parser) :: parsed)
+        steps (Ast.Declared (parse_declaration ~doc:None parser) :: parsed)
     | UpperIdent _ ->
         no_local_doc parser;
-        declarations (parse_pattern_binding parser :: parsed)
+        steps (parse_pattern_binding parser :: parsed)
+    | Assert ->
+        no_local_doc parser;
+        let lexer = Lexer.copy parser.lexer in
+        ignore (advance parser);
+        (match (peek parser).kind with
+        | In | Assert | EOF ->
+            Diagnostics.fail parser.current.location
+              ~hint:"write a Bool expression, as in `assert n >= 0`"
+              "expected a condition after `assert`"
+        | _ -> ());
+        let condition = parse_expr parser 0 in
+        if parser.current.kind = Equals then
+          Diagnostics.fail parser.current.location
+            ~hint:"use `==` to compare two values, as in `assert x == y`"
+            "`assert` checks a condition; it doesn't bind a value";
+        let text = assertion_text lexer condition.location.span in
+        steps (Ast.Assert { condition; text } :: parsed)
     | LParen ->
         (* [(low, high) = bounds(numbers)], as a language with tuples takes
            one apart. After another binding this is never reached: the
            parenthesis reads as a call of what that binding ends with. *)
-        Diagnostics.fail tok.location
-          ~hint:
-            "a binding starts with a name, or with a constructor that takes a \
-             value apart; two values together are a pair, taken apart with \
-             `Pair(first, second) = …`"
-          (Printf.sprintf "expected a binding or `in`, but found %s" (found tok))
+        expected_step
+          "a binding starts with a name, or with a constructor that takes a \
+           value apart; two values together are a pair, taken apart with \
+           `Pair(first, second) = …`"
     | LBracket ->
-        Diagnostics.fail tok.location
-          ~hint:
-            "a binding takes a value apart only with a pattern that matches \
-             every value, and a list can always be longer or shorter; use a \
-             `match`"
-          (Printf.sprintf "expected a binding or `in`, but found %s" (found tok))
+        expected_step
+          "a binding takes a value apart only with a pattern that matches \
+           every value, and a list can always be longer or shorter; use a \
+           `match`"
     | String _ when (peek_second parser).kind = LessGreater ->
         (* ["http:" <> rest = url]. *)
-        Diagnostics.fail tok.location
-          ~hint:
-            "a binding takes a value apart only with a pattern that matches \
-             every value, and a String may start with something else; use a \
-             `match`"
-          (Printf.sprintf "expected a binding or `in`, but found %s" (found tok))
+        expected_step
+          "a binding takes a value apart only with a pattern that matches \
+           every value, and a String may start with something else; use a \
+           `match`"
     | Equals ->
         (* [(low, high) = …] after another binding, which has been read as a
            call, or a pattern that is no binding at all. *)
-        Diagnostics.fail tok.location
-          ~hint:
-            "a binding starts with a name, or with a constructor that takes a \
-             value apart, as in `Pair(first, second) = …`; parentheses at the \
-             start of a line continue the line before"
-          (Printf.sprintf "expected a binding or `in`, but found %s" (found tok))
+        expected_step
+          "a binding starts with a name, or with a constructor that takes a \
+           value apart, as in `Pair(first, second) = …`; parentheses at the \
+           start of a line continue the line before"
     | Type ->
         Diagnostics.fail tok.location
           ~hint:
@@ -2390,15 +2428,12 @@ and parse_let parser : Ast.expr =
              the file"
           "a type is declared at the top level of a file, not inside a `let` \
            block"
-    | _ ->
-        Diagnostics.fail tok.location
-          ~hint:"a `let` block looks like `let x = 1 in x + 1`"
-          (Printf.sprintf "expected a binding or `in`, but found %s" (found tok))
+    | _ -> expected_step "a `let` block looks like `let x = 1 in x + 1`"
   in
-  let declarations = declarations [] in
+  let locals = steps [] in
   let body = parse_expr parser 0 in
   let location = Location.merge let_tok.location body.location in
-  Ast.mk location (Ast.Let (declarations, body))
+  Ast.mk location (Ast.Let (locals, body))
 
 (* A capitalised name cannot continue the expression before it. Read the
    pattern once, then let the delimiter say what it has to match. *)
@@ -3915,6 +3950,7 @@ let program parser : Ast.program =
         let doc = take_doc parser in
         loop types effects capabilities implementations foreign
           (parse_declaration ~doc parser :: declarations)
+    | Assert -> misplaced_assert tok.location
     | Let ->
         Diagnostics.fail tok.location
           ~hint:"write `name = …` or `name : Type = …`"

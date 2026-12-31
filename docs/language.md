@@ -117,7 +117,7 @@ functions, fields and parameters start with a lowercase letter or `_`;
 and module names start with a capital. Type and effect variables start with a
 lowercase letter. A function name can end in [a single `?`](#predicates).
 
-Reserved words: `fun` `fn` `let` `in` `if` `then` `else` `and` `or` `not`
+Reserved words: `fun` `fn` `let` `assert` `in` `if` `then` `else` `and` `or` `not`
 `div` `mod` `type` `match` `handle` `with` `end` `where` `module` `import`
 `exposing` `as`. Adding `?` doesn't make one a name. `constraint`, `implement`,
 `for`, `effect`, `uses`, `fits` and `foreign` are names outside their special forms.
@@ -269,8 +269,9 @@ The standard library chooses names by role, not by counting arguments:
 ## Expressions
 
 An `if` has a `Bool` condition, a `then` and an `else`. Both branches give
-the same type. A `let` introduces one or more local declarations or
-[bindings](#patterns-in-a-let); the expression after `in` gives its result.
+the same type. A `let` has one or more steps before `in`: local declarations,
+[pattern bindings](#patterns-in-a-let) or [assertions](#assertions).
+The expression after `in` gives its result if all the steps succeed.
 
 ```midnite
 fun sum_of_squares(a, b) =
@@ -291,6 +292,22 @@ bindings in the block. A local `fun` can also call itself. **No shadowing:**
 a parameter, local declaration or pattern can't reuse a name already in
 scope, including top-level names and unqualified imports.
 
+### Assertions
+
+Use `assert` to check an invariant your code is responsible for maintaining.
+For example, after filtering a list and counting how many items you kept
+and dropped, `assert kept + dropped == List.length(items)` checks the total.
+For ordinary invalid input, return an `Option` or `Result` instead.
+
+`assert` is a step in a `let`, not an expression. It binds no names.
+`let assert True in 42` gives `42`. `let assert False in 42` stops with a
+[runtime failure](#failures-at-run-time) showing the location and failed
+condition. Assertions run in every build, including in pure functions.
+
+The condition must be a `Bool` and has the same effect requirements as it
+would in an `if`. The assertion itself needs no effect group. The compiler
+checks the rest of the block even after `assert False`.
+
 ### Underscore
 
 `_` ignores a parameter or part of a pattern. It binds nothing and can be
@@ -307,8 +324,9 @@ argument placeholder or standalone binding. `_rest` is an ordinary name.
   before the new fields. `and` skips its right side after `False`; `or`
   skips it after `True`.
 - `if` and `match` evaluate the condition or subject once and run only the
-  chosen branch. A `let` evaluates bindings in order unless a [failed
-  step](#fallible-bindings) ends the block. Defining a function doesn't run it.
+  chosen branch. A `let` runs its steps in order. Each `assert` evaluates
+  its condition once if reached. A [failed `<-`](#fallible-bindings) skips
+  every remaining step, including assertions. Defining a function doesn't run it.
 
 So `Pair(read(), read())` calls `read` twice; `let n = read() in Pair(n, n)`
 calls it once. Waiting for an operation doesn't change this order.
@@ -753,7 +771,7 @@ main = [dimensions("3", "4"), dimensions("?", "4")]
 ```
 
 This prints `[Some(Pair(3, 4)), None]`. The first `None` skips the remaining
-bindings and the expression after `in`. Similarly `Ok(x) <- read()` passes
+steps and the expression after `in`. Similarly `Ok(x) <- read()` passes
 on `Err(problem)` unchanged. To skip a second call after a failure, put the
 calls in separate bindings, not in the arguments of one call.
 
@@ -2206,6 +2224,7 @@ before any examples.
 
 Unlike `None` or `Err`, these stop the program. A handler can't catch them:
 
+- a [failed assertion](#assertions);
 - integer overflow, including negating the smallest `Int`;
 - `div` or `mod` by zero, or `^` with a negative exponent;
 - a shift count outside `0` through `63`;

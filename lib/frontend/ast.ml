@@ -116,6 +116,7 @@ and local =
   | Declared of decl
   | TakenApart of { pattern : pattern; body : expr }
   | Fallible of { pattern : pattern; arrow : Location.t; body : expr }
+  | Assert of { condition : expr; text : string }
 
 and decl_node =
   | Value of {
@@ -285,6 +286,7 @@ let local_body (local : local) =
   match local with
   | Declared decl -> decl_body decl
   | TakenApart { body; _ } | Fallible { body; _ } -> body
+  | Assert { condition; _ } -> condition
 
 let argument_value (argument : argument) =
   match argument with

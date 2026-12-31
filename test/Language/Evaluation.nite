@@ -1,6 +1,7 @@
 module Language.Evaluation exposing
     ( Point(..)
     , Problem(..)
+    , assertions
     , bound
     , branches
     , callbacks
@@ -191,12 +192,22 @@ fun searches(note) =
     Pair(found, Pair(any, all))
 
 
+fun assertions(note) =
+    let
+        first = note(1)
+        assert note(first + 1) == 2 or note(0) == 0
+        Some(last) <- Some(note(3))
+    in
+    Some(first + last)
+
+
 # The last binding fails. Its earlier calls still count; nothing after it runs.
 fun options(note) =
     let
         Some(n) <- Option.map(Some(1), note)
         Some(m) <- Option.and_then(Some(n + 1), fn (i) -> Some(note(i)))
         Some(extra) <- Option.map(None, note)
+        assert False
     in
     Some(note(extra + m))
 
@@ -211,6 +222,7 @@ fun results(note) =
         Ok(extra) <-
             Err(Stopped(value = m + 1))
             |> Result.map_error(fn (error) -> Stopped(value = note(error.value)))
+        assert False
     in
     Ok(note(extra))
 

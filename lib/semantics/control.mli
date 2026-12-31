@@ -33,6 +33,9 @@ type t = private
           either, even swapping two implementations. It keeps the handlers. *)
   | Define of Ast.decl * t  (** A local [fun] doesn't run its body here. *)
   | Unpack of Ast.pattern * Ast.expr * t  (** An irrefutable binding. *)
+  | Assert of { condition : Ast.expr; message : string; next : t }
+      (** Evaluate [condition] once. Only [True] enters [next]. [False] is a
+          runtime failure with [message], not an answer to this destination. *)
   | On_success of {
       value : Ast.expr;
       success : string Ast.located;

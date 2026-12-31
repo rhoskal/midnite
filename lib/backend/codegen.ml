@@ -848,6 +848,9 @@ and body context (loop : loop option) (path : Control.t) : Js.stmt list =
   | Unpack (pattern, value, next) ->
       let bound = unpack context pattern value in
       bound @ body context loop next
+  | Assert { condition; message; next } ->
+      let failed = Js.Unary (Js.Not, expression context condition) in
+      Js.If (failed, [ Js.Throw_error message ], []) :: body context loop next
   | On_success { value; success; payload; next } ->
       let target, named = taken_apart context value in
       (* A [None] or an [Err] contains nothing of the success type. Its

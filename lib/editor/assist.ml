@@ -176,6 +176,7 @@ let inside cursor (program : Ast.program) =
       match l with
       | Ast.Declared d -> bind ~as_:(declaration d) (Ast.decl_name d)
       | TakenApart { pattern = p; _ } | Fallible { pattern = p; _ } -> pattern p
+      | Assert _ -> ()
     else if contains rhs then
       match l with
       | Declared { node = Function fn; _ } ->

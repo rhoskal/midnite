@@ -82,6 +82,7 @@ type body =
   | Block of name * body typed * body
   | Define of Core.binding * func * body
   | Unpack of pattern * atom * body
+  | Assert of { condition : atom; message : string; next : body }
   | On_success of {
       value : atom;
       success : Core.constructor;
@@ -271,6 +272,9 @@ let lower core decl =
             Define (binding, fn, body next))
     | Unpack (p, value, next) ->
         input value (fun a -> Unpack (pattern core p, a, body next))
+    | Assert { condition; message; next } ->
+        input condition (fun condition ->
+            Assert { condition; message; next = body next })
     | On_success { value; success; payload; next } ->
         input value (fun value ->
             let success = Core.constructor core success in

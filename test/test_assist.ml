@@ -156,6 +156,14 @@ main = 1|}
   let rhs = inspect "main = let before = 0 own = $ after = 1 in after" in
   contains "before" rhs;
   List.iter (fun n -> excludes n rhs) [ "own"; "after"; "main" ];
+  let condition =
+    inspect "main = let Some(x) <- Some(1) assert $ later = 2 in Some(later)"
+  in
+  contains "x" condition;
+  excludes "later" condition;
+  let after = inspect "main = let assert let hidden = True in hidden in $" in
+  excludes "hidden" after;
+  excludes "assert" after;
   let matched =
     inspect
       "fun pick(a) = match a with | Some(Pair(left, right)) -> $ | None -> 0 \

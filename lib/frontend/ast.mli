@@ -232,6 +232,9 @@ and local =
       (** [Some(value) <- body] or [Ok(value) <- body]. The pattern has to match
           every success. On failure this [let] already has its answer. [arrow]
           is where the [<-] is, for a diagnostic about that answer. *)
+  | Assert of { condition : expr; text : string }
+      (** [assert condition] checks a [Bool] and binds nothing. [text] is the
+          condition without comments, on one line for a runtime diagnostic. *)
 
 (** A declaration. The same forms appear at the top level of a file and inside a
     [let] block. *)
@@ -449,7 +452,7 @@ val decl_body : decl -> expr
 
 val local_body : local -> expr
 (** [local_body local] is the definition of a value or of a function of a [let]
-    block, or the value that a pattern there takes apart. *)
+    block, the value a pattern takes apart or the condition of an [assert]. *)
 
 val argument_value : argument -> expr
 (** [argument_value argument] is the value that an argument gives, with or
@@ -479,9 +482,9 @@ val children : expr -> expr list
 (** [children expr] is the expressions directly inside [expr], in source order:
     the operands of an operator, the callee and the arguments of a call, the
     value whose field is read, the value that an update starts from and the ones
-    it changes, the definitions and the body of a [let], the body of an [fn],
-    the subject and the branch bodies of a [match], and the target, optional
-    initial state and answers of a [handle]. *)
+    it changes, the steps and the body of a [let], the body of an [fn], the
+    subject and the branch bodies of a [match], and the target, optional initial
+    state and answers of a [handle]. *)
 
 val mentions : string -> expr -> bool
 (** [mentions name expr] looks for an unqualified use of [name] as a value,

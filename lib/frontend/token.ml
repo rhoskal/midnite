@@ -9,6 +9,7 @@ type token_kind =
   | Fun
   | Fn
   | Let
+  | Assert
   | In
   | If
   | Then
@@ -73,6 +74,7 @@ let keywords =
     ("fun", Fun);
     ("fn", Fn);
     ("let", Let);
+    ("assert", Assert);
     ("in", In);
     ("if", If);
     ("then", Then);
@@ -141,6 +143,7 @@ let name_and_spelling kind =
   | Fun -> ("Fun", Some "fun")
   | Fn -> ("Fn", Some "fn")
   | Let -> ("Let", Some "let")
+  | Assert -> ("Assert", Some "assert")
   | In -> ("In", Some "in")
   | If -> ("If", Some "if")
   | Then -> ("Then", Some "then")

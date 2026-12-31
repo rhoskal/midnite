@@ -23,17 +23,21 @@
     All other binary operators are left-associative. [if], [let] and [fn] extend
     as far to the right as they can. A binding of a [let] that starts with a
     capitalised name has a pattern on its left, which takes its value apart; no
-    expression goes on with such a name, so the binding before it has ended. A
+    expression goes on with such a name, so the step before it has ended. A
     pattern before [=] names at least one part unless it is [Unit] on its own.
     Before [<-] it is [Some(…)] or [Ok(…)], and can name nothing. The [<] and
     [-] must touch and are read together only here: in an expression [n<-1]
-    still means [n < -1]. A [match] or [handle] has a list of branches, each
-    starting with [|], and [end] closes it: what follows [end] can be an
-    operator or the arguments of a call, as after a parenthesis. A branch of a
-    [handle] starts with the name of an operation and a parenthesized list of
-    names or [_]. It binds the arguments by position, even the named ones.
-    Between [with] and the first [|] there can be one state binding, as in
-    [with count = 0]. It takes a name, not a pattern.
+    still means [n < -1]. An [assert] is a step in a [let], not an expression.
+    Its condition is an ordinary expression. The parser rereads its tokens on a
+    copy of the lexer to keep the condition's spelling for a runtime failure.
+
+    A [match] or [handle] has a list of branches, each starting with [|], and
+    [end] closes it: what follows [end] can be an operator or the arguments of a
+    call, as after a parenthesis. A branch of a [handle] starts with the name of
+    an operation and a parenthesized list of names or [_]. It binds the
+    arguments by position, even the named ones. Between [with] and the first [|]
+    there can be one state binding, as in [with count = 0]. It takes a name, not
+    a pattern.
 
     A pipe, [value |> f(a)], is a node of its own, with the value, the callee
     and the arguments that are written. What stands on its right is a call, with
@@ -143,9 +147,9 @@
     first line and the last have text, no line outside a code block starts with
     a tag, and every code block is closed. A doc comment that nothing took is an
     error where the token after it is read. So is one above an [import], above a
-    declaration of a [let] block, above a constructor or a part of its data, at
-    the end of the file, after code on its own line, and with an empty line or a
-    [#] comment between it and what it would document.
+    step in a [let] block, above a constructor or a part of its data, at the end
+    of the file, after code on its own line, and with an empty line or a [#]
+    comment between it and what it would document.
 
     The parser pulls tokens from the lexer on demand, with a single token of
     lookahead, and stops at the first error. It reads further ahead, on a copy

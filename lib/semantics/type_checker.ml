@@ -4539,16 +4539,7 @@ and infer_node ?expected ~called_with (env : env) original (expr : Ast.expr) :
   | Update { constructor; from; changes } ->
       infer_update env expr constructor from changes
   | If (condition, then_branch, else_branch) ->
-      let condition_type = infer env condition in
-      unify_at env condition.location ~expected:Types.bool
-        ~actual:condition_type ~otherwise:(fun unmet ->
-          Diagnostics.fail condition.location
-            ?hint:
-              (mismatch_hint env condition unmet ~expected:Types.bool
-                 ~actual:condition_type)
-            (Printf.sprintf
-               "the condition of an `if` must be a Bool, but this is %s"
-               (a condition_type)));
+      check_condition env "if" condition;
       let first =
         first_result env then_branch.location (infer ?expected env then_branch)
       in
@@ -4560,6 +4551,16 @@ and infer_node ?expected ~called_with (env : env) original (expr : Ast.expr) :
       infer_match ?expected env keyword subject branches
   | Handle { keyword; target; state; branches } ->
       infer_handle ?expected env keyword target state branches
+
+and check_condition env keyword condition =
+  let expected = Types.bool in
+  let actual = infer env condition in
+  unify_at env condition.location ~expected ~actual ~otherwise:(fun unmet ->
+      Diagnostics.fail condition.location
+        ?hint:(mismatch_hint env condition unmet ~expected ~actual)
+        (Printf.sprintf
+           "the condition of an `%s` must be a Bool, but this is %s" keyword
+           (a actual)))
 
 (* Every element is checked against the type of the first one, the way the
    branches of a [match] are. An empty list is a list of anything, for the
@@ -5585,6 +5586,9 @@ and infer_let ?expected env (locals : Ast.local list) body =
   | [] -> infer ?expected env body
   | Declared decl :: rest ->
       infer_let ?expected (check_declared env decl) rest body
+  | Assert { condition; _ } :: rest ->
+      check_condition env "assert" condition;
+      infer_let ?expected env rest body
   | TakenApart { pattern; body = value } :: rest ->
       let env, matched = check_binding env pattern value in
       matches_every_value env pattern matched;

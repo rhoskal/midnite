@@ -119,6 +119,8 @@ let analyze definition =
     | On_success { payload = p; value; next = rest; _ } ->
         (* A failure needs only [value] and the shared destination. *)
         map (fun live -> atom live value) (branch (p, rest))
+    | Assert { condition; next = rest; _ } ->
+        map (fun live -> atom live condition) (next rest)
     | If (test, yes, no) ->
         let inputs = join (next yes) (next no) in
         map (fun live -> atom live test) inputs

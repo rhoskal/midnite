@@ -153,7 +153,9 @@ let inspect (file : Type_checker.checked) decl =
         | Function _ -> definition indent decl
         | Value { body; _ } -> visit body);
         body indent next
-    | Unpack (_, value, next) | On_success { value; next; _ } ->
+    | Unpack (_, value, next)
+    | Assert { condition = value; next; _ }
+    | On_success { value; next; _ } ->
         visit value;
         body indent next
     | If (condition, yes, no) ->
@@ -255,6 +257,9 @@ let ordered (file : Type_checker.checked) decl =
     | On_success { value; success; payload; next = rest } ->
         line indent "%s(%s) <- %s  (else %s failure)" (constructor success)
           (pattern payload) (atom value) finish;
+        next rest
+    | Assert { condition; next = rest; _ } ->
+        line indent "assert %s" (atom condition);
         next rest
     | If (test, yes, no) ->
         line indent "if %s" (atom test);

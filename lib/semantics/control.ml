@@ -13,6 +13,7 @@ type t =
   | Recur of call
   | Define of Ast.decl * t
   | Unpack of Ast.pattern * Ast.expr * t
+  | Assert of { condition : Ast.expr; message : string; next : t }
   | On_success of {
       value : Ast.expr;
       success : string Ast.located;
@@ -25,10 +26,17 @@ type t =
 
 (* The rest of a [let] is the success branch of each [<-]. The checker has
    established that only the outer constructor needs testing. *)
-let binding (local : Ast.local) next =
+let step (local : Ast.local) next =
   match local with
   | Declared decl -> Define (decl, next)
   | TakenApart { pattern; body } -> Unpack (pattern, body, next)
+  | Assert { condition; text } ->
+      let message =
+        Printf.sprintf "assertion failed at %s: %s"
+          (Location.to_string condition.location)
+          text
+      in
+      Assert { condition; message; next }
   | Fallible { pattern; body; _ } -> (
       match pattern.node with
       | PatternConstructor (success, [ argument ])
@@ -41,8 +49,7 @@ let rec answer call (expr : Ast.expr) =
   match (Ast.call_inputs expr, expr.node) with
   | Some (callee, arguments), _ ->
       call { location = expr.location; callee; arguments }
-  | None, Let (locals, body) ->
-      List.fold_right binding locals (answer call body)
+  | None, Let (locals, body) -> List.fold_right step locals (answer call body)
   | None, If (condition, yes, no) ->
       let yes = answer call yes in
       If (condition, yes, answer call no)

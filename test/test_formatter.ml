@@ -209,6 +209,19 @@ fun project(id, text, ~expected) =
 
 let bindings () =
   expect
+    {|main=let Some(x)<-Some(1) assert(x==1) # first
+ assert # still checked
+ x/=2 in Some(x)|}
+    {|main =
+    let
+        Some(x) <- Some(1)
+        assert (x == 1) # first
+        assert # still checked
+            x /= 2
+    in
+    Some(x)
+|};
+  expect
     {|fun watch() = let original=now() in fn()->now()/=original
 fun row(name)=let path=sources<>"/"<>name<>".nite"
  Ok(source)<-File.read(path)|>Result.map_error(Reading)

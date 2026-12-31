@@ -137,6 +137,7 @@ fun visit(n) =
   let
     fun later() = visit(0)
     saved = visit(1)
+    assert visit(9)
   in
   if visit(2) then
     visit(3) and (4 |> visit())
