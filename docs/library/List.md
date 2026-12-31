@@ -14,6 +14,7 @@ and `List.all?` at the first `False`.
 - `all?`: Whether `f` is `True` for every element of the list.
 - `any?`: Whether `f` is `True` for an element of the list.
 - `at`: The element at a position, counted from 0, or `None` when the list has no such position.
+- `average`: The exact average of `Int`s or `Rational`s, or `None` for an empty list. For a `Float` result or `Float` inputs, use `Float.average`.
 - `contains?`: Whether an element of the list is equal to `element`.
 - `drop`: The list without its first `count` elements, or the empty list when it has no more.
 - `empty?`: Whether the list has no elements.
@@ -28,10 +29,12 @@ and `List.all?` at the first `False`.
 - `length`: The number of elements.
 - `map`: What `f` makes of each element, in the same order.
 - `partition`: The elements that `f` is `True` for and the others, as a pair of lists, each in the same order.
+- `product`: Multiply from left to right, starting at one.
 - `range`: Consecutive integers, including both endpoints. If `from` is greater than `through`, the list is empty.
 - `reverse`: The same elements, from the last to the first.
 - `sort`: The elements in ascending order. Elements that tie keep their order. For `Float`s, any `NaN`s come last.
 - `sort_by`: The elements in ascending order of the keys that `f` gives them. Call `f` once per element, from first to last. Keep the original order among keys that tie, and put any `NaN` keys last.
+- `sum`: Add from left to right, starting at zero. The result has the type of the elements, including when they are `Float`s.
 - `take`: The first `count` elements, or the whole list when it has no more.
 - `to_string`: The `String` of the characters of a list, in order.
 - `unzip`: The first parts of the pairs and their second parts, as a pair of lists, each in the same order.
@@ -76,6 +79,21 @@ such position.
 List.at(["a", "b"], ~index = 1) == Some("b")
 List.at(["a", "b"], ~index = 2) == None
 List.at(["a", "b"], ~index = -1) == None
+```
+
+## `average`
+
+```midnite
+fun average(list : List<a>) : Option<Rational> where a : Exact
+```
+
+The exact average of `Int`s or `Rational`s, or `None` for an empty list.
+For a `Float` result or `Float` inputs, use `Float.average`.
+
+```
+List.average([1, 2, 2]) == Some(5 / 3)
+List.average([0.1, 0.2]) == Some(0.15)
+List.average([]) == None
 ```
 
 ## `contains?`
@@ -265,6 +283,20 @@ each in the same order.
 List.partition([1, 2, 3, 4], fn (n) -> n mod 2 == 0) == Pair([2, 4], [1, 3])
 ```
 
+## `product`
+
+```midnite
+fun product(list : List<a>) : a where a : Numeric
+```
+
+Multiply from left to right, starting at one.
+
+```
+List.product([2, 3, 4]) == 24
+List.product([1 / 3, 3]) == 1
+List.product([]) == 1
+```
+
 ## `range`
 
 ```midnite
@@ -317,6 +349,21 @@ among keys that tie, and put any `NaN` keys last.
 
 ```
 List.sort_by(["bee", "a", "ant"], String.length) == ["a", "bee", "ant"]
+```
+
+## `sum`
+
+```midnite
+fun sum(list : List<a>) : a where a : Numeric
+```
+
+Add from left to right, starting at zero. The result has the type of
+the elements, including when they are `Float`s.
+
+```
+List.sum([1, 2, 3]) == 6
+List.sum([0.1, 0.2]) == 0.3
+List.sum([]) == 0
 ```
 
 ## `take`

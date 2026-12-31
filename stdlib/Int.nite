@@ -55,14 +55,16 @@ fun modulo(left : Int, right : Int) : Option<Int> =
 foreign fun to_rational(n : Int) : Rational
 
 
-## The nearest `Float`. A large `Int` can lose precision or round to infinity.
+## The same number as a `Float`, or `None` if it would round or overflow.
+## To allow either, use `Float.approximate`.
 ##
 ## ```
-## Int.to_float(3) == 3.0
-## Int.to_float(7) == 7 /. 1
-## Int.to_float(2 ^ 53 + 1) == Int.to_float(2 ^ 53)
+## Int.to_float(3) == Some(3.0)
+## Int.to_float(9007199254740993) == None
+## Int.to_float(9007199254740994) == Some(9007199254740994)
+## Int.to_float(2 ^ 1024) == None
 ## ```
-foreign fun to_float(n : Int) : Float
+foreign fun to_float(n : Int) : Option<Float>
 
 
 ## The decimal digits of the number, with a `-` in front of a negative one.

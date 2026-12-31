@@ -9,7 +9,7 @@
 - [Date](Date.md): Calendar dates without a time of day or a time zone.
 - [Env](Env.md): Read individual environment variables.
 - [File](File.md): Directories and UTF-8 text files.
-- [Float](Float.md): Binary64 arithmetic and conversions to `Int` and `String`.
+- [Float](Float.md): Binary64 arithmetic, rounding and conversions.
 - [Function](Function.md): Functions to pass to other functions.
 - [Http](Http.md): Requests and responses as values (experimental).
 - [Http.Server](Http.Server.md): Serve an application under `midnite run` (experimental).
@@ -25,6 +25,7 @@
 - [Pair](Pair.md): Two values together.
 - [Rational](Rational.md): Exact fractions, even when the decimal expansion goes on forever.
 - [Result](Result.md): What an operation that can fail gives back.
+- [Rounding](Rounding.md): How to choose between neighbouring values when rounding a number.
 - [Set](Set.md): Distinct elements, in ascending order.
 - [String](String.md): Text: how long it is, the parts of it, and what it reads as.
 - [Task](Task.md): Run jobs together and wait for them to finish.

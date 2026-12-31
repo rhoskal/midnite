@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import {
   high, low, add, subtract, multiply, negate, quotient, remainder, power,
   negated_power, nearest, down, up, whole_part, halved,
+  exact_float, exact_integer, as_ratio, as_float,
   band, bor, bxor, bnot, shift_left, shift_right, shift_right_logical,
   rotate_left, rotate_right,
   count_ones, count_zeros, leading_zeros, trailing_zeros, hamming_distance,
@@ -81,17 +82,30 @@ for (const invalid of [-wide, -1n]) {
   }
 }
 
-// Only the explicit conversion rounds, including ties in both directions.
+// Only explicit approximation rounds, including ties in both directions.
 assert.equal(halved(2n ** 53n + 1n), 2 ** 52);
 assert.equal(halved(2n ** 53n + 3n), 2 ** 52 + 2);
 assert.equal(halved(high), 2 ** 62);
 assert.equal(halved(wide), 2 ** 255);
 assert.equal(halved(10n ** 400n), Infinity);
-for (const convert of [nearest, down, up, whole_part]) {
+function some(option) {
+  assert.equal(option.$, "Some");
+  return option.$0;
+}
+for (const convert of [nearest, down, up, whole_part, exact_integer]) {
   for (const x of [-0, 2 ** 63, -(2 ** 63) - 2048, 1e300, -Number.MAX_VALUE]) {
-    assert.equal(convert(x), BigInt(x));
+    assert.equal(some(convert(x)), BigInt(x));
   }
   for (const x of [Infinity, -Infinity, NaN]) {
-    assert.throws(() => convert(x), { message: `cannot convert ${x} to an Int` });
+    assert.equal(convert(x).$, "None");
   }
 }
+for (const x of [0, -0, Number.MIN_VALUE, -(2 ** -1022), 0.1, -0.5, 1e300, Number.MAX_VALUE]) {
+  assert.equal(some(as_float(some(as_ratio(x)))), x === 0 ? 0 : x);
+}
+for (const x of [Infinity, -Infinity, NaN]) assert.equal(as_ratio(x).$, "None");
+assert.equal(exact_integer(Number.MIN_VALUE).$, "None");
+for (const n of [0n, -low, 2n ** 53n + 2n, BigInt(Number.MAX_VALUE)]) {
+  assert.equal(some(exact_float(n)), Number(n));
+}
+for (const n of [high, wide, 2n ** 1024n]) assert.equal(exact_float(n).$, "None");

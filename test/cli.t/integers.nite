@@ -35,15 +35,21 @@ leading_zeros = Bitwise.leading_zeros
 trailing_zeros = Bitwise.trailing_zeros
 hamming_distance = Bitwise.hamming_distance
 
-fun nearest(x : Float) : Int = Float.round(x)
+fun nearest(x : Float) = Float.round_to_int(x, ~mode = Rounding.NearestAway)
 
-fun down(x : Float) : Int = Float.floor(x)
+fun down(x : Float) = Float.round_to_int(x, ~mode = Rounding.Floor)
 
-fun up(x : Float) : Int = Float.ceiling(x)
+fun up(x : Float) = Float.round_to_int(x, ~mode = Rounding.Ceiling)
 
-fun whole_part(x : Float) : Int = Float.truncate(x)
+fun whole_part(x : Float) = Float.round_to_int(x, ~mode = Rounding.Truncate)
 
-fun halved(n : Int) : Float = Int.to_float(n) /. 2.0
+fun halved(n : Int) : Float = Float.approximate(n) /. 2.0
+
+exact_float = Int.to_float
+exact_integer = Float.to_int
+as_ratio = Float.to_rational
+as_float = Rational.to_float
 
 main : Int =
-  -7 div 2 * 100 + -7 mod 2 * 10 + -2 ^ 2 + Float.round(-2.5)
+  -7 div 2 * 100 + -7 mod 2 * 10 + -2 ^ 2
+  + Option.with_default(nearest(-2.5), ~fallback = 0)

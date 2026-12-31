@@ -1,0 +1,11 @@
+## Numbers of degrees, to the step that a dial shows.
+module Dial exposing (nearest)
+
+## The multiple of `step` that is nearest to a number of degrees.
+##
+## ```
+## Dial.nearest(21.4, ~step = 5) == 20
+## Dial.nearest(23.0, 5) == 25
+## ```
+fun nearest(degrees : Float, ~step) =
+  Float.round(degrees /. step, ~mode = Rounding.NearestAway) * step

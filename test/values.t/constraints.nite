@@ -27,7 +27,8 @@ fun contains_int(tree, value : Int) = contains(tree, value)
 
 main =
   let ints = insert(insert(insert(Leaf, 5), 3), 8)
-      floats = insert(insert(Leaf, 2.5), 0.5)
+      floats : Tree<Float> = insert(insert(Leaf, 2.5), 0.5)
+      nearest = Float.round_to_int(max(0.5, 1.5), ~mode = Rounding.NearestAway)
   in
-  max(1, 2) + Float.round(max(0.5, 1.5))
+  max(1, 2) + Option.with_default(nearest, ~fallback = 0)
   + (if contains(ints, 8) and not contains(floats, 8.0) then 10 else 0)

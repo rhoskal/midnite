@@ -12,7 +12,7 @@ write `import Bitwise`.
 - `divide`: Like `div`, round down to an integer. A zero divisor gives `None`.
 - `modulo`: Like `mod`, give the remainder with the divisor's sign or zero. A zero divisor gives `None`.
 - `to_char`: The character with that number, or `None` when no character has it: a negative number, one from 55296 through 57343, which UTF-16 sets aside, and one beyond 1114111, the last.
-- `to_float`: The nearest `Float`. A large `Int` can lose precision or round to infinity.
+- `to_float`: The same number as a `Float`, or `None` if it would round or overflow. To allow either, use `Float.approximate`.
 - `to_rational`: The same value as a `Rational`, with denominator one.
 - `to_string`: The decimal digits of the number, with a `-` in front of a negative one.
 
@@ -64,15 +64,17 @@ Int.to_char(55296) == None
 ## `to_float`
 
 ```midnite
-fun to_float(n : Int) : Float
+fun to_float(n : Int) : Option<Float>
 ```
 
-The nearest `Float`. A large `Int` can lose precision or round to infinity.
+The same number as a `Float`, or `None` if it would round or overflow.
+To allow either, use `Float.approximate`.
 
 ```
-Int.to_float(3) == 3.0
-Int.to_float(7) == 7 /. 1
-Int.to_float(2 ^ 53 + 1) == Int.to_float(2 ^ 53)
+Int.to_float(3) == Some(3.0)
+Int.to_float(9007199254740993) == None
+Int.to_float(9007199254740994) == Some(9007199254740994)
+Int.to_float(2 ^ 1024) == None
 ```
 
 ## `to_rational`

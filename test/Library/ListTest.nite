@@ -1,12 +1,16 @@
 module Library.ListTest exposing
     ( any_and_all
+    , averages
+    , averaging_precision
     , empty_partition
+    , floating_aggregates
     , index_limits
     , join_with_separator
     , partition_in_order
     , range_limits
     , range_through_zero
     , slices
+    , sums_and_products
     , take_at_limit
     , unzip_numbered_items
     , zip_empty
@@ -21,6 +25,75 @@ low = -2 ^ 100
 
 
 high = 2 ^ 100 + 1
+
+
+fun sums_and_products() =
+    let
+        fun both(xs) =
+            Pair(List.sum(xs), List.product(xs))
+
+        whole : List<Int> = [high, -high]
+        exact : List<Rational> = [0.1, 0.2, 1 / 3]
+    in
+    Test.equal(
+        Pair([both([]), both(whole)], [both([]), both(exact)]),
+        ~expected =
+            Pair(
+                [Pair(0, 1), Pair(0, -high * high)],
+                [Pair(0, 1), Pair(19 / 30, 1 / 150)]
+            )
+    )
+
+
+fun averages() =
+    let
+        wide : Int = 9007199254740993
+    in
+    Test.equal(
+        Pair(
+            [List.average([]), List.average([wide, 1]), List.average([1 / 3, 0.1])],
+            [ Float.average([])
+            , Float.average([wide, 0, 0])
+            , Float.average([1 /. 2, 1 /. 4])
+            ]
+        ),
+        ~expected =
+            Pair(
+                [None, Some(4503599627370497), Some(13 / 60)],
+                [None, Some(3002399751580331), Some(0.375)]
+            )
+    )
+
+
+# Both inputs of an exact sum can fit binary64 even when their sum cannot.
+# A Float list, on the other hand, asks for rounding at each addition.
+fun averaging_precision() =
+    let
+        large : Int = 2 ^ 1023
+        decimals : List<Float> = [0.1, 0.2]
+    in
+    [ Float.average([large, large])
+    , Float.average([0.1, 0.2])
+    , Float.average(decimals)
+    , Float.average([1 /. 0, 1])
+    ]
+    |> Test.equal(
+        ~expected =
+            [Some(2 ^ 1023), Some(0.15), Some(0.15000000000000002), Some(1 /. 0)]
+    )
+
+
+fun floating_aggregates() =
+    let
+        large : Float = 1.0e20
+        product = List.product([0, 1 /. 0])
+    in
+    [ List.sum([large, -large, 1]) == 1
+    , List.sum([1, large, -large]) == 0
+    , List.product([large, 0.5]) == 5.0e19
+    , product /= product
+    ]
+    |> Test.equal(~expected = [True, True, True, True])
 
 
 # Short ranges need not have small endpoints.

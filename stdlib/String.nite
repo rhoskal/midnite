@@ -244,13 +244,15 @@ fun to_rational(text : String) : Option<Rational> =
 foreign fun read_ratio(text : String, ratio : (Int, Int) -> a, ~invalid : a) : a
 
 
-## The `Float` nearest to the number that the text writes, or `None` when
-## it writes none: what an `Int` is written as, then a point with digits
-## after it or none, then an exponent or none.
+## Read a decimal number as the nearest `Float`, with ties to even. The
+## fractional part and exponent are both optional. A very small number
+## can round to signed zero. Invalid text and overflow give `None`.
+## For an exact value use `String.to_rational`.
 ##
 ## ```
 ## String.to_float("2.5") == Some(2.5)
 ## String.to_float("1e3") == Some(1000.0)
+## String.to_float("1e400") == None
 ## String.to_float("two") == None
 ## ```
 fun to_float(text : String) : Option<Float> =

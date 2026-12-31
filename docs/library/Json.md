@@ -13,9 +13,10 @@ and a tree of the whole document. Limit the size of untrusted inputs.
 - `Error`: Where and why parsing failed. Lines and columns count from one. A column counts source characters, not bytes. CR, LF and CRLF each start one new line.
 - `Value`: A JSON value. An object keeps its members in order, including repeated names. Both order and repetition count for equality.
 - `describe`: The line, column and explanation. A caller can put a file name in front.
-- `int`: Make a JSON number from an `Int`. For other spellings use `parse`.
+- `int`: Make a JSON number from an `Int`. To keep a particular spelling use `parse`.
 - `parse`: Read exactly one JSON value, with at most 256 nested arrays and objects. Only space, tab, CR and LF count as white space. A surrogate escape must be part of a pair representing one Unicode character.
 - `pretty`: Multiline JSON. Indent by `indent` spaces per level, leaving empty containers on one line. Zero or negative widths add no spaces.
+- `rational`: Make a JSON number if the fraction has a terminating decimal expansion. Whole numbers keep `.0`. A repeating decimal gives `None` rather than silently rounding. Choose a precision with `Rational.round` first if rounding is appropriate.
 - `spelling`: The original number, including the sign, trailing zeros and exponent.
 - `to_string`: Compact JSON. Both writers escape strings afresh and keep the original spelling of each number. Neither adds a final newline.
 
@@ -90,7 +91,7 @@ Json.parse("{}\n[]") |> Result.map_error(Json.describe) ==
 fun int(n : Int) : Value
 ```
 
-Make a JSON number from an `Int`. For other spellings use `parse`.
+Make a JSON number from an `Int`. To keep a particular spelling use `parse`.
 
 ```
 Json.parse("-42") == Ok(Json.int(-42))
@@ -125,6 +126,24 @@ containers on one line. Zero or negative widths add no spaces.
 
 ```
 Json.pretty(Json.Array([Json.int(42), Json.Object([])]), ~indent = 2) == "[\n  42,\n  {}\n]"
+```
+
+## `rational`
+
+```midnite
+fun rational(value : Rational) : Option<Value>
+```
+
+Make a JSON number if the fraction has a terminating decimal expansion.
+Whole numbers keep `.0`. A repeating decimal gives `None` rather than
+silently rounding. Choose a precision with `Rational.round` first if
+rounding is appropriate.
+
+```
+Json.rational(1 / 8) |> Option.map(Json.to_string) == Some("0.125")
+Json.rational(9007199254740993.01) |> Option.map(Json.to_string) ==
+  Some("9007199254740993.01")
+Json.rational(1 / 3) == None
 ```
 
 ## `spelling`

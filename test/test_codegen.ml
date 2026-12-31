@@ -961,9 +961,10 @@ let test_examples_are_modules () =
      examples of each module that has some; the script is not among them"
     [
       "midnite/Option.mjs";
+      "midnite/Pair.mjs";
+      "midnite/Rational.mjs";
       "midnite/Function.mjs";
       "midnite/Order.mjs";
-      "midnite/Pair.mjs";
       "midnite/List.mjs";
       "Geometry/Shape.mjs";
       "Bare.mjs";
@@ -1160,22 +1161,18 @@ export { main };
           test_case "a helper is included once, with the helpers it calls"
             `Quick
             (generates
-               {|function $int(value) {
-  if (!Number.isInteger(value)) {
-    throw new Error("cannot convert " + value + " to an Int");
-  }
-  return BigInt(value);
-}
-
-function $round(value) {
-  return $int(value < 0 ? -Math.round(-value) : Math.round(value));
-}
-
-const main = $round(2.5) + $round(-2.5);
+               (Runtime.source Runtime.Fixed_decimal
+               ^ "\n"
+               ^ Runtime.source Runtime.Terminating_decimal
+               ^ "\n"
+               ^ Runtime.source Runtime.Rational_to_string
+               ^ "\n"
+               ^ {|const main = $rational_to_string({ n: 3n, d: 2n }) + $rational_to_string({ n: 5n, d: 2n });
 
 export { main };
 |}
-               "main = Float.round(2.5) + Float.round(-2.5)");
+               )
+               "main = Rational.to_string(1.5) <> Rational.to_string(2.5)");
           test_case "names JavaScript reserves are renamed, exports are not"
             `Quick
             (generates
@@ -1367,7 +1364,7 @@ function apply(f, x) {
   return f(x);
 }
 
-const main = compose(identity, (x) => Number(x))(apply(identity, 2n));
+const main = compose(identity, (x) => String(x))(apply(identity, 2n));
 
 export { identity, compose, apply, main };
 |}
@@ -1375,7 +1372,7 @@ export { identity, compose, apply, main };
                "fun identity(x) = x\n\
                 fun compose(f, g) = fn (x) -> f(g(x))\n\
                 fun apply(f : (a) -> b, x : a) : b = f(x)\n\
-                main = compose(identity, Int.to_float)(apply(identity, 2))");
+                main = compose(identity, Int.to_string)(apply(identity, 2))");
           test_case "an fn with several parameters, and with none" `Quick
             (compiles_to "((a, b) => a + b)(1n, 2n) + (() => 42n)()"
                "(fn (a : Int, b : Int) -> a + b)(1, 2) + (fn () -> 42)()");
@@ -1461,43 +1458,42 @@ export { class$ as class, main };
           test_case "a built-in passed as a value is wrapped in a function"
             `Quick
             (generates
-               {|function $int(value) {
-  if (!Number.isInteger(value)) {
-    throw new Error("cannot convert " + value + " to an Int");
-  }
-  return BigInt(value);
-}
-
-function $round(value) {
-  return $int(value < 0 ? -Math.round(-value) : Math.round(value));
-}
-
-function convert(f, x) {
+               (Runtime.source Runtime.Float_to_string
+               ^ "\n"
+               ^ {|function convert(f, x) {
   return f(x);
 }
 
-const main = convert((x) => $round(x), 2.5);
+const main = convert((x) => $float_to_string(x), 2.5);
 
 export { convert, main };
 |}
-               "fun convert(f : (Float) -> Int, x : Float) : Int = f(x)\n\
-                main = convert(Float.round, 2.5)");
+               )
+               "fun convert(f : (Float) -> String, x : Float) : String = f(x)\n\
+                main = convert(Float.to_string, 2.5)");
           test_case "Int.to_float as a value" `Quick
             (generates
-               {|function widen(f, n) {
+               {|import * as $Option from "./midnite/Option.mjs";
+
+function $int_to_float(n) {
+  const x = Number(n);
+  return Number.isFinite(x) && BigInt(x) === n ? x : null;
+}
+
+function widen(f, n) {
   return f(n);
 }
 
-const main = widen((x) => Number(x), 2n);
+const main = widen((x) => (($x0) => $x0 === null ? $Option.None : $Option.Some($x0))($int_to_float(x)), 2n);
 
 export { widen, main };
 |}
-               "fun widen(f : (Int) -> Float, n : Int) : Float = f(n)\n\
+               "fun widen(f : (Int) -> Option<Float>, n : Int) = f(n)\n\
                 main = widen(Int.to_float, 2)");
           test_case "built-ins chosen between by an if" `Quick
             (compiles_to
-               "(true ? ((x) => $round(x)) : ((x) => $int(Math.floor(x))))(2.5)"
-               "(if True then Float.round else Float.floor)(2.5)");
+               {|(true ? ((x1, x2) => x1.includes(x2)) : ((x1, x2) => x1.endsWith(x2)))("a", "b")|}
+               {|(if True then String.contains? else String.ends_with?)("a", "b")|});
         ] );
       ( "invocation context",
         [
@@ -1809,9 +1805,14 @@ main = [later(3)]|});
           test_case "dropped where precedence already agrees" `Quick
             (compiles_to ~as_type:"Float" "1.0 + 2.0 * 3.0" "1.0 + (2.0 * 3.0)");
           test_case "kept on the right of division" `Quick
-            (compiles_to "Number(8n) / (Number(4n) / Number(2n)) / Number(1n)"
-               "Int.to_float(8) /. (Int.to_float(4) /. Int.to_float(2)) /. \
-                Int.to_float(1)");
+            (defines "group"
+               {|function group(a, b, c, d) {
+  return a / (b / c) / d;
+}
+|}
+               "fun group(a : Float, b : Float, c : Float, d : Float) = a /. \
+                (b /. c) /. d\n\
+                main = group(8, 4, 2, 1)");
           test_case "double negation is not a decrement" `Quick
             (compiles_to ~as_type:"Float" "-(-5.0)" "- -5.0");
           test_case "subtracting a negative" `Quick
@@ -1909,8 +1910,9 @@ main = B.shift_right(top(1), ~by = 99)|});
           test_case "negate a decimal exactly by default" `Quick
             (compiles_to "{ n: -3n, d: 2n }" "-1.5");
           test_case "float operators" `Quick
-            (compiles_to "1.5 + 2.5 * 2.0 - Number(1n) / Number(4n)"
-               "1.5 + 2.5 * 2.0 - Int.to_float(1) /. Int.to_float(4)");
+            (compiles_to
+               {|1.5 + 2.5 * 2.0 - $Float.$generic$approximate("Int", 1n) / $Float.$generic$approximate("Int", 4n)|}
+               "1.5 + 2.5 * 2.0 - Float.approximate(1) /. Float.approximate(4)");
           test_case "exact division does not convert through Number" `Quick
             (compiles_to
                {|$rational_result($Rational.$generic$divide("Int", "Rational", 1n, { n: 3n, d: 2n }), "division by zero")|}
@@ -1923,17 +1925,31 @@ main = B.shift_right(top(1), ~by = 99)|});
                "(-1) ^ 9007199254740993");
           test_case "nested mod" `Quick
             (compiles_to "$mod(8n, $mod(5n, 3n))" "8 mod (5 mod 3)");
-          test_case "Int.to_float converts only the result" `Quick
+          test_case "Int.to_float checks only the result, once" `Quick
             (compiles_to
-               {|$divide_float("Float", "Rational", Number(1n + 2n), { n: 2n, d: 1n })|}
-               "Int.to_float(1 + 2) /. 2.0");
-          test_case "round" `Quick
-            (compiles_to "$round(2.5)" "Float.round(2.5)");
-          test_case "floor, ceiling and truncate" `Quick
+               {|(($x0) => $x0 === null ? $Option.None : $Option.Some($x0))($int_to_float(1n + 2n))|}
+               "Int.to_float(1 + 2)");
+          test_case "approximation precedes mixed division only on request"
+            `Quick
             (compiles_to
-               "$int(Math.floor(2.5)) + $int(Math.ceil(2.5)) + \
-                $int(Math.trunc(2.5))"
-               "Float.floor(2.5) + Float.ceiling(2.5) + Float.truncate(2.5)");
+               {|$divide_float("Float", "Rational", $Float.$generic$approximate("Int", 1n + 2n), { n: 2n, d: 1n })|}
+               "Float.approximate(1 + 2) /. 2.0");
+          test_case "explicit Float rounding mode" `Quick
+            (compiles_to "$Float.round(2.5, $Rounding.NearestEven)"
+               "Float.round(2.5, ~mode = Rounding.NearestEven)");
+          test_case "format receives an exact fraction and signed places" `Quick
+            (compiles_to
+               "$Rational.format({ n: 3999n, d: 200n }, -2n, \
+                $Rounding.NearestAway)"
+               "Rational.format(19.995, ~places = -2, ~mode = \
+                Rounding.NearestAway)");
+          test_case "an exact average sums rational inputs" `Quick
+            (compiles_to
+               {|$List.$generic$average("Rational", $list([{ n: 1n, d: 10n }, { n: 1n, d: 5n }]))|}
+               "List.average([0.1, 0.2])");
+          test_case "an approximate average doesn't coerce elements" `Quick
+            (compiles_to {|$Float.$generic$average("Int", $list([1n, 2n, 3n]))|}
+               "Float.average([1, 2, 3])");
           test_case "underscores are dropped from numbers" `Quick
             (compiles_to "1000000n" "1_000_000");
           test_case "a number in hexadecimal is written in decimal" `Quick
@@ -1991,6 +2007,7 @@ main = B.shift_right(top(1), ~by = 99)|});
           test_case "Float.to_string has a helper" `Quick
             (generates
                {|function $float_to_string(value) {
+  if (Object.is(value, -0)) return "-0.0";
   const text = String(value);
   return Number.isInteger(value) && !text.includes("e") ? text + ".0" : text;
 }
@@ -2002,12 +2019,9 @@ export { main };
                "main = Float.to_string(1.5)");
           test_case "the two as values" `Quick
             (generates
-               {|function $float_to_string(value) {
-  const text = String(value);
-  return Number.isInteger(value) && !text.includes("e") ? text + ".0" : text;
-}
-
-function apply(f, x, $handlers) {
+               (Runtime.source Runtime.Float_to_string
+               ^ "\n"
+               ^ {|function apply(f, x, $handlers) {
   return f(x, $handlers);
 }
 
@@ -2015,6 +2029,7 @@ const main = apply((x) => String(x), 1n) + apply((x) => $float_to_string(x), 2.5
 
 export { apply, main };
 |}
+               )
                "fun apply(f, x) = f(x)\n\
                 main = apply(Int.to_string, 1) <> apply(Float.to_string, 2.5)");
         ] );
@@ -2715,8 +2730,8 @@ main = pad("7", ~width = 3, ~fill = "0")|});
                 = 0)");
           test_case "a foreign function is compiled where it is piped into"
             `Quick
-            (compiles_to "Number($round(2.5))"
-               "2.5 |> Float.round() |> Int.to_float()");
+            (compiles_to "$rational_to_string({ n: 2n, d: 1n })"
+               "2 |> Int.to_rational() |> Rational.to_string()");
           test_case "a foreign function that is a method in JavaScript" `Quick
             (compiles_to {|"abc".includes("b")|}
                {|"abc" |> String.contains?(~part = "b")|});
@@ -3294,18 +3309,7 @@ main = 0|});
         [
           test_case "in a function body becomes an if chain" `Quick
             (generates
-               {|function $int(value) {
-  if (!Number.isInteger(value)) {
-    throw new Error("cannot convert " + value + " to an Int");
-  }
-  return BigInt(value);
-}
-
-function $round(value) {
-  return $int(value < 0 ? -Math.round(-value) : Math.round(value));
-}
-
-function Circle($0) {
+               {|function Circle($0) {
   return { $: "Circle", $0: $0 };
 }
 
@@ -3324,7 +3328,7 @@ function area(shape) {
   }
 }
 
-const main = $round(area(Circle(1.0)));
+const main = area(Circle(1.0));
 
 export { Circle, Rectangle, area, main };
 |}
@@ -3334,7 +3338,7 @@ fun area(shape) =
   | Circle(radius) -> 3.0 * radius * radius
   | Rectangle(width, height) -> width * height
   end
-main = Float.round(area(Circle(1.0)))|});
+main = area(Circle(1.0))|});
           test_case "a constructor without data is told by its tag" `Quick
             (generates
                {|const Red = { $: "Red" };
@@ -4284,13 +4288,16 @@ main = same(1, 1) and differ(True, False)|});
   return $relation($e1, x, x) < 0 || n === 0n;
 }
 
-const main = f($order, $equal_scalar, Number(3n) / Number(2n), 0n);
+const value = 1.5;
 
-export { f as $generic$f, main };
+const main = f($order, $equal_scalar, value, 0n);
+
+export { f as $generic$f, value, main };
 |}
                )
                {|fun f(x, n : Int) = x < x or n == 0
-main = f(Int.to_float(3) /. Int.to_float(2), 0)|});
+value : Float = 1.5
+main = f(value, 0)|});
         ] );
       ( "underscore",
         [
@@ -4791,9 +4798,12 @@ export { Cube, face, smallest, $eq$Cube };
         ] );
       ( "the standard library",
         [
-          test_case "a program that only calls its functions is one file" `Quick
+          test_case "a program using only foreign primitives is one file" `Quick
             (is_written_as [ "entry" ]
-               [ ("main.nite", "main = Float.round(2.5) + Float.floor(2.5)") ]);
+               [
+                 ( "main.nite",
+                   "main = Float.to_string(Float.pow(2, ~exponent = 3))" );
+               ]);
           test_case "a constructor is a member of its module" `Quick
             (generates_module "entry"
                {|import * as $Option from "./midnite/Option.mjs";
@@ -5113,20 +5123,22 @@ export { main, b };
                ]);
           test_case "a function that an import lists is compiled in place"
             `Quick
-            (defines "nearest" {|function nearest(x) {
-  return $round(x);
+            (defines "root" {|function root(x) {
+  return x ** 0.5;
 }
 |}
-               "import Float exposing (round)\n\
-                fun nearest(x) = round(x)\n\
-                main = nearest(2.5)");
+               "import Float exposing (pow)\n\
+                fun root(x) = pow(x, ~exponent = 0.5)\n\
+                main = root(4)");
           test_case "a function of a program with the name of one of its own"
             `Quick
-            (defines "round" {|function round(x) {
-  return $round(x) + 1n;
+            (defines "round"
+               {|function round(x) {
+  return $Float.round(x, $Rounding.NearestAway) + 1.0;
 }
 |}
-               "fun round(x) = Float.round(x) + 1\nmain = round(2.5)");
+               "fun round(x) = Float.round(x, ~mode = Rounding.NearestAway) + 1\n\
+                main = round(2.5)");
           test_case "modules of the library are side by side" `Quick
             (generates_module
                ~library:
@@ -5189,7 +5201,9 @@ main = TimeZone.lookup("UTC", ~rules = Tzdb.v2026f)|}
                  (with_bool
                     "module Bool exposing (nearest_even)\n\
                      import Float\n\
-                     fun nearest_even(x : Float) = Float.round(x /. 2) * 2")
+                     import Rounding\n\
+                     fun nearest_even(x : Float) = Float.round(x /. 2, ~mode = \
+                     Rounding.NearestEven) * 2")
                "entry"
                {|import * as $Bool from "./midnite/Bool.mjs";
 
@@ -5231,9 +5245,10 @@ export { main };
             (is_written_as
                [
                  "midnite/Option.mjs";
+                 "midnite/Pair.mjs";
+                 "midnite/Rational.mjs";
                  "midnite/Function.mjs";
                  "midnite/Order.mjs";
-                 "midnite/Pair.mjs";
                  "midnite/List.mjs";
                  "entry";
                ]
@@ -5247,6 +5262,7 @@ export { main };
 import * as $Option from "./Option.mjs";
 import * as $Order from "./Order.mjs";
 import * as $Pair from "./Pair.mjs";
+import * as $Rational from "./Rational.mjs";
 |}
                    (List.assoc "midnite/List.mjs"
                       (modules [ ("main.nite", "main = List.length([1])") ]))));
@@ -5255,11 +5271,13 @@ import * as $Pair from "./Pair.mjs";
               check bool "export" true
                 (String.ends_with
                    ~suffix:
-                     "export { empty$q, length, first, last, at, contains$q as \
-                      $generic$contains$q, find, any$q, all$q, map, filter, \
-                      filter_map, partition, fold, sort as $generic$sort, \
-                      sort_by as $generic$sort_by, reverse, take, drop, \
-                      flatten, zip, unzip, range, join, to_string };\n"
+                     "export { empty$q, length, sum as $generic$sum, product \
+                      as $generic$product, average as $generic$average, first, \
+                      last, at, contains$q as $generic$contains$q, find, \
+                      any$q, all$q, map, filter, filter_map, partition, fold, \
+                      sort as $generic$sort, sort_by as $generic$sort_by, \
+                      reverse, take, drop, flatten, zip, unzip, range, join, \
+                      to_string };\n"
                    (List.assoc "midnite/List.mjs"
                       (modules [ ("main.nite", "main = List.length([1])") ]))));
           test_case "a search in a String is a method of JavaScript's" `Quick
@@ -5304,10 +5322,10 @@ export { both, main };
             (is_written_as
                [
                  "midnite/Option.mjs";
+                 "midnite/Pair.mjs";
                  "midnite/Rational.mjs";
                  "midnite/Function.mjs";
                  "midnite/Order.mjs";
-                 "midnite/Pair.mjs";
                  "midnite/List.mjs";
                  "midnite/String.mjs";
                  "entry";

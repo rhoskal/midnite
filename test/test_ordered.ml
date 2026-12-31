@@ -379,6 +379,7 @@ let examples () =
       "Language/EvaluationTest.nite";
       "Language/ArithmeticTest.nite";
       "Language/ArithmeticSafetyTest.nite";
+      "Language/ConversionTest.nite";
       "Language/LiteralTest.nite";
       "cli.t/loop.nite";
       "cli.t/evidence/functions.nite";
@@ -524,6 +525,8 @@ let () =
             (execute "Language/ArithmeticTest.nite");
           test_case "execute guarded and checked arithmetic" `Quick
             (execute "Language/ArithmeticSafetyTest.nite");
+          test_case "execute conversions and rounding" `Quick
+            (execute "Language/ConversionTest.nite");
           test_case "execute arbitrary-precision integer tests" `Quick
             (execute "Language/IntegerTest.nite");
           test_case "execute numeric literals and patterns with trimmed frames"

@@ -1,20 +1,55 @@
-## Binary64 arithmetic and conversions to `Int` and `String`.
+## Binary64 arithmetic, rounding and conversions.
 ##
 ## Use a `Float` annotation for floating-point arithmetic. A literal with a
 ## decimal point then rounds to the nearest `Float`, with ties to even.
 ## An integer literal must fit exactly. Use `/.` for a floating-point
 ## quotient, even when both operands are `Float`s.
 ##
-## Converting a `Float` to an `Int` stops the program if it is infinite or
-## not a number. Every finite `Float` can be rounded.
+## `Float.approximate` allows rounding. `Int.to_float` and `Rational.to_float`
+## convert only when the value can be preserved.
 module Float exposing
-    ( ceiling
-    , floor
+    ( approximate
+    , average
     , pow
     , round
+    , round_to_int
+    , to_int
+    , to_rational
     , to_string
-    , truncate
     )
+
+import List
+import Option exposing (Option(..))
+import Rational
+import Rounding
+
+
+## The nearest `Float`, with ties to even. This can round, overflow to
+## infinity or underflow to zero. A `Float` is unchanged.
+##
+## ```
+## Float.approximate(1 / 3) == 1 /. 3
+## Float.approximate(9007199254740993) == 9007199254740992
+## Float.approximate(10 ^ 400) == 1 /. 0
+## ```
+fun approximate(x : a) : Float where a : Numeric =
+    x /. 1
+
+
+## An approximate average, or `None` for an empty list. Sum in the input
+## type before dividing by the count. For `Int` and `Rational` inputs only
+## the final quotient rounds. For an exact average use `List.average`.
+##
+## ```
+## Float.average([1, 2, 2]) == Some(5 /. 3)
+## Float.average([1 /. 4, 3 /. 4]) == Some(0.5)
+## Float.average([]) == None
+## ```
+fun average(list : List<a>) : Option<Float> where a : Numeric =
+    if List.empty?(list) then
+        None
+    else
+        Some(List.sum(list) /. List.length(list))
 
 
 ## An approximate power with a `Float` exponent. For an `Int` exponent use
@@ -28,49 +63,80 @@ module Float exposing
 foreign fun pow(base : Float, ~exponent : Float) : Float
 
 
-## The nearest `Int`. Halves go away from zero.
+# Read the binary significand and exponent, leaving reduction to Rational.
+foreign fun read_ratio(x : Float, ratio : (Int, Int) -> a, ~invalid : a) : a
+
+
+## The exact value stored in a finite `Float`, not its decimal spelling.
+## Both signed zeros become zero. An infinity or `NaN` gives `None`.
 ##
 ## ```
-## Float.round(2.4) == 2
-## Float.round(2.5) == 3
-## Float.round(-2.5) == -3
+## Float.to_rational(0.1) == Some(3602879701896397 / 36028797018963968)
+## Float.to_rational(-0.0) == Some(0)
+## Float.to_rational(1 /. 0) == None
 ## ```
-foreign fun round(x : Float) : Int
+fun to_rational(x : Float) : Option<Rational> =
+    read_ratio(x, Rational.from_ratio, ~invalid = None)
 
 
-## The nearest `Int` at or below the number.
+## The same number as an `Int`, or `None` for a fraction, an infinity or
+## `NaN`. To allow rounding, use `Float.round_to_int`.
 ##
 ## ```
-## Float.floor(2.5) == 2
-## Float.floor(-2.5) == -3
-## Float.floor(1.0e20) == 100000000000000000000
+## Float.to_int(1.0e20) == Some(100000000000000000000)
+## Float.to_int(2.5) == None
+## Float.to_int(0 /. 0) == None
 ## ```
-foreign fun floor(x : Float) : Int
+fun to_int(x : Float) : Option<Int> =
+    to_rational(x)
+    |> Option.and_then(Rational.to_int)
 
 
-## The nearest `Int` at or above the number.
+## Round to an `Int` according to `mode`. An infinity or `NaN` gives `None`.
 ##
 ## ```
-## Float.ceiling(2.5) == 3
-## Float.ceiling(-2.5) == -2
+## Float.round_to_int(2.5, ~mode = Rounding.NearestEven) == Some(2)
+## Float.round_to_int(-2.5, ~mode = Rounding.NearestAway) == Some(-3)
+## Float.round_to_int(1 /. 0, ~mode = Rounding.Truncate) == None
 ## ```
-foreign fun ceiling(x : Float) : Int
+fun round_to_int(x : Float, ~mode : Rounding.Mode) : Option<Int> =
+    let
+        Some(value) <- to_rational(x)
+    in
+    Some(Rational.round_to_int(value, ~mode))
 
 
-## The number without its fraction.
+## Round to a whole `Float`. Infinities and `NaN` pass through. A zero
+## result keeps the sign of the input.
 ##
 ## ```
-## Float.truncate(2.5) == 2
-## Float.truncate(-2.5) == -2
+## Float.round(2.5, ~mode = Rounding.NearestEven) == 2.0
+## Float.round(-2.5, ~mode = Rounding.Floor) == -3.0
+## Float.round(-2.5, ~mode = Rounding.Ceiling) == -2.0
+## Float.round(1 /. 0, ~mode = Rounding.Floor) == 1 /. 0
 ## ```
-foreign fun truncate(x : Float) : Int
+fun round(x : Float, ~mode : Rounding.Mode) : Float =
+    if x == 0 then
+        x
+    else
+        match round_to_int(x, ~mode) with
+        | None -> x
+        | Some(0) ->
+            if x < 0 then
+                -0.0
+            else
+                0.0
+        | Some(n) -> approximate(n)
+        end
 
 
-## The fewest digits that read back as the same `Float`, with a decimal
-## point.
+## The fewest digits that read back as the same finite `Float`, with a
+## decimal point or exponent. Zero keeps its sign. Infinities and `NaN`
+## use their names.
 ##
 ## ```
 ## Float.to_string(2.0) == "2.0"
+## Float.to_string(-0.0) == "-0.0"
 ## Float.to_string(-0.5) == "-0.5"
 ## Float.to_string(0.1 + 0.2) == "0.30000000000000004"
 ## ```

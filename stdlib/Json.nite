@@ -14,6 +14,7 @@ module Json exposing
     , int
     , parse
     , pretty
+    , rational
     , spelling
     , to_string
     )
@@ -71,7 +72,7 @@ fun spelling(decimal : Decimal) : String =
     raw
 
 
-## Make a JSON number from an `Int`. For other spellings use `parse`.
+## Make a JSON number from an `Int`. To keep a particular spelling use `parse`.
 ##
 ## ```
 ## Json.parse("-42") == Ok(Json.int(-42))
@@ -79,6 +80,28 @@ fun spelling(decimal : Decimal) : String =
 ## ```
 fun int(n : Int) : Value =
     Number(Decimal(Int.to_string(n)))
+
+
+# The decimal part of the same exact conversion used by Rational.to_string.
+foreign fun terminating(value : Rational) : Option<String>
+
+
+## Make a JSON number if the fraction has a terminating decimal expansion.
+## Whole numbers keep `.0`. A repeating decimal gives `None` rather than
+## silently rounding. Choose a precision with `Rational.round` first if
+## rounding is appropriate.
+##
+## ```
+## Json.rational(1 / 8) |> Option.map(Json.to_string) == Some("0.125")
+## Json.rational(9007199254740993.01) |> Option.map(Json.to_string) ==
+##   Some("9007199254740993.01")
+## Json.rational(1 / 3) == None
+## ```
+fun rational(value : Rational) : Option<Value> =
+    let
+        Some(text) <- terminating(value)
+    in
+    Some(Number(Decimal(text)))
 
 
 ## Where and why parsing failed. Lines and columns count from one.

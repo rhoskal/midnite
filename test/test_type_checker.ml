@@ -1215,15 +1215,16 @@ let test_what_a_file_imports () =
     [
       Some "Option";
       Some "Int";
+      Some "Pair";
+      Some "Rounding";
       Some "Rational";
-      Some "Float";
-      Some "Numeric";
-      Some "NonZero";
       Some "Char";
       Some "Function";
       Some "Order";
-      Some "Pair";
       Some "List";
+      Some "Float";
+      Some "Numeric";
+      Some "NonZero";
       Some "String";
       Some "Bytes";
       Some "Result";
@@ -1240,6 +1241,7 @@ let test_what_a_file_imports () =
       ("Float", [], []);
       ("Numeric", [], []);
       ("NonZero", [], []);
+      ("Rounding", [], []);
       ("String", [], []);
       ("Char", [], []);
       ("Bytes", [], []);
@@ -1332,6 +1334,10 @@ let standard_types =
      Order.Greater";
     "Pair = Pair as Pair(a, b)";
     "Result = Ok as Ok(value) | Err as Err(error)";
+    "Rounding.Mode = NearestEven as Rounding.NearestEven | NearestAway as \
+     Rounding.NearestAway | NearestTiesPositive as \
+     Rounding.NearestTiesPositive | Floor as Rounding.Floor | Ceiling as \
+     Rounding.Ceiling | Truncate as Rounding.Truncate";
     "Unit = Unit as Unit";
   ]
 
@@ -1448,7 +1454,7 @@ let example =
    main : Int =\n\
   \  twice(compose(fn (x) -> x + 1, fn (x) -> x * 2), 5)\n\
   \  + (if identity(True) then identity(1) else 0)\n\
-  \  + Float.round(apply(Int.to_float, 2))"
+  \  + Option.with_default(apply(Float.to_int, 2.0), ~fallback = 0)"
 
 (* Types that many tests declare. Each is one line, so a test that starts with
    two of them has its own source on line 3. [Option] is not among them: it
@@ -1544,8 +1550,16 @@ let shapes =
   \  end\n\
    main =\n\
   \  with_default(smallest(insert(insert(insert(Leaf, 5), 3), 8)), 0)\n\
-  \  + Float.round(area(Rectangle(2.0, 3.5)))\n\
+  \  + with_default(Float.to_int(area(Rectangle(2.0, 3.5))), 0)\n\
   \  + (if Some(Circle(1.0)) == Some(Circle(1.0)) then 1 else 0)"
+
+let int_to_float_hint =
+  "use `Int.to_float(…)` and handle `None`, or allow rounding with \
+   `Float.approximate(…)`"
+
+let float_to_int_hint =
+  "use `Float.to_int(…)` for a whole number or `Float.round_to_int(…, ~mode = \
+   …)` to round; both return an Option<Int>"
 
 (* Check both operands after inference, not the choice of runtime helper. *)
 let comparisons expected source () =
@@ -1789,7 +1803,7 @@ let () =
                 (fun digits ->
                   hints
                     "use an Int or Rational, or allow rounding explicitly with \
-                     `Int.to_float(…)`"
+                     `Float.approximate(…)`"
                     ("main : Float = " ^ digits ^ " + 1.0")
                     ())
                 [ "9007199254740993"; String.make 400 '9' ]);
@@ -1905,8 +1919,34 @@ let () =
                 whole number"
                "main : Int = 2.0");
           test_case "points to Int.to_float" `Quick
-            (hints "convert this Int with `Int.to_float(…)`"
-               "n = 2\nx : Float = 1.5\nmain = x * n");
+            (hints int_to_float_hint "n = 2\nx : Float = 1.5\nmain = x * n");
+          test_case "an approximate result is a deliberate choice" `Quick
+            (hints
+               "use `Rational.to_float(…)` and handle `None`, or allow \
+                rounding with `Float.approximate(…)`"
+               "price = 19.99\nmain : Float = price");
+          test_case "make a stored binary fraction exact" `Quick
+            (hints
+               "use `Float.to_rational(…)` and handle `None` for infinity or \
+                NaN"
+               "x : Float = 0.1\nmain : Rational = x");
+          test_case "a checked conversion must be handled" `Quick (fun () ->
+              List.iter
+                (fun source ->
+                  hints
+                    "handle `None` with `match` or use `Some(x) <- …` in a \
+                     `let` that returns an `Option`"
+                    source ())
+                [
+                  "main = Int.to_float(9007199254740993) + 1";
+                  "main : Float = Rational.to_float(1 / 3)";
+                  "main = 1 div Float.to_int(2.5)";
+                ]);
+          test_case "choose an exact integer or round deliberately" `Quick
+            (hints
+               "check for a whole number with `Rational.to_int(…)` or round \
+                with `Rational.round_to_int(…, ~mode = …)`"
+               "price = 19.99\nmain : Int = price");
           test_case "both divisions allow decimal literals" `Quick
             (hints "use `/` for an exact quotient or `/.` for a Float"
                "main = 7.0 div 2.0");
@@ -1922,18 +1962,12 @@ let () =
             (hints "replace `a : Numeric` with `a : Exact`"
                "fun half(x : a) : Rational where a : Numeric = x / 2\nmain = 1");
           test_case "suggests Int.to_float for an argument" `Quick
-            (hints "convert this Int with `Int.to_float(…)`"
+            (hints int_to_float_hint
                "fun half(x : Float) : Float = x /. 2.0\nn = 3\nmain = half(n)");
           test_case "suggests rounding for an annotation" `Quick
-            (hints
-               "convert this Float with `Float.round(…)`, `Float.floor(…)`, \
-                `Float.ceiling(…)` or `Float.truncate(…)`"
-               "main : Int = 7.0 /. 2.0");
+            (hints float_to_int_hint "main : Int = 7.0 /. 2.0");
           test_case "suggests rounding for a return value" `Quick
-            (hints
-               "convert this Float with `Float.round(…)`, `Float.floor(…)`, \
-                `Float.ceiling(…)` or `Float.truncate(…)`"
-               "fun f(x : Float) : Int = x\nmain = 1");
+            (hints float_to_int_hint "fun f(x : Float) : Int = x\nmain = 1");
         ] );
       ( "exact rationals",
         [
@@ -1975,71 +2009,90 @@ let () =
                    "(a, b) -> Option<Rational> where a : Exact, b : Exact" );
                  ("power", "(Rational, Int) -> Option<Rational>");
                  ("to_int", "(Rational) -> Option<Int>");
+                 ("to_float", "(Rational) -> Option<Float>");
+                 ("round", "(Rational, Int, Rounding.Mode) -> Rational");
+                 ("round_to_int", "(Rational, Rounding.Mode) -> Int");
+                 ("format", "(Rational, Int, Rounding.Mode) -> String");
                  ("to_string", "(Rational) -> String");
                ]);
         ] );
       ( "the functions of Int and Float",
         [
-          test_case "Int.to_float" `Quick
-            (accepts "Float" "main = Int.to_float(7) /. 2.0");
-          test_case "float to int" `Quick
-            (accepts "Int"
-               "main = Float.round(2.5) + Float.floor(2.5) + \
-                Float.ceiling(2.5) + Float.truncate(2.5)");
+          test_case "Float signatures" `Quick
+            (library_functions "Float"
+               [
+                 ("approximate", "(a) -> Float where a : Numeric");
+                 ("average", "(List<a>) -> Option<Float> where a : Numeric");
+                 ("pow", "(Float, Float) -> Float");
+                 ("to_int", "(Float) -> Option<Int>");
+                 ("to_rational", "(Float) -> Option<Rational>");
+                 ("round", "(Float, Rounding.Mode) -> Float");
+                 ("round_to_int", "(Float, Rounding.Mode) -> Option<Int>");
+                 ("to_string", "(Float) -> String");
+               ]);
+          test_case "Int.to_float is checked even for a small literal" `Quick
+            (accepts "Option<Float>" "main = Int.to_float(7)");
+          test_case "selecting an approximation doesn't dictate the input"
+            `Quick
+            (has_signature "convert"
+               "fun convert(x : a) : Float where a : Numeric"
+               "fun convert(x) = Float.approximate(x)\nmain = convert(1 / 3)");
+          test_case "Float to Int with an explicit mode" `Quick
+            (accepts "Option<Int>"
+               "main = Float.round_to_int(2.5, ~mode = Rounding.NearestAway)");
           test_case "do not disturb the order of top-level values" `Quick
-            (accepts "Float"
-               "main = Int.to_float(total)\ntotal = Float.round(2.5)");
+            (accepts "Option<Float>"
+               "main = Int.to_float(total)\n\
+                total = Rational.round_to_int(2.5, ~mode = \
+                Rounding.NearestEven)");
           test_case "argument of the wrong type" `Quick
             (rejects
-               "2:20: argument 1 of `Float.round` must be a Float, but this is \
-                an Int"
-               "n = 2\nmain = Float.round(n)");
+               "2:21: argument 1 of `Float.to_int` must be a Float, but this \
+                is an Int"
+               "n = 2\nmain = Float.to_int(n)");
           test_case "converting what is already a float" `Quick
             (hints "this is already a Float, so there is nothing to convert"
                "x : Float = 2.5\nmain = Int.to_float(x)");
           test_case "converting what is already an int" `Quick
             (hints "this is already an Int, so there is nothing to convert"
-               "n = 2\nmain = Float.round(n)");
+               "n = 2\nmain = Float.to_int(n)");
           test_case "wrong number of arguments" `Quick
             (rejects
-               "1:8: `Float.round` takes 1 argument, but this call passes 2"
-               "main = Float.round(2.5, 1)");
+               "1:8: `Float.to_int` takes 1 argument, but this call passes 2"
+               "main = Float.to_int(2.5, 1)");
           test_case "passed as a value" `Quick
-            (accepts "Int"
-               "fun convert(f : (Float) -> Int, x : Float) : Int = f(x)\n\
-                main = convert(Float.round, 2.5) + convert(Float.floor, 2.5)");
+            (accepts "Option<Int>"
+               "fun convert(f : (Float) -> Option<Int>, x : Float) = f(x)\n\
+                main = convert(Float.to_int, 2.5)");
           test_case "bound to a name" `Quick
-            (accepts "Float" "widen = Int.to_float\nmain = widen(2)");
+            (accepts "Option<Float>" "widen = Int.to_float\nmain = widen(2)");
           test_case "passed where another function type is needed" `Quick
             (rejects
                "2:14: argument 1 of `twice` must be a function of type `(Int) \
-                -> Int`, but this is a function of type `(Int) -> Float`"
+                -> Int`, but this is a function of type `(Int) -> \
+                Option<Float>`"
                (twice ^ "main = twice(Int.to_float, 2)"));
           test_case "without its module, a name is not in scope" `Quick
             (rejects "1:8: there is no function named `round` in scope"
                "main = round(2.5)");
           test_case "without its module, a name is told its module" `Quick
             (hints
-               "`Float` exposes `round`: write `Float.round`, or list it in \
-                the import, as in `import Float exposing (round)`"
+               "`Float` and `Rational` each expose a `round`: write \
+                `Float.round` or `Rational.round`"
                "main = round(2.5)");
-          test_case "each name that was flat is told its module" `Quick
-            (fun () ->
+          test_case "former operations are now rounding modes" `Quick (fun () ->
               List.iter
-                (fun (name, module_name) ->
+                (fun mode ->
                   hints
                     (Printf.sprintf
-                       "`%s` exposes `%s`: write `%s.%s`, or list it in the \
-                        import, as in `import %s exposing (%s)`"
-                       module_name name module_name name module_name name)
-                    (Printf.sprintf "main = %s" name)
+                       "use `Float.round(x, ~mode = Rounding.%s)` for a Float \
+                        or `Float.round_to_int(x, ~mode = Rounding.%s)` for an \
+                        Option<Int>"
+                       mode mode)
+                    (Printf.sprintf "main = Float.%s(1.5)"
+                       (String.lowercase_ascii mode))
                     ())
-                [
-                  ("round", "Float");
-                  ("floor", "Float");
-                  ("ceiling", "Float");
-                  ("truncate", "Float");
-                ]);
+                [ "Floor"; "Ceiling"; "Truncate" ]);
           test_case "a name that several modules expose is told each" `Quick
             (hints
                "`Bytes`, `Char`, `Float`, `Int`, `List` and `Rational` each \
@@ -2067,13 +2120,83 @@ let () =
           test_case "a name in a pattern can be one of them" `Quick
             (accepts "Int" "main = match 1 with | round -> round end");
           test_case "the function of the module is still there beside it" `Quick
-            (accepts "Int"
-               "fun round(x : Float) : Int = Float.round(x) + 1\n\
+            (accepts "Float"
+               "fun round(x : Float) : Float = Float.round(x, ~mode = \
+                Rounding.NearestAway) + 1\n\
                 main = round(2.5)");
           test_case "a name of the former ones can be declared too" `Quick
             (accepts "String"
                "fun int_to_string(n) = Int.to_string(n)\n\
                 main = int_to_string(1)");
+        ] );
+      ( "rounding and aggregates",
+        [
+          test_case "a closed set of explicit modes" `Quick
+            (library_functions "Rounding"
+               ~constructors:
+                 [
+                   "NearestEven";
+                   "NearestAway";
+                   "NearestTiesPositive";
+                   "Floor";
+                   "Ceiling";
+                   "Truncate";
+                 ]
+               []);
+          test_case "a mode needn't be a literal" `Quick
+            (has_signature "display"
+               "fun display(x : Rational, mode : Rounding.Mode) : String"
+               "fun display(x, mode) = Rational.format(x, ~places = -2, ~mode)\n\
+                main = display(1234.5, Rounding.NearestEven)");
+          test_case "no implicit rounding mode" `Quick
+            (rejects "1:8: this call leaves out `~mode` of `Float.round`"
+               "main = Float.round(2.5)");
+          test_case "a mode is named" `Quick
+            (hints "write `~mode = …`"
+               "main = Rational.round_to_int(1.5, Rounding.Floor)");
+          test_case "a mode is not a flag" `Quick
+            (rejects
+               "1:33: the argument `mode` of `Float.round` must be a \
+                Rounding.Mode, but this is a Bool"
+               "main = Float.round(2.5, ~mode = True)");
+          test_case "exact conversion is not a rounding policy" `Quick
+            (rejects
+               "1:49: the module `Rounding` has no constructor named `Exact`"
+               "main = Float.round_to_int(2.5, ~mode = Rounding.Exact)");
+          test_case "no implicit number of decimal places" `Quick
+            (rejects "1:8: this call leaves out `~places` of `Rational.round`"
+               "main = Rational.round(19.995, ~mode = Rounding.NearestEven)");
+          test_case "formatting needs the same mode" `Quick
+            (rejects "1:8: this call leaves out `~mode` of `Rational.format`"
+               "main = Rational.format(19.995, ~places = 2)");
+          test_case "empty aggregates default even without literals" `Quick
+            (signatures
+               [
+                 "s : Int";
+                 "p : Int";
+                 "a : Option<Rational>";
+                 "main : Option<Float>";
+               ]
+               "s = List.sum([])\n\
+                p = List.product([])\n\
+                a = List.average([])\n\
+                main = Float.average([])");
+          test_case "averaging needs no equality or ordering" `Quick
+            (has_signature "stats"
+               "fun stats(xs : List<a>) : Pair<a, Option<Rational>> where a : \
+                Exact"
+               "fun stats(xs) = Pair(List.sum(xs), List.average(xs))\n\
+                main = stats([0.1])");
+          test_case "a Float list requires approximate averaging" `Quick
+            (hints
+               "`List.average` takes a list of exact numbers; for a \
+                List<Float>, use `Float.average(…)`"
+               "main = List.average([1 /. 3])");
+          test_case "a generic sum expects numbers, not necessarily Ints" `Quick
+            (rejects
+               "1:17: argument 1 of `List.sum` must be a list of numbers, but \
+                this is a List<Bool>"
+               "main = List.sum([True])");
         ] );
       ( "Bitwise",
         [
@@ -2298,6 +2421,7 @@ let () =
                [
                  ("spelling", "(Json.Decimal) -> String");
                  ("int", "(Int) -> Json.Value");
+                 ("rational", "(Rational) -> Option<Json.Value>");
                  ("describe", "(Json.Error) -> String");
                  ("parse", "(String) -> Result<Json.Value, Json.Error>");
                  ("to_string", "(Json.Value) -> String");
@@ -2475,6 +2599,9 @@ main = Http.parse_target(~method = Http.Get, ~path = "/health")|});
                [
                  ("empty?", "(List<a>) -> Bool");
                  ("length", "(List<a>) -> Int");
+                 ("sum", "(List<a>) -> a where a : Numeric");
+                 ("product", "(List<a>) -> a where a : Numeric");
+                 ("average", "(List<a>) -> Option<Rational> where a : Exact");
                  ("first", "(List<a>) -> Option<a>");
                  ("last", "(List<a>) -> Option<a>");
                  ("at", "(List<a>, Int) -> Option<a>");
@@ -2624,7 +2751,7 @@ main = Http.parse_target(~method = Http.Get, ~path = "/health")|});
                "main = List.unzip([1, 2])");
           test_case "the function decides the type of the new elements" `Quick
             (accepts "List<Float>"
-               "main = List.map([1, 2], fn (n) -> Int.to_float(n) /. 2.0)");
+               "main = List.map([1, 2], fn (n : Int) -> n /. 2)");
           test_case "a fold to another type" `Quick
             (accepts "String"
                "main = List.fold([1, 2], fn (text, n) -> text <> \
@@ -2655,8 +2782,9 @@ main = Http.parse_target(~method = Http.Get, ~path = "/health")|});
           test_case "a function for elements of another type" `Quick
             (rejects
                "2:22: argument 2 of `List.map` must be a function of type \
-                `(Int) -> a`, but this is a function of type `(Float) -> Int`"
-               "n = 1\nmain = List.map([n], Float.round)");
+                `(Int) -> a`, but this is a function of type `(Float) -> \
+                Option<Int>`"
+               "n = 1\nmain = List.map([n], Float.to_int)");
           test_case "membership needs elements that can be compared" `Quick
             (rejects
                "1:23: argument 1 of `List.contains?` must be a List<a>, but \
@@ -3121,8 +3249,9 @@ main = Http.parse_target(~method = Http.Get, ~path = "/health")|});
           test_case "a function over the value of another type" `Quick
             (rejects
                "2:28: argument 2 of `Option.map` must be a function of type \
-                `(Int) -> a`, but this is a function of type `(Float) -> Int`"
-               "n = 1\nmain = Option.map(Some(n), Float.round)");
+                `(Int) -> a`, but this is a function of type `(Float) -> \
+                Option<Int>`"
+               "n = 1\nmain = Option.map(Some(n), Float.to_int)");
           test_case "a default for a Result needs no type for the error" `Quick
             (accepts "Int" "main = Result.with_default(Ok(1), ~fallback = 0)");
           test_case "a function over the value keeps the error" `Quick
@@ -3470,7 +3599,7 @@ main = 0|});
             (accepts "Bool"
                "fun both(f : (Int, Float) -> Bool, g : () -> Bool) : Bool =\n\
                \  f(1, 2.0) and g()\n\
-                fun check(n : Int, x : Float) : Bool = Int.to_float(n) < x\n\
+                fun check(n : Int, x : Float) : Bool = Float.approximate(n) < x\n\
                 fun yes() : Bool = True\n\
                 main = both(check, yes)");
           test_case "a function that returns a function that returns one" `Quick
@@ -3520,8 +3649,9 @@ main = 0|});
                    "square",
                    "the `then` branch is a function of type `(Int) -> Int`" )
                "2:34: both branches of an `if` must have the same type, but \
-                the `else` branch is a function of type `(Float) -> Int`"
-               (square ^ "main = (if True then square else Float.round)(1)"));
+                the `else` branch is a function of type `(Float) -> \
+                Option<Int>`"
+               (square ^ "main = (if True then square else Float.to_int)(1)"));
           test_case "unknown type inside a function type" `Quick
             (rejects "1:20: there is no type named `Foo`"
                "fun f(g : (Int) -> Foo) : Int = 1\nmain = 1");
@@ -3644,14 +3774,14 @@ main = 0|});
             (has_type "negate" "(Float) -> Float"
                "fun negate(x) : Float = -x\nmain = negate(1.5)");
           test_case "from a call" `Quick
-            (has_type "widen" "(Int) -> Float"
+            (has_type "widen" "(Int) -> Option<Float>"
                "fun widen(n) = Int.to_float(n)\nmain = widen(1)");
           test_case "from the condition and the branches of an if" `Quick
             (has_type "pick" "(Bool, a, a) -> a"
                "fun pick(c, a, b) = if c then a else b\nmain = pick(True, 1, 2)");
           test_case "from being called" `Quick
             (has_type "apply" "((a) uses e -> b, a) uses e -> b"
-               (apply ^ "main = apply(Float.round, 2.5)"));
+               (apply ^ "main = apply(Float.to_int, 2.5)"));
           test_case "no parameters" `Quick
             (has_type "one" "() -> a" "fun one() = 1\nmain = one()");
           test_case "a function that returns an fn" `Quick
@@ -3701,9 +3831,7 @@ main = 0|});
                 Bool"
                "fun double(x) = x * 2\nmain = double(True)");
           test_case "an inferred type keeps the conversion hint" `Quick
-            (hints
-               "convert this Float with `Float.round(…)`, `Float.floor(…)`, \
-                `Float.ceiling(…)` or `Float.truncate(…)`"
+            (hints float_to_int_hint
                "fun halve(x) = x div 2\nf : Float = 1.5\nmain = halve(f)");
           test_case "an inferred return type is checked where it is used" `Quick
             (rejects
@@ -3731,12 +3859,12 @@ main = 0|});
           test_case "used at a function type" `Quick
             (accepts "Int" (identity ^ square ^ "main = identity(square)(3)"));
           test_case "passed to a generic function" `Quick
-            (accepts "Float"
+            (accepts "Option<Float>"
                (identity ^ compose
               ^ "main = compose(identity, Int.to_float)(identity(2))"));
           test_case "a function of the library passed to a generic function"
             `Quick
-            (accepts "Float" (apply ^ "main = apply(Int.to_float, 2)"));
+            (accepts "Option<Float>" (apply ^ "main = apply(Int.to_float, 2)"));
           test_case "an fn passed to a generic function" `Quick
             (accepts "Bool" (apply ^ "main = apply(fn (x) -> x == 1, 2)"));
           test_case "a local fun is generic" `Quick
@@ -7020,7 +7148,7 @@ main = outer(Box(step = fn () -> 1))|}
                 Int"
                (point_type ^ "main = Point(x = 0.0, y = n)\nn = 1"));
           test_case "a field of the wrong type keeps the usual hint" `Quick
-            (hints "convert this Int with `Int.to_float(…)`"
+            (hints int_to_float_hint
                (point_type ^ "main = Point(x = 0.0, y = n)\nn = 1"));
           test_case "a name on its own of the wrong type" `Quick
             (rejects
@@ -7766,7 +7894,7 @@ main = outer(Box(step = fn () -> 1))|}
                (point_type
               ^ "fun f(point) = Point(..point, x = n)\nn = 1\nmain = 1"));
           test_case "a value of the wrong type gets a hint" `Quick
-            (hints "convert this Int with `Int.to_float(…)`"
+            (hints int_to_float_hint
                (point_type
               ^ "fun f(point) = Point(..point, x = n)\nn = 1\nmain = 1"));
           test_case "a name on its own of the wrong type" `Quick
@@ -8349,7 +8477,7 @@ main = outer(Box(step = fn () -> 1))|}
                 fun press(button : Button) = 1 |> button.on_click()\n\
                 main = 1");
           test_case "a foreign function" `Quick
-            (accepts "Int" "main = 2.5 |> Float.round()");
+            (accepts "Option<Float>" "main = 2 |> Int.to_float()");
           test_case "a function whose name ends in a question mark" `Quick
             (accepts "Bool" "main = [1] |> List.empty?()");
           test_case "a generic function picks its type at each pipe" `Quick
@@ -8606,10 +8734,10 @@ main = outer(Box(step = fn () -> 1))|}
                 \  end\n\
                  main = 1"));
           test_case "has the type of its branches" `Quick
-            (accepts "Int"
+            (accepts "Option<Int>"
                (shape_type
-              ^ "main = match Circle(1.0) with | Circle(r) -> Float.round(r) | \
-                 Rectangle(w, h) -> Float.round(w + h) end"));
+              ^ "main = match Circle(1.0) with | Circle(r) -> Float.to_int(r) \
+                 | Rectangle(w, h) -> Float.to_int(w + h) end"));
           test_case "on any expression" `Quick
             (accepts "Int" "main = match 1 + 2 with | x -> x + 1 end");
           test_case "a pattern says what is matched" `Quick
@@ -8631,7 +8759,7 @@ main = outer(Box(step = fn () -> 1))|}
                "fun with_default(option, fallback) =\n\
                \  match option with | Some(x) -> x | None -> fallback end\n\
                 main = with_default(Some(1), 0) + \
-                Float.round(with_default(Some(1.5), 0.0))");
+                with_default(Float.to_int(with_default(Some(1.5), 0.0)), 0)");
           test_case "what a wildcard matches stays open" `Quick
             (has_signature "f" "fun f(o : Option<a>) : b where b : Numeric"
                "fun f(o) = match o with | Some(_) -> 1 | None -> 0 end\n\
@@ -8710,10 +8838,10 @@ main = 0|});
                (tree_type ^ "fun build(tree) = Node(tree, tree, Leaf)\nmain = 1"));
           test_case "a match on the wrong type as an argument" `Quick
             (rejects
-               "1:20: argument 1 of `Float.round` must be a Float, but this is \
-                an Int"
-               "main = Float.round(match Some(n) with | Some(x) -> x | None -> \
-                0 end)\n\
+               "1:21: argument 1 of `Float.to_int` must be a Float, but this \
+                is an Int"
+               "main = Float.to_int(match Some(n) with | Some(x) -> x | None \
+                -> 0 end)\n\
                 n = 1");
         ] );
       ( "patterns",
@@ -8742,7 +8870,7 @@ main = 0|});
             (accepts "Float"
                (pair_type
               ^ "main = match Both(1, 2.5) with | Both(n, x) -> \
-                 Int.to_float(n) + x end"));
+                 Float.approximate(n) + x end"));
           test_case "a name is not in scope in the next branch" `Quick
             (rejects "1:50: there is no value named `x` in scope"
                "fun f(o) = match o with | Some(x) -> x | None -> x end\n\
@@ -10297,7 +10425,7 @@ decimal = price()
 large = wide()
 main : Pair<Float, Rational> = Pair(one(), wide())|});
           test_case "one variable, even across later local uses" `Quick
-            (accepts "Float" "main = let d = 0.1 r = Float.round(d) in d");
+            (accepts "Float" "main = let d = 0.1 r = Float.to_int(d) in d");
           test_case "each use of a local function chooses independently" `Quick
             (accepts "Pair<Rational, Float>"
                "main = let fun x() = -1.25 f : Float = x() in Pair(x(), f)");
@@ -10583,7 +10711,7 @@ main = Pair(zero(1), big(0.0))|});
             (rejects "1:55: this branch can never be chosen"
                "fun f(x) = let fun g() = match x with | 0.1 -> True | \
                 0.10000000000000001 -> False | _ -> True end in Pair(g, \
-                Float.round(x))\n\
+                Float.to_int(x))\n\
                 main = 1");
           test_case "the exact patterns remain distinct" `Quick
             (accepts "Bool"
@@ -10608,7 +10736,9 @@ main = Pair(zero(1), big(0.0))|});
                (generic_same ^ "main = same(1, 2)"));
           test_case "one function is used at an Int and at a Float" `Quick
             (accepts "Int"
-               (generic_max ^ "main = max(3, 7) + Float.round(max(1.5, 2.5))"));
+               (generic_max
+              ^ "main = max(3, 7) + Option.with_default(Float.to_int(max(1.5, \
+                 2.5)), ~fallback = 0)"));
           test_case "equality is used at a number, a Bool and a declared type"
             `Quick
             (accepts "Bool"
@@ -10942,8 +11072,7 @@ main = Pair(zero(1), big(0.0))|});
             (hints "`Comparable` includes `Eq`; keep `a : Comparable`"
                "fun f(x : a) : Bool where a : Eq, a : Comparable = True\n\
                 main = 1");
-          test_case
-            "two constraints on one type variable, the other way Float.round"
+          test_case "two constraints on one type variable, the other way round"
             `Quick
             (hints "`Comparable` includes `Eq`; keep `a : Comparable`"
                "fun f(x : a) : Bool where a : Comparable, a : Eq = True\n\
@@ -12710,7 +12839,7 @@ main = x + "b"|});
           test_case "a String literal that writes a Float is told the same"
             `Quick
             (hints "a Float is written without quotes: `2.5`"
-               {|main = Float.round("2.5")|});
+               {|main = Float.to_int("2.5")|});
           test_case "a String literal that writes an Int beside an operator"
             `Quick
             (rejects "1:8: `*` needs a number, but this is a String"
@@ -12745,8 +12874,8 @@ main = x + "b"|});
           test_case "to_float without its module is told the two that have one"
             `Quick
             (hints
-               "`Int` and `String` each expose a `to_float`: write \
-                `Int.to_float` or `String.to_float`"
+               "`Int`, `Rational` and `String` each expose a `to_float`: write \
+                `Int.to_float`, `Rational.to_float` or `String.to_float`"
                "main = to_float(1)");
         ] );
       ( "characters",
@@ -13089,13 +13218,9 @@ main = Team("a", ["b", "c"])|});
                 one is a String"
                {|main = [1, 2, 3.0, "a"]|});
           test_case "a Float among Ints is told how to convert" `Quick
-            (hints
-               "convert this Float with `Float.round(…)`, `Float.floor(…)`, \
-                `Float.ceiling(…)` or `Float.truncate(…)`"
-               "i = 1\nf : Float = 2.0\nmain = [i, f]");
+            (hints float_to_int_hint "i = 1\nf : Float = 2.0\nmain = [i, f]");
           test_case "an Int among Floats is told how to convert" `Quick
-            (hints "convert this Int with `Int.to_float(…)`"
-               "i = 1\nf : Float = 2.0\nmain = [f, i]");
+            (hints int_to_float_hint "i = 1\nf : Float = 2.0\nmain = [f, i]");
           test_case "lists of two types in a list" `Quick
             (rejects
                ~related:("1:9", "[1]", "this element is a List<Int>")
@@ -13129,11 +13254,12 @@ main = [identity, record, "other"]|}
             (rejects
                ~related:
                  ( "1:9",
-                   "Float.round",
-                   "this element is a function of type `(Float) -> Int`" )
-               "1:22: the elements of a list must have the same type, but this \
-                one is a function of type `(Int) -> Float`"
-               "main = [Float.round, Int.to_float]");
+                   "Float.to_int",
+                   "this element is a function of type `(Float) -> Option<Int>`"
+                 )
+               "1:23: the elements of a list must have the same type, but this \
+                one is a function of type `(Int) -> Option<Float>`"
+               "main = [Float.to_int, Int.to_float]");
           test_case "something that is not a list after ::" `Quick
             (rejects
                "1:13: `::` puts an element in front of a list, but this is a \
@@ -14519,7 +14645,8 @@ main = f('a')|});
           test_case "a standard module without functions gets a hint" `Quick
             (hints "`Unit` exposes no values or functions" "main = Unit.unit");
           test_case "a standard module that is there" `Quick
-            (accepts "Int" "main = Float.round(1.5)");
+            (accepts "Float"
+               "main = Float.round(1.5, ~mode = Rounding.Truncate)");
           test_case "a value that a standard module does not have" `Quick
             (rejects "1:12: the module `Int` has no value named `max`"
                "main = Int.max");
@@ -15703,13 +15830,15 @@ main = f('a')|});
             (rejects "1:8: there is no function named `to_float` in scope"
                "main = to_float(1)");
           test_case "an import adds a name to the ones a file has" `Quick
-            (accepts "Int"
+            (accepts "Float"
                "import Float exposing (round)\n\
-                main = round(2.5) + Float.floor(2.5)");
+                main = round(2.5, ~mode = Rounding.Floor) + \
+                Float.approximate(2)");
           test_case "an import of one module leaves the others as they are"
             `Quick
             (accepts "Option<Float>"
-               "import Int exposing (to_float)\nmain = Some(to_float(1))");
+               "import Int exposing (to_float)\n\
+                main = Some(1) |> Option.and_then(to_float)");
           test_case "a type that an import lists and every file has" `Quick
             (files_reject ~library:lookalikes
                "main.nite:1:23: the type `Option` is already imported"
@@ -15895,21 +16024,17 @@ main = f('a')|});
           test_case "the ones of the standard library" `Quick
             (signatures
                [
-                 "int_to_float : (Int) -> Float";
+                 "int_to_float : (Int) -> Option<Float>";
                  "int_to_string : (Int) -> String";
-                 "round : (Float) -> Int";
-                 "floor : (Float) -> Int";
-                 "ceiling : (Float) -> Int";
-                 "truncate : (Float) -> Int";
+                 "int_to_rational : (Int) -> Rational";
+                 "pow : (Float, Float) -> Float";
                  "float_to_string : (Float) -> String";
                  "main : Int";
                ]
                "int_to_float = Int.to_float\n\
                 int_to_string = Int.to_string\n\
-                round = Float.round\n\
-                floor = Float.floor\n\
-                ceiling = Float.ceiling\n\
-                truncate = Float.truncate\n\
+                int_to_rational = Int.to_rational\n\
+                pow = Float.pow\n\
                 float_to_string = Float.to_string\n\
                 main = 1");
         ] );

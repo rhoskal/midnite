@@ -53,6 +53,14 @@ checker could break a working program. `x / y` always gives a `Rational`;
 check across calls, pass a `NonZero` divisor. It isn't a numeric subtype:
 subtracting it from itself would have to preserve a promise it can't keep.
 
+**Why distinguish conversion, rounding and formatting?** `0.1` has no
+exact binary64 representation. `Rational.to_float(0.1)` says so with
+`None`; `Float.approximate(0.1)` asks for the nearest one. Neither knows
+whether `19.995` is a price or how to handle a half cent. Choose a mode
+when rounding, and ask for text when trailing zeros matter. Even JSON
+can't encode every fraction as a number: `Json.rational(1 / 3)` leaves
+the choice of precision or another encoding to the caller.
+
 ## Extending constraints
 
 See [how much a comparison needs](constraints.md) for the inference rule,

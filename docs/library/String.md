@@ -17,7 +17,7 @@ Lengths and positions count characters, not bytes.
 - `split`: The parts of the text between the places where `separator` is found, from the left. There is one part more than the times it is found, so the list is never empty, and `""` is found before every character and at the end.
 - `starts_with?`: Whether the text begins with `prefix`.
 - `take`: The first `count` characters, or the whole text when it has no more.
-- `to_float`: The `Float` nearest to the number that the text writes, or `None` when it writes none: what an `Int` is written as, then a point with digits after it or none, then an exponent or none.
+- `to_float`: Read a decimal number as the nearest `Float`, with ties to even. The fractional part and exponent are both optional. A very small number can round to signed zero. Invalid text and overflow give `None`. For an exact value use `String.to_rational`.
 - `to_int`: Read an optional `-` followed by one or more decimal digits. Return `None` for any other spelling. No digits are rounded or discarded.
 - `to_list`: The characters, in order.
 - `to_lower`: The text in lowercase, using the default rules of Unicode 18.0.0, not the machine's language. The letters around a Greek `Σ` decide its form.
@@ -194,13 +194,15 @@ String.take("hello", ~count = 0) == ""
 fun to_float(text : String) : Option<Float>
 ```
 
-The `Float` nearest to the number that the text writes, or `None` when
-it writes none: what an `Int` is written as, then a point with digits
-after it or none, then an exponent or none.
+Read a decimal number as the nearest `Float`, with ties to even. The
+fractional part and exponent are both optional. A very small number
+can round to signed zero. Invalid text and overflow give `None`.
+For an exact value use `String.to_rational`.
 
 ```
 String.to_float("2.5") == Some(2.5)
 String.to_float("1e3") == Some(1000.0)
+String.to_float("1e400") == None
 String.to_float("two") == None
 ```
 

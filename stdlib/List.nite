@@ -12,6 +12,7 @@ module List exposing
     ( all?
     , any?
     , at
+    , average
     , contains?
     , drop
     , empty?
@@ -26,10 +27,12 @@ module List exposing
     , length
     , map
     , partition
+    , product
     , range
     , reverse
     , sort
     , sort_by
+    , sum
     , take
     , to_string
     , unzip
@@ -41,6 +44,7 @@ import Function
 import Option exposing (Option(..))
 import Order
 import Pair exposing (Pair(..))
+import Rational
 
 
 # Every function here that walks a list calls itself as the last thing it
@@ -76,6 +80,42 @@ fun length_from(list : List<a>, ~count : Int) : Int =
     | [] -> count
     | _ :: tail -> length_from(tail, ~count = count + 1)
     end
+
+
+## Add from left to right, starting at zero. The result has the type of
+## the elements, including when they are `Float`s.
+##
+## ```
+## List.sum([1, 2, 3]) == 6
+## List.sum([0.1, 0.2]) == 0.3
+## List.sum([]) == 0
+## ```
+fun sum(list : List<a>) : a where a : Numeric =
+    fold(list, fn (total, x) -> total + x, ~initial = 0)
+
+
+## Multiply from left to right, starting at one.
+##
+## ```
+## List.product([2, 3, 4]) == 24
+## List.product([1 / 3, 3]) == 1
+## List.product([]) == 1
+## ```
+fun product(list : List<a>) : a where a : Numeric =
+    fold(list, fn (total, x) -> total * x, ~initial = 1)
+
+
+## The exact average of `Int`s or `Rational`s, or `None` for an empty list.
+## For a `Float` result or `Float` inputs, use `Float.average`.
+##
+## ```
+## List.average([1, 2, 2]) == Some(5 / 3)
+## List.average([0.1, 0.2]) == Some(0.15)
+## List.average([]) == None
+## ```
+fun average(list : List<a>) : Option<Rational> where a : Exact =
+    sum(list)
+    |> Rational.divide(length(list))
 
 
 ## The first element, or `None` when the list is empty.

@@ -38,6 +38,7 @@ let reserved =
     "Float";
     "Numeric";
     "NonZero";
+    "Rounding";
     "String";
     "Bool";
     "List";
@@ -79,6 +80,7 @@ let defaults =
     ("Float", []);
     ("Numeric", []);
     ("NonZero", [ ("NonZero", Type_only) ]);
+    ("Rounding", []);
     ("String", []);
     ("Char", []);
     ("Bytes", []);

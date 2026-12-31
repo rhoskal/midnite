@@ -1,0 +1,203 @@
+module Library.RoundingTest exposing
+    ( directed
+    , exact_ties
+    , formatting
+    , neighbours
+    , nonfinite
+    , places
+    , round_trip
+    , unchanged
+    )
+
+import Support.Table as Table
+import Test
+
+
+modes =
+    [ Rounding.NearestEven
+    , Rounding.NearestAway
+    , Rounding.NearestTiesPositive
+    , Rounding.Floor
+    , Rounding.Ceiling
+    , Rounding.Truncate
+    ]
+
+
+# Each test input in this table has an exact Float representation. All four
+# entry points must make the same choice, including at a negative tie.
+fun compare_rounding(x : Rational, expected : List<Int>) =
+    let
+        f = Float.approximate(x)
+        whole = List.map(modes, fn (mode) -> Rational.round_to_int(x, ~mode))
+        exact = List.map(modes, fn (mode) -> Rational.round(x, ~places = 0, ~mode))
+        integers = List.map(modes, fn (mode) -> Float.round_to_int(f, ~mode))
+        floats = List.map(modes, fn (mode) -> Float.round(f, ~mode))
+    in
+    Test.equal(
+        Pair(Pair(whole, exact), Pair(integers, floats)),
+        ~expected =
+            Pair(
+                Pair(expected, List.map(expected, Int.to_rational)),
+                Pair(List.map(expected, Some), List.map(expected, Float.approximate))
+            )
+    )
+
+
+fun check_rows(rows) =
+    Table.each(
+        rows,
+        fn (row) ->
+            let
+                Pair(x, expected) = row
+            in
+            compare_rounding(x, expected)
+    )
+
+
+fun exact_ties() =
+    check_rows(
+        [ Pair(2.5, [2, 3, 3, 2, 3, 2])
+        , Pair(3.5, [4, 4, 4, 3, 4, 3])
+        , Pair(-2.5, [-2, -3, -2, -3, -2, -2])
+        , Pair(-3.5, [-4, -4, -3, -4, -3, -3])
+        , Pair(0.5, [0, 1, 1, 0, 1, 0])
+        , Pair(-0.5, [0, -1, 0, -1, 0, 0])
+        ]
+    )
+
+
+fun directed() =
+    check_rows(
+        [ Pair(2.25, [2, 2, 2, 2, 3, 2])
+        , Pair(2.75, [3, 3, 3, 2, 3, 2])
+        , Pair(-2.25, [-2, -2, -2, -3, -2, -2])
+        , Pair(-2.75, [-3, -3, -3, -3, -2, -2])
+        , Pair(-1, [-1, -1, -1, -1, -1, -1])
+        , Pair(0, [0, 0, 0, 0, 0, 0])
+        ]
+    )
+
+
+fun neighbours() =
+    let
+        mode = Rounding.NearestAway
+        tiny = 1 / 10 ^ 400
+    in
+    Test.equal(
+        Pair(
+            [ Rational.round_to_int(0.5 - tiny, ~mode)
+            , Rational.round_to_int(-0.5 + tiny, ~mode)
+            , Rational.round_to_int(0.5 + tiny, ~mode)
+            , Rational.round_to_int(-0.5 - tiny, ~mode)
+            ],
+            [ Float.round(0.49999999999999994, ~mode)
+            , Float.round(-0.49999999999999994, ~mode)
+            , Float.round(0.5000000000000001, ~mode)
+            , Float.round(-0.5000000000000001, ~mode)
+            ]
+        ),
+        ~expected = Pair([0, 0, 1, -1], [0, 0, 1, -1])
+    )
+
+
+fun nonfinite() =
+    let
+        infinity = 1 /. 0
+
+        fun check(mode) =
+            let
+                nan = Float.round(0 /. 0, ~mode)
+            in
+            [ Float.round(infinity, ~mode) == infinity
+            , Float.round(-infinity, ~mode) == -infinity
+            , nan /= nan
+            , Float.round_to_int(infinity, ~mode) == None
+            , Float.round_to_int(-infinity, ~mode) == None
+            , Float.round_to_int(nan, ~mode) == None
+            ]
+            |> Test.equal(~expected = [True, True, True, True, True, True])
+    in
+    Table.each(modes, check)
+
+
+fun places() =
+    let
+        fun at(x, p) =
+            List.map(modes, fn (mode) -> Rational.round(x, ~places = p, ~mode))
+    in
+    [at(1.245, 2), at(-1.255, 2), at(1250, -2), at(-1350, -2)]
+    |> Test.equal(
+        ~expected =
+            [ [1.24, 1.25, 1.25, 1.24, 1.25, 1.24]
+            , [-1.26, -1.26, -1.25, -1.26, -1.25, -1.25]
+            , [1200, 1300, 1300, 1200, 1300, 1200]
+            , [-1400, -1400, -1300, -1400, -1300, -1300]
+            ]
+    )
+
+
+fun formatting() =
+    let
+        fun show(x, p) =
+            Rational.format(x, ~places = p, ~mode = Rounding.NearestEven)
+    in
+    [ show(-1 / 3, 5)
+    , show(0.01, 5)
+    , show(9.999, 2)
+    , show(0, 0)
+    , show(-1, -3)
+    , show(-1500, -3)
+    , show(9007199254740993.015, 2)
+    , show(1 / 10 ^ 400, 400)
+    , show(10 ^ 400 + 1, -400)
+    ]
+    |> Test.equal(
+        ~expected =
+            [ "-0.33333"
+            , "0.01000"
+            , "10.00"
+            , "0"
+            , "0"
+            , "-2000"
+            , "9007199254740993.02"
+            , "0." <> String.repeat("0", ~times = 399) <> "1"
+            , "1" <> String.repeat("0", ~times = 400)
+            ]
+    )
+
+
+# A whole number needs no extra precision. Zero is a multiple of every
+# step, even when the step itself would be too large to construct.
+fun unchanged() =
+    let
+        huge = 2 ^ 100
+        mode = Rounding.Floor
+    in
+    Test.equal(
+        Pair(
+            [ Rational.round(17, ~places = huge, ~mode)
+            , Rational.round(0, ~places = -huge, ~mode)
+            ],
+            [ Rational.format(0, ~places = -huge, ~mode)
+            , Rational.format(0, ~places = 3, ~mode)
+            ]
+        ),
+        ~expected = Pair([17, 0], ["0", "0.000"])
+    )
+
+
+fun round_trip() =
+    let
+        fun faithful?(x, p) =
+            List.all?(
+                modes,
+                fn (mode) ->
+                    String.to_rational(Rational.format(x, ~places = p, ~mode))
+                        == Some(Rational.round(x, ~places = p, ~mode))
+            )
+
+        fun check(x) =
+            List.all?([-5, -1, 0, 1, 2, 17], fn (p) -> faithful?(x, p))
+            |> Test.equal(~expected = True)
+    in
+    Table.each([0, -42, 1 / 7, -0.335, 9.995, 9223372036854775808.5], check)

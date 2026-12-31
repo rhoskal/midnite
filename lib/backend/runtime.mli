@@ -2,14 +2,14 @@
 
     A helper exists where JavaScript has no operator with the meaning Midnite
     needs: [Int] division rounded down and its remainder, checked exponents and
-    shift counts, conversions from [Float] to [Int], the text of a [Rational] or
-    [Float], structural equality, immutable bytes, what builds a list, and what
-    counts the characters of a [String], which JavaScript holds in units of
-    UTF-16, splits one, trims it, changes its case or says whether it writes a
-    number. Other helpers dispatch operations, save suspended callers and
-    schedule owned jobs with real or simulated time. Runners use the same value
-    printer for the result of a program and for test diagnostics. A module only
-    includes the helpers it uses.
+    shift counts, exact conversions to and from [Float], the text of a
+    [Rational] or [Float], structural equality, immutable bytes, what builds a
+    list, and what counts the characters of a [String], which JavaScript holds
+    in units of UTF-16, splits one, trims it, changes its case or says whether
+    it writes a number. Other helpers dispatch operations, save suspended
+    callers and schedule owned jobs with real or simulated time. Runners use the
+    same value printer for the result of a program and for test diagnostics. A
+    module only includes the helpers it uses.
 
     Helper names start with [$], which cannot appear in a Midnite name. *)
 
@@ -35,16 +35,24 @@ type helper =
   | Shift_count
       (** [$shift_count(count)]: the count for a shift, failing when negative.
       *)
-  | To_int
-      (** [$int(value)]: a whole [Float] as an [Int]; fails on non-integers,
-          including [NaN] and infinities. *)
-  | Round  (** [$round(value)]: the nearest [Int], halves away from zero. *)
+  | Int_to_float
+      (** [$int_to_float(n)]: the same number or [null] if not representable. *)
+  | Float_ratio
+      (** [$float_ratio(x, ratio, invalid)]: pass the exact numerator and
+          denominator of a finite [Float] to [ratio], otherwise return
+          [invalid]. *)
+  | Fixed_decimal
+      (** [$fixed_decimal(n, places)]: insert a decimal point in the rounded
+          integer digits for positive [places], padding with zeros as needed. *)
+  | Terminating_decimal
+      (** [$terminating_decimal(value)]: the exact decimal spelling or [null]
+          for a repeating expansion. Shared by inspection and JSON. *)
   | Rational_to_string
       (** [$rational_to_string(value)]: the shortest exact decimal with a point,
           or a reduced fraction if the decimal would repeat. *)
   | Float_to_string
-      (** [$float_to_string(value)]: a [Float] as text, always with a decimal
-          point or an exponent. *)
+      (** [$float_to_string(value)]: a [Float] as text. Finite values have a
+          decimal point or exponent and retain the sign of zero. *)
   | Equal_scalar  (** Scalar equality passed as a value. *)
   | Equal_rational  (** Equality of two reduced fractions. *)
   | Equal_bytes  (** Byte sequence equality by content. *)

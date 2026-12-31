@@ -249,12 +249,12 @@ let test_library_pages () =
     List.find (fun (page : Reference.page) -> page.name = "Float") pages
   in
   check (option string) "a foreign function is a `fun` to whoever calls it"
-    (Some "fun round(x : Float) : Int")
+    (Some "fun pow(base : Float, ~exponent : Float) : Float")
     (Option.map
        (fun (documented : Type_checker.documented) -> documented.declaration)
        (List.find_opt
           (fun (documented : Type_checker.documented) ->
-            documented.name = "round")
+            documented.name = "pow")
           float.exposes));
   check page_list "a library that a test passes"
     [
@@ -627,7 +627,7 @@ let test_html_index () =
       (library_pages Standard_library.modules)
   in
   has "a name of a module in a summary leads to its page" library
-    "<p>Binary64 arithmetic and conversions to <a \
+    "<p>Arithmetic that keeps the type of its input: <a \
      href=\"Int.html\"><code>Int</code></a>"
 
 (* What checking the examples of the program [files] gives: nothing, or the

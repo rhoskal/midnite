@@ -368,6 +368,12 @@ changes. The same applies to generated provider names.
   doesn't imply [structural equality](language.md#comparing), even for two
   references to the same [reading containing `NaN`](../test/Library/OrderingTest.nite).
   Don't skip a comparison on the strength of sharing storage.
+- For [conversions](../test/Language/ConversionTest.nite), check exact
+  representability, not a range of safe integers: `2 ^ 53 + 2` survives
+  conversion to `Float` but `2 ^ 53 + 1` doesn't. Recover the exact value
+  of a finite `Float` from its bits, not its printed decimal. Round decimal
+  places on exact fractions. [Negative ties](../test/Library/RoundingTest.nite)
+  distinguish the policies even on a host with a built-in rounding function.
 - Keep [Unicode scalar semantics](decisions.md#equality-numbers-and-text).
   Check construction costs separately. Copying the whole UTF-8 prefix at
   every append in [`Json.quoted`](../stdlib/Json.nite) would copy about 20 GB

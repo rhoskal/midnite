@@ -65,7 +65,7 @@ A type error is reported with the offending source, and nothing is run.
   [123]
 
 Int division rounds down and `mod` is the remainder that goes with it. A
-power binds tighter than the minus in front of it, and `round` takes halves
+power binds tighter than the minus in front of it, and `NearestAway` takes halves
 away from zero.
 
   $ midnite run integers.nite
@@ -79,7 +79,7 @@ away from zero.
   > }
   > console.log(power(2n, 10n), power(-2n, 3n), power(7n, 0n), power(3n, 33n));
   > for (const x of [2.5, -2.5, 2.4, -2.6]) {
-  >   console.log(`${x}: round ${nearest(x)}, floor ${down(x)}, ceiling ${up(x)}, truncate ${whole_part(x)}`);
+  >   console.log(`${x}: round ${nearest(x).$0}, floor ${down(x).$0}, ceiling ${up(x).$0}, truncate ${whole_part(x).$0}`);
   > }
   > console.log(halved(7n));
   > '
@@ -197,7 +197,7 @@ first failing operation, and the failure doesn't skip cleanup.
   [123]
 
 The guards on these Int operations run even when called from JavaScript.
-Converting a non-finite Float to an Int also stops the program.
+By contrast, rounding a non-finite Float to an Int returns `None`.
 
   $ node --input-type=module -e '
   > import { quotient, remainder, power, nearest, down } from "./integers.mjs";
@@ -205,8 +205,8 @@ Converting a non-finite Float to an Int also stops the program.
   >   () => quotient(1n, 0n),
   >   () => remainder(1n, 0n),
   >   () => power(2n, -1n),
-  >   () => nearest(0 / 0),
-  >   () => down(Infinity),
+  >   () => nearest(0 / 0).$,
+  >   () => down(Infinity).$,
   > ];
   > for (const attempt of attempts) {
   >   try { console.log(attempt()); } catch (error) { console.log(error.message); }
@@ -215,8 +215,8 @@ Converting a non-finite Float to an Int also stops the program.
   assertion failed at integers.nite:14:51: b /= 0
   assertion failed at integers.nite:16:52: b /= 0
   assertion failed at integers.nite:18:58: exponent >= 0
-  cannot convert NaN to an Int
-  cannot convert Infinity to an Int
+  None
+  None
 
 A plain JavaScript callback sees the same calls as the handlers in
 Language.EvaluationTest. The caller doesn't supply any handlers itself.

@@ -8,8 +8,10 @@ type helper =
   | Divide_float
   | Pow_float
   | Shift_count
-  | To_int
-  | Round
+  | Int_to_float
+  | Float_ratio
+  | Fixed_decimal
+  | Terminating_decimal
   | Rational_to_string
   | Float_to_string
   | Equal_scalar
@@ -74,7 +76,8 @@ type helper =
 let all =
   [
     Div; Mod; Pow; Rational_result; Binary64; Float_parts; Divide_float; Pow_float;
-    Shift_count; To_int; Round; Rational_to_string; Float_to_string;
+    Shift_count; Int_to_float; Float_ratio; Fixed_decimal; Terminating_decimal;
+    Rational_to_string; Float_to_string;
     Equal_scalar; Equal_rational; Equal_bytes; Equal_list; Equal_tail;
     Empty; Cons; List; Append; Bytes;
     Length; Offset; Show; Difference; Take; Drop; Split; Unescape; Space; Trim_start; Trim_end;
@@ -99,8 +102,10 @@ let name helper =
   | Divide_float -> "$divide_float"
   | Pow_float -> "$pow_float"
   | Shift_count -> "$shift_count"
-  | To_int -> "$int"
-  | Round -> "$round"
+  | Int_to_float -> "$int_to_float"
+  | Float_ratio -> "$float_ratio"
+  | Fixed_decimal -> "$fixed_decimal"
+  | Terminating_decimal -> "$terminating_decimal"
   | Rational_to_string -> "$rational_to_string"
   | Float_to_string -> "$float_to_string"
   | Equal_scalar -> "$equal_scalar"
@@ -165,7 +170,9 @@ let name helper =
 let requires helper =
   match helper with
   | Divide_float | Pow_float -> [ Binary64; Float_parts ]
-  | Round -> [ To_int ]
+  | Float_ratio -> [ Float_parts ]
+  | Terminating_decimal -> [ Fixed_decimal ]
+  | Rational_to_string -> [ Terminating_decimal ]
   | List -> [ Empty; Cons ]
   | Append -> [ Cons ]
   | Show -> [ Rational_to_string; Float_to_string ]
@@ -187,7 +194,7 @@ let requires helper =
   | Env_get | File_kind | File_read | File_write | File_create | File_publish ->
       [ Host_request ]
   | Rational_result | Binary64 | Float_parts | Host_request | Now | Div | Mod
-  | Pow | Shift_count | To_int | Is_int | Rational_to_string | Float_to_string
+  | Pow | Shift_count | Int_to_float | Is_int | Fixed_decimal | Float_to_string
   | Equal_scalar | Equal_rational | Equal_bytes | Equal_list | Equal_tail
   | Empty | Cons | Bytes | Length | Offset | Unescape | Space | Case_map
   | Decimal | Compare | Perform | Step | Relation | Together | Race | Pause
@@ -355,26 +362,38 @@ let source helper =
   return count;
 }
 |}
-  | To_int ->
-      {|function $int(value) {
-  if (!Number.isInteger(value)) {
-    throw new Error("cannot convert " + value + " to an Int");
-  }
-  return BigInt(value);
+  | Int_to_float ->
+      (* The range of safe integers is not the range of exact conversions:
+         an integer above 2^53 can still round-trip without loss. *)
+      {|function $int_to_float(n) {
+  const x = Number(n);
+  return Number.isFinite(x) && BigInt(x) === n ? x : null;
 }
 |}
-  | Round ->
-      (* [Math.round] rounds halves up, so [-2.5] would become [-2]. *)
-      {|function $round(value) {
-  return $int(value < 0 ? -Math.round(-value) : Math.round(value));
+  | Float_ratio ->
+      {|function $float_ratio(value, ratio, invalid) {
+  if (!Number.isFinite(value)) return invalid;
+  if (value === 0) return ratio(0n, 1n);
+  const [magnitude, scale] = $float_parts(Math.abs(value));
+  const n = value < 0 ? -magnitude : magnitude;
+  return scale < 0n ? ratio(n, 1n << -scale) : ratio(n << scale, 1n);
 }
 |}
-  | Rational_to_string ->
+  | Fixed_decimal ->
+      {|function $fixed_decimal(n, places) {
+  if (places <= 0n) return String(n);
+  const count = Number(places);
+  if (!Number.isSafeInteger(count)) throw new RangeError("too many decimal places");
+  const digits = String(n < 0n ? -n : n).padStart(count + 1, "0");
+  return (n < 0n ? "-" : "") + digits.slice(0, -count) + "." + digits.slice(-count);
+}
+|}
+  | Terminating_decimal ->
       (* A reduced fraction terminates exactly when its denominator divides
          a power of ten. Count the twos and fives by repeated squaring so
          even a long decimal needs only logarithmically many divisions.
          Only counts of digits in the resulting text are host numbers. *)
-      {|function $rational_to_string({ n, d }) {
+      {|function $terminating_decimal({ n, d }) {
   if (d === 1n) return n + ".0";
   let rest = d;
   function strip(factor) {
@@ -385,18 +404,22 @@ let source helper =
     return 2 * pairs + 1;
   }
   const twos = strip(2n), fives = strip(5n);
-  if (rest !== 1n) return n + "/" + d;
+  if (rest !== 1n) return null;
   const places = Math.max(twos, fives);
   const scale = 2n ** BigInt(places - twos) * 5n ** BigInt(places - fives);
-  const digits = String((n < 0n ? -n : n) * scale).padStart(places + 1, "0");
-  return (n < 0n ? "-" : "") + digits.slice(0, -places) + "." + digits.slice(-places);
+  return $fixed_decimal(n * scale, BigInt(places));
+}
+|}
+  | Rational_to_string ->
+      {|function $rational_to_string(value) {
+  return $terminating_decimal(value) ?? value.n + "/" + value.d;
 }
 |}
   | Float_to_string ->
-      (* The shortest digits that read back as the same number, which is what
-         [String] gives, and a [.0] after a whole number so that the text
-         reads as a Float. A number in exponent form is left as it is. *)
+      (* [String] gives the shortest digits, but drops the sign of -0.
+         Keep the sign and a decimal point or exponent for finite values. *)
       {|function $float_to_string(value) {
+  if (Object.is(value, -0)) return "-0.0";
   const text = String(value);
   return Number.isInteger(value) && !text.includes("e") ? text + ".0" : text;
 }

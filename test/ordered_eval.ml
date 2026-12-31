@@ -156,7 +156,11 @@ let quotient op left right =
       let x =
         if a = 0. || b = 0. || not (Float.is_finite a && Float.is_finite b) then
           a /. b
-        else Q.to_float (divide ())
+        else
+          (* Q.to_float can lose the sign of an underflowed quotient. *)
+          let q = divide () in
+          let magnitude = Q.to_float (Q.abs q) in
+          if Q.sign q < 0 then -.magnitude else magnitude
       in
       Scalar (Float x)
   | _ -> failwith "expected a quotient"
@@ -270,8 +274,33 @@ let rec perform id handlers args =
 
 (* The fixtures run just one job. We trim at every possible wait, whether or
    not that call reaches pause. No timing or queueing is simulated here. *)
-let foreign (b : Core.binding) _ args =
+let foreign (b : Core.binding) handlers args =
+  let some x = Data ((Some "Option", "Some"), [ x ]) in
+  let none = Data ((Some "Option", "None"), []) in
   match (b.id.owner, b.name, args) with
+  | Some "Int", "to_float", [ Scalar (Int n) ] ->
+      let x = Z.to_float n in
+      if Float.is_finite x && Z.equal (Z.of_float x) n then
+        some (Scalar (Float x))
+      else none
+  | Some "Float", "read_ratio", [ Scalar (Float x); ratio; invalid ] ->
+      if not (Float.is_finite x) then invalid
+      else
+        let q = Q.of_float x in
+        apply handlers ratio [ Scalar (Int (Q.num q)); Scalar (Int (Q.den q)) ]
+  | Some "Rational", "fixed", [ Scalar (Int n); Scalar (Int places) ] ->
+      let text =
+        if Z.sign places <= 0 then Z.to_string n
+        else
+          let count = Z.to_int places in
+          let units, digits = Z.div_rem (Z.abs n) (Z.pow (Z.of_int 10) count) in
+          let fraction = Z.to_string digits in
+          (if Z.sign n < 0 then "-" else "")
+          ^ Z.to_string units ^ "."
+          ^ String.make (count - String.length fraction) '0'
+          ^ fraction
+      in
+      Scalar (String text)
   | Some "Float", "pow", [ Scalar (Float x); Scalar (Float y) ] ->
       Scalar (Float (x ** y))
   | Some "Int", "to_rational", [ Scalar (Int n) ] ->
@@ -288,8 +317,7 @@ let foreign (b : Core.binding) _ args =
         | Float _ -> false
         | _ -> assert false
       in
-      if invalid then Data ((Some "Option", "None"), [])
-      else Data ((Some "Option", "Some"), [ arithmetic Pow kind x exponent ])
+      if invalid then none else some (arithmetic Pow kind x exponent)
   | Some "Rational", "reduced", [ Scalar (Int n); Scalar (Int d) ] ->
       (* Don't let Q.make silently repair a broken library invariant. *)
       let q = Q.make n d in

@@ -270,12 +270,12 @@ and a literal in quotes where a number is needed is told to lose them.
   midnite: could not compile global.nite
   [123]
   $ cat > in_quotes.nite << EOF
-  > main = Float.round("2.5")
+  > main = Float.round("2.5", ~mode = Rounding.NearestEven)
   > EOF
   $ midnite run in_quotes.nite
   in_quotes.nite:1:20: error: argument 1 of `Float.round` must be a Float, but this is a String
   
-   1 | main = Float.round("2.5")
+   1 | main = Float.round("2.5", ~mode = Rounding.NearestEven)
      |                    ^^^^^
   
   hint: a Float is written without quotes: `2.5`

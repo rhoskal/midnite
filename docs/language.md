@@ -377,7 +377,7 @@ does above, but its entire definition can't be an `fn`. Use `fun` instead.
 |---|---|
 | `Int` | `42`, `-7`, `1_000_000`, `0b101`, `0o17`, `0x1F` |
 | `Rational` | `1 / 3`, `3.14`, `-1.5`, `1_000.5`, `1.0e-3` |
-| `Float` | `1 /. 3`, `Int.to_float(7)` |
+| `Float` | `1 /. 3`, `Float.approximate(7)` |
 | `Bool` | `True`, `False` |
 | `String` | `"hello"`, `""`, `"a\nb"` |
 | `Char` | `'a'`, `'\n'`, `'\u{1F600}'` |
@@ -429,11 +429,7 @@ In a `Float` context a decimal-point literal rounds directly to the nearest
 binary64 value, breaking ties toward the even neighbour. It can overflow
 to infinity or underflow to signed zero. An **integer literal must be exact**:
 `9007199254740993` can't be a `Float`, but `9007199254740994` can.
-[`Int.to_float`](library/Int.md) explicitly allows rounding or overflow.
-For example, `2 ^ 53 + 1` and `2 ^ 53` are different integers but convert
-to the same `Float`.
-To convert any finite `Float` back, choose [`Float.round`](library/Float.md)
-(halves away from zero), `floor`, `ceiling` or `truncate`.
+Use [`Float.approximate`](library/Float.md) to allow rounding explicitly.
 
 ### Exact fractions
 
@@ -463,12 +459,63 @@ the extra cent.
 terminating decimal when possible (`0.125`, `5.0`, `19.9`) and a reduced
 fraction otherwise. The result doesn't remember how many decimal places
 were written: `19.90` and `19.9` give the same number.
-`Rational.to_int` gives `None` unless the value is a whole number.
 
 `Rational.from_ratio(n, ~over = d)` takes two integers. For
 `Rational.divide(x, y)`, each operand can be an `Int` or a `Rational`.
 Both functions give `None` for a zero divisor. `Rational.power(x, ~exponent = n)`
 gives `None` only for zero raised to a negative power.
+
+### Converting numbers
+
+Conversions between number types preserve the value. `Int.to_rational`
+always succeeds. The others give `Some` of the same number in the new
+type, or `None` if that isn't possible:
+
+- `Int.to_float` and `Rational.to_float` require an exact binary64 value.
+  `Rational.to_float(0.5)` gives `Some(0.5)` but `Rational.to_float(0.1)`
+  and `Int.to_float(9007199254740993)` give `None`.
+- `Rational.to_int` and `Float.to_int` require a finite whole number.
+- `Float.to_rational` gives the exact value stored in any finite `Float`.
+  For `0.1` that's `Some(3602879701896397 / 36028797018963968)`, not
+  `Some(1 / 10)`. Both floating zeros become exact zero.
+
+[`Float.approximate(x)`](library/Float.md) **allows** rounding, overflow
+and underflow. It takes any number and gives a `Float`. It doesn't make
+its argument a `Float` first: `Float.approximate(0.1 + 0.2)` rounds the
+exact sum once to `0.3`. A `Float` annotation on the sum itself would give
+`0.30000000000000004`.
+
+### Rounding and formatting
+
+To round, choose a [`Rounding.Mode`](library/Rounding.md). The nearest
+modes differ only at ties: `NearestEven` chooses the even neighbour,
+`NearestAway` goes away from zero and `NearestTiesPositive` chooses the
+greater neighbour. `Floor`, `Ceiling` and `Truncate` go towards negative
+infinity, positive infinity and zero respectively.
+
+```midnite
+mode = Rounding.NearestEven
+
+
+rounded = Rational.round(19.995, ~places = 2, ~mode)
+
+
+main = Pair(rounded, Rational.format(19.995, ~places = 2, ~mode))
+```
+
+This gives `Pair(20.0, "20.00")`. `Rational.round` returns a number;
+`Rational.format` returns text with the requested number of digits after
+the point. Zero places means units. Negative places round to tens,
+hundreds and so on. At zero or fewer places the text has no point:
+`Rational.format(1250, ~places = -2, ~mode = Rounding.NearestEven)` gives
+`"1200"`.
+
+For a whole number use `Rational.round_to_int(x, ~mode)` or
+`Float.round_to_int(x, ~mode)`. The first gives an `Int`; the second gives
+an `Option<Int>` because an infinity or `NaN` has no integer answer.
+`Float.round(x, ~mode)` keeps the result a `Float`. It preserves infinities
+and `NaN`, and a zero result keeps the input's sign. `Float.to_string`
+and `midnite run` show negative floating zero as `-0.0`.
 
 ### Reading a number
 
@@ -578,6 +625,13 @@ for a range including both ends. There is no indexing syntax.
 sorts by a key computed once per element, from first to last. Both keep
 input order on ties and put any `NaN`s last. For distinct elements, use
 a [set](#sets-and-maps).
+
+`List.sum` and `List.product` work from left to right in the element type,
+starting at zero and one respectively. `List.average` takes a list of
+`Int`s or `Rational`s and gives an `Option<Rational>`. For a `Float` result
+or a list of `Float`s, use `Float.average`. It adds in the element type
+before dividing, so with exact inputs only the final quotient rounds.
+Both averages give `None` for an empty list.
 
 ## Operators
 
@@ -1065,7 +1119,7 @@ fun half() =
 values = List.map([], zero?)
 
 
-main = Pair(half(), Float.round(half()))
+main = Pair(half(), Float.round(half(), ~mode = Rounding.NearestEven))
 ```
 
 `half` has the inferred signature `fun half() : a where a : Fractional`.
@@ -1417,6 +1471,8 @@ are in `Bytes`. The signature shows exactly which
   [library modules](library/index.md).
 - [`Numeric`](library/Numeric.md) provides `power`.
   [`NonZero<a>`](library/NonZero.md) is an opaque, validated divisor.
+  Use [`Rounding`](library/Rounding.md) by its module name, as in
+  `Rounding.Mode` and `Rounding.Floor`.
 - [`Option<a>`](library/Option.md) gives `Some(value)` or `None`.
   [`Result<value, error>`](library/Result.md) gives `Ok(value)` or `Err(error)`.
 - [`Pair<a, b>`](library/Pair.md) holds two values, as in `Pair(3, "three")`.
@@ -1545,8 +1601,12 @@ alone doesn't add the tables to the output.
 `Json.parse(text)` gives a `Result<Json.Value, Json.Error>`. Objects keep
 member order and repeated names. Numbers keep their exact spelling, even
 when no `Float` represents them exactly. `Json.int` and `Json.Decode.int`
-write and read integers without rounding. Write compact JSON with
-`Json.to_string` or indent it with `Json.pretty(value, ~indent = 2)`.
+write and read integers without rounding. `Json.rational(x)` gives a
+number in `Some` if its decimal expansion ends, otherwise `None`. For
+`1 / 3`, choose whether to round with `Rational.round` or use a different
+encoding. `Json.Decimal` holds the original spelling of a number, not an
+arithmetic value. Write compact JSON with `Json.to_string` or indent it
+with `Json.pretty(value, ~indent = 2)`.
 
 For a known shape, pass a reader to `Json.Decode.parse`. A reader is a
 pure function that takes a `Json.Value` and returns a `Result`. If you
@@ -2447,17 +2507,14 @@ before any examples.
 
 ## Failures at run time
 
-Unlike `None` or `Err`, these stop the program. A handler can't catch them:
-
-- a [failed assertion](#assertions);
-- a negative shift count or bit width;
-- conversion to `Int` of a non-finite `Float`.
+Unlike `None` or `Err`, a [failed assertion](#assertions) or a negative
+shift count or bit width stops the program. A handler can't catch it.
 
 The first such failure in [evaluation order](#evaluation-order) stops the
 expression, even if its value is unused. For example, in
-`let unused = Float.round(1 /. 0) assert False in 42`, the conversion fails
-before the assertion runs. This rule doesn't order separate jobs or skip
-[cleanup](#waiting-and-cancellation).
+`let unused = (let assert 1 == 2 in 0) assert False in 42`, the assertion
+`1 == 2` fails before `assert False` runs. This rule doesn't order separate
+jobs or skip [cleanup](#waiting-and-cancellation).
 
 Floating-point arithmetic itself doesn't trap: `1.0 /. 0.0` is `Infinity`
 and `0.0 /. 0.0` is `NaN`. A program can also exhaust memory, the stack or
@@ -2514,9 +2571,9 @@ use `midnite run` to supply the standard command-line host.
   that limit. Prefer a list literal over a long chain of `::` in source.
 - JavaScript engines limit the size of a `bigint`. A power or a left shift
   can hit that limit even with small inputs. Bound sizes from untrusted
-  input before doing the work, including digit counts and exponents when
-  reading exact numbers. A short text like `"1e1000000000"` can request a
-  very large `Rational`.
+  input before doing the work, including the number of places when rounding
+  or formatting and the digit counts and exponents when reading exact numbers.
+  A short text like `"1e1000000000"` can request a very large `Rational`.
 - JavaScript limits string size in UTF-16 units, about 536 million on
   Node.js 24. Midnite still measures positions in characters. A printed
   `Float` can use JavaScript exponent notation like `1e+21`; in source

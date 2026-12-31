@@ -47,6 +47,7 @@
  (deps
   Language/ArithmeticTest.nite
   Language/ArithmeticSafetyTest.nite
+  Language/ConversionTest.nite
   Language/EqualityTest.nite
   Language/IntegerTest.nite
   Language/LiteralTest.nite

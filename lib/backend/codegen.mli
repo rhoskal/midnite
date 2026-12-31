@@ -168,17 +168,18 @@
     the exponent a [bigint]. [div] rounds down, unlike JavaScript's division,
     and [mod] gives the corresponding remainder. The primitives of [Bitwise] use
     the operators on [bigint]s without imposing a word size. Shifts check the
-    count before moving the bits. These checks and the conversions from [Float]
-    to [Int] call the helpers in {!Runtime}, and each module starts with the
-    ones it uses. Nothing compares a value by identity, so two modules with a
-    copy of a helper each agree on every value they exchange. *)
+    count before moving the bits. Exact conversions check the integer round trip
+    or decompose the stored binary64 value. Rounding policy is in the standard
+    library. Each module starts with the helpers in {!Runtime} it uses. Nothing
+    compares a value by identity, so two modules with a copy of a helper each
+    agree on every value they exchange. *)
 
 open Common
 open Semantics
 
 val implemented : string list
 (** The foreign functions that this backend has code for, each by its module and
-    its name: ["Float.round"]. *)
+    its name: ["Float.pow"]. *)
 
 val provided : (string * string list) list
 (** The effect groups [midnite run] can answer, each under its full name with

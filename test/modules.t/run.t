@@ -189,9 +189,9 @@ An import of one of those modules adds names that are then written on their
 own. Without one, a program is free to use such a name for something else.
 
   $ midnite run library/listed.nite
-  33
+  33.0
   $ midnite run library/rounding.nite
-  3
+  3.0
 
 Building writes the modules of the standard library that the program builds
 values with into `midnite`, beside the output. A function that the compiler
@@ -236,7 +236,7 @@ declared again.
    1 | main = round(2.5)
      |        ^^^^^
   
-  hint: `Float` exposes `round`: write `Float.round`, or list it in the import, as in `import Float exposing (round)`
+  hint: `Float` and `Rational` each expose a `round`: write `Float.round` or `Rational.round`
   
   midnite: could not compile library/flat.nite
   [123]
@@ -246,7 +246,7 @@ declared again.
    1 | import Float
      |        ^^^^^
   
-  hint: leave this line out; to use a name of `Float` without the module in front, list it, as in `import Float exposing (ceiling)`
+  hint: leave this line out; to use a name of `Float` without the module in front, list it, as in `import Float exposing (approximate)`
   
   midnite: could not compile library/redundant.nite
   [123]
@@ -288,6 +288,7 @@ directory goes back up for what it imports.
   nested_out/midnite/Option.mjs
   nested_out/midnite/Order.mjs
   nested_out/midnite/Pair.mjs
+  nested_out/midnite/Rational.mjs
   $ node --input-type=module -e '
   > import { main } from "./nested_out/app.mjs";
   > import { volume, Cube } from "./nested_out/Geometry/Solid/Cube.mjs";

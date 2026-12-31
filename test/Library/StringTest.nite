@@ -18,6 +18,7 @@ module Library.StringTest exposing
     , overlapping_separators
     , prefix_and_suffix
     , search
+    , signed_zero
     , trim_ends
     , trimmed_characters
     , unicode_18
@@ -120,6 +121,20 @@ fun float_round_trip() =
         , 0.000001 /. 1000.0
         ],
         fn (x) -> Test.equal(String.to_float(Float.to_string(x)), ~expected = Some(x))
+    )
+
+
+# The two zeros compare equal, but taking the reciprocal tells them apart.
+fun signed_zero() =
+    let
+        fun reciprocal(text) =
+            String.to_float(text)
+            |> Option.map(fn (x) -> 1 /. x)
+    in
+    [Float.to_string(-0.0), Float.to_string(0.0), "-1e-400", "1e-400"]
+    |> List.map(reciprocal)
+    |> Test.equal(
+        ~expected = [Some(-1 /. 0), Some(1 /. 0), Some(-1 /. 0), Some(1 /. 0)]
     )
 
 

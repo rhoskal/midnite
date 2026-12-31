@@ -390,11 +390,6 @@ let foreign_calls : (string * (context -> Js.expr list -> Js.expr)) list =
         Js.Binary (op, n, Js.Call (helper context Runtime.Shift_count, [ by ]))
     | _ -> invalid_arg "Codegen: a shift takes two arguments"
   in
-  let whole math_function context arguments =
-    Js.Call
-      ( helper context Runtime.To_int,
-        [ Js.Call (Js.Member (Js.Ident "Math", math_function), arguments) ] )
-  in
   (* JavaScript looks for one String in another by UTF-16 units, and finds it
      where it would be found by characters. A String of Midnite never holds
      half of a pair of surrogates, so the String that is looked for starts
@@ -406,6 +401,20 @@ let foreign_calls : (string * (context -> Js.expr list -> Js.expr)) list =
   in
   let runtime wanted context arguments =
     Js.Call (helper context wanted, arguments)
+  in
+  (* Convert a nullable host result to an Option without repeating the
+     conversion or evaluating its input again. Zero is a valid result. *)
+  let optional wanted context arguments =
+    let option = resolved context (Some "Option") in
+    with_operands
+      [ runtime wanted context arguments ]
+      (function
+        | [ result ] ->
+            Js.Conditional
+              ( Js.Binary (StrictEqual, result, Js.Ident "null"),
+                option "None",
+                Js.Call (option "Some", [ result ]) )
+        | _ -> assert false)
   in
   (* Foreign calls are inlined into their callers. Only private primitives of
      Bytes can use this helper: a class emitted in another module would have
@@ -451,7 +460,7 @@ let foreign_calls : (string * (context -> Js.expr list -> Js.expr)) list =
       fun _ -> function
         | [ n ] -> ratio n (Js.BigInt "1")
         | _ -> invalid_arg "Codegen: Int.to_rational takes one argument" );
-    ("Int.to_float", convert "Number");
+    ("Int.to_float", optional Int_to_float);
     ("Int.to_string", convert "String");
     (* [Int.to_char] checks the scalar value before calling [as_char]. *)
     ("Int.as_char", convert "Number");
@@ -461,7 +470,9 @@ let foreign_calls : (string * (context -> Js.expr list -> Js.expr)) list =
         | _ -> invalid_arg "Codegen: Rational.reduced takes two arguments" );
     ("Rational.numerator", part "n");
     ("Rational.denominator", part "d");
+    ("Rational.fixed", runtime Fixed_decimal);
     ("Rational.to_string", runtime Rational_to_string);
+    ("Json.terminating", optional Terminating_decimal);
     ("Char.to_int", convert "BigInt");
     ( "Char.to_string",
       fun _ arguments ->
@@ -470,15 +481,8 @@ let foreign_calls : (string * (context -> Js.expr list -> Js.expr)) list =
       fun _ -> function
         | [ base; exponent ] -> Js.Binary (Exponent, base, exponent)
         | _ -> invalid_arg "Codegen: Float.pow takes two arguments" );
-    ( "Float.round",
-      fun context arguments -> Js.Call (helper context Runtime.Round, arguments)
-    );
-    ("Float.floor", whole "floor");
-    ("Float.ceiling", whole "ceil");
-    ("Float.truncate", whole "trunc");
-    ( "Float.to_string",
-      fun context arguments ->
-        Js.Call (helper context Runtime.Float_to_string, arguments) );
+    ("Float.read_ratio", runtime Float_ratio);
+    ("Float.to_string", runtime Float_to_string);
     ( "Bytes.length",
       fun _ -> function
         | [ value ] ->

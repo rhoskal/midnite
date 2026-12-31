@@ -227,6 +227,17 @@ Even an exponent outside binary64 is not a lexical error.
   $ midnite run exponent.nite
   Pair(Infinity, -Infinity)
 
+Rounding a Float to zero preserves its sign. Converting to an exact
+number or formatting a Rational gives the one exact zero.
+
+  $ cat > zeros.nite << EOF
+  > mode = Rounding.NearestEven
+  > rounded = Float.round(-0.5, ~mode)
+  > main = Pair(rounded, Pair(Float.to_rational(rounded), Rational.format(-0.005, ~places = 2, ~mode)))
+  > EOF
+  $ midnite run zeros.nite
+  Pair(-0.0, Pair(Some(0.0), "0.00"))
+
 Functions are values. They can be passed, returned and written in place with
 `fn`, and the module exports them as JavaScript functions.
 
@@ -621,7 +632,7 @@ module exports it under its own name, and JavaScript keeps its global.
 The functions of `Int` and `Float` can be passed like any other.
 
   $ midnite run conversions.nite
-  2728
+  Some(2728)
 
 A program can work with text and with lists. A String is joined to another
 with `<>`, a list is taken apart with `match`, and a function over a list works

@@ -141,15 +141,16 @@ let test_library_comes_first () =
     [
       "midnite/Option.nite=Option";
       "midnite/Int.nite=Int";
+      "midnite/Pair.nite=Pair";
+      "midnite/Rounding.nite=Rounding";
       "midnite/Rational.nite=Rational";
-      "midnite/Float.nite=Float";
-      "midnite/Numeric.nite=Numeric";
-      "midnite/NonZero.nite=NonZero";
       "midnite/Char.nite=Char";
       "midnite/Function.nite=Function";
       "midnite/Order.nite=Order";
-      "midnite/Pair.nite=Pair";
       "midnite/List.nite=List";
+      "midnite/Float.nite=Float";
+      "midnite/Numeric.nite=Numeric";
+      "midnite/NonZero.nite=NonZero";
       "midnite/String.nite=String";
       "midnite/Bytes.nite=Bytes";
       "midnite/Result.nite=Result";
@@ -160,7 +161,7 @@ let test_library_comes_first () =
     (List.map described
        (loaded "main.nite" [ ("main.nite", "import Shape\nmain = 1"); shape ]));
   check (list bool) "which are the library's"
-    (List.init 15 (fun _ -> true) @ [ false; false ])
+    (List.init 16 (fun _ -> true) @ [ false; false ])
     (List.map
        (fun (file : Loader.file) -> file.origin = Standard)
        (loaded "main.nite" [ ("main.nite", "import Shape\nmain = 1"); shape ]))
@@ -183,51 +184,37 @@ let imports_of path files =
     (List.find (fun (file : Loader.file) -> file.path = path) files).program
       .imports
 
+let default_names =
+  [
+    "*Int";
+    "*Rational";
+    "*Float";
+    "*Numeric";
+    "*NonZero (NonZero)";
+    "*Rounding";
+    "*String";
+    "*Char";
+    "*Bytes";
+    "*List";
+    "*Option (Option(..))";
+    "*Result (Result(..))";
+    "*Pair (Pair(..))";
+    "*Unit (Unit(..))";
+  ]
+
 let test_default_imports () =
   let files =
     loaded "main.nite"
       [
         ( "main.nite",
-          "import Shape\nimport Float exposing (round, floor)\nmain = 1" );
+          "import Shape\nimport Float exposing (round, pow)\nmain = 1" );
         shape;
       ]
   in
   check (list string) "a script"
-    [
-      "*Int";
-      "*Rational";
-      "*Float";
-      "*Numeric";
-      "*NonZero (NonZero)";
-      "*String";
-      "*Char";
-      "*Bytes";
-      "*List";
-      "*Option (Option(..))";
-      "*Result (Result(..))";
-      "*Pair (Pair(..))";
-      "*Unit (Unit(..))";
-      "Shape";
-      "Float (round, floor)";
-    ]
+    (default_names @ [ "Shape"; "Float (round, pow)" ])
     (imports_of "main.nite" files);
-  check (list string) "a module"
-    [
-      "*Int";
-      "*Rational";
-      "*Float";
-      "*Numeric";
-      "*NonZero (NonZero)";
-      "*String";
-      "*Char";
-      "*Bytes";
-      "*List";
-      "*Option (Option(..))";
-      "*Result (Result(..))";
-      "*Pair (Pair(..))";
-      "*Unit (Unit(..))";
-    ]
-    (imports_of "Shape.nite" files)
+  check (list string) "a module" default_names (imports_of "Shape.nite" files)
 
 let test_library_files_import_what_they_say () =
   let files = loaded "main.nite" [ ("main.nite", "main = 1") ] in
@@ -243,11 +230,15 @@ let test_library_files_import_what_they_say () =
                 "Option (Option(..))";
                 "Order";
                 "Pair (Pair(..))";
+                "Rational";
               ]
+          | Some "Float" ->
+              [ "List"; "Option (Option(..))"; "Rational"; "Rounding" ]
+          | Some "Rational" ->
+              [ "Int"; "Option (Option(..))"; "Pair (Pair(..))"; "Rounding" ]
           | Some "String" ->
               [ "Char"; "List"; "Option (Option(..))"; "Rational" ]
-          | Some ("Int" | "Rational" | "NonZero" | "Bytes") ->
-              [ "Option (Option(..))" ]
+          | Some ("Int" | "NonZero" | "Bytes") -> [ "Option (Option(..))" ]
           | Some "Numeric" -> [ "Option (Option)" ]
           | _ -> [])
           (imports_of file.path files))
@@ -332,13 +323,13 @@ let test_library_declares_foreign_functions () =
     [ "to_rational"; "to_float"; "to_string"; "as_char" ]
     (foreign "Int");
   check (list string) "Rational"
-    [ "reduced"; "numerator"; "denominator"; "fraction"; "to_string" ]
+    [ "reduced"; "numerator"; "denominator"; "fraction"; "fixed"; "to_string" ]
     (foreign "Rational");
   check (list string) "Numeric" [ "power" ] (foreign "Numeric");
   check (list string) "NonZero" [ "zero?" ] (foreign "NonZero");
   check (list string) "Char" [ "to_int"; "to_string" ] (foreign "Char");
   check (list string) "Float"
-    [ "pow"; "round"; "floor"; "ceiling"; "truncate"; "to_string" ]
+    [ "pow"; "read_ratio"; "to_string" ]
     (foreign "Float");
   check (list string) "String"
     [
@@ -405,23 +396,7 @@ let test_programs_are_kept () =
 
 let test_other_names_are_kept () =
   check (list string) "the imports of the entry"
-    [
-      "*Int";
-      "*Rational";
-      "*Float";
-      "*Numeric";
-      "*NonZero (NonZero)";
-      "*String";
-      "*Char";
-      "*Bytes";
-      "*List";
-      "*Option (Option(..))";
-      "*Result (Result(..))";
-      "*Pair (Pair(..))";
-      "*Unit (Unit(..))";
-      "Shape as S (area)";
-      "Geometry.Shape as Form";
-    ]
+    (default_names @ [ "Shape as S (area)"; "Geometry.Shape as Form" ])
     (imports_of "main.nite"
        (loaded "main.nite"
           [
@@ -966,7 +941,7 @@ let () =
             (hints
                "leave this line out; to use a name of `Float` without the \
                 module in front, list it, as in `import Float exposing \
-                (ceiling)`"
+                (approximate)`"
                "main.nite"
                [ ("main.nite", "import Float\nmain = 1") ]);
           test_case "one of a module that has no functions" `Quick
@@ -1030,7 +1005,7 @@ let () =
                [
                  ( "main.nite",
                    "import Float exposing (round)\n\
-                    import Float exposing (floor)\n\
+                    import Float exposing (pow)\n\
                     main = 1" );
                ]);
           test_case "a default module keeps its name" `Quick

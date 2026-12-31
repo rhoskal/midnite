@@ -1,10 +1,16 @@
-fun convert(f : (Float) -> Int, x : Float) : Int =
-  f(x)
+fun convert(f : (Float, Rounding.Mode) -> Option<Int>, x : Float, ~mode : Rounding.Mode) =
+  f(x, mode)
 
-fun widen(f : (Int) -> Float, n : Int) : Float =
+fun widen(f : (Int) -> Option<Float>, n : Int) =
   f(n)
 
-main : Int =
-  convert(Float.round, 2.5) * 1000 + convert(Float.floor, -2.5) * 100
-    + convert(Float.ceiling, 2.5) * 10 + convert(Float.truncate, -2.5)
-    + Float.round(widen(Int.to_float, 0))
+main =
+  let
+    Some(a) <- convert(Float.round_to_int, 2.5, ~mode = Rounding.NearestAway)
+    Some(b) <- convert(Float.round_to_int, -2.5, ~mode = Rounding.Floor)
+    Some(c) <- convert(Float.round_to_int, 2.5, ~mode = Rounding.Ceiling)
+    Some(d) <- convert(Float.round_to_int, -2.5, ~mode = Rounding.Truncate)
+    Some(x) <- widen(Int.to_float, 0)
+    Some(e) <- Float.to_int(x)
+  in
+  Some(a * 1000 + b * 100 + c * 10 + d + e)

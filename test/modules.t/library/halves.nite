@@ -16,4 +16,6 @@ fun or_zero(result) : Int =
   | Err(_) -> 0
   end
 
-main = Summary(half(8), half(7), first([Int.to_float(or_zero(half(6)))]), first([]))
+main =
+  Summary(half(8), half(7),
+    first([or_zero(half(6))]) |> Option.and_then(Int.to_float), first([]))

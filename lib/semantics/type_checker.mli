@@ -636,6 +636,6 @@ val reference : checked -> documented list option
     order, each with its own doc comment. A constraint is followed by its
     function. Public implementations accompany a type or constraint, without
     revealing the implementing function. A foreign function is the [fun] that it
-    is to whoever calls it, ["fun round(x : Float) : Int"]: where the code of a
-    function comes from is not what a module exposes. [None] for a file without
-    a header, which exposes nothing to another file. *)
+    is to whoever calls it, ["fun to_float(n : Int) : Option<Float>"]: where the
+    code of a function comes from is not what a module exposes. [None] for a
+    file without a header, which exposes nothing to another file. *)

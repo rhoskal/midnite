@@ -876,6 +876,12 @@ let other_ways =
     "for ASCII letters, compare with a range, as in `'A' <= char and char <= \
      'Z'` or `'a' <= char and char <= 'z'`"
   in
+  let round mode =
+    Printf.sprintf
+      "use `Float.round(x, ~mode = Rounding.%s)` for a Float or \
+       `Float.round_to_int(x, ~mode = Rounding.%s)` for an Option<Int>"
+      mode mode
+  in
   let case_of_char name spellings =
     let hint =
       Printf.sprintf
@@ -912,6 +918,9 @@ let other_ways =
     ( ("Bytes", "slice"),
       "to take three bytes starting at index 2, write `data |> \
        Bytes.drop(~count = 2) |> Bytes.take(~count = 3)`" );
+    (("Float", "floor"), round "Floor");
+    (("Float", "ceiling"), round "Ceiling");
+    (("Float", "truncate"), round "Truncate");
     (("String", "slice"), no_slice);
     (("String", "sub"), no_slice);
     (("String", "substring"), no_slice);
@@ -2168,20 +2177,28 @@ let conversion_hint (expr : Ast.expr) ~expected ~actual =
   | Int, Char -> Some "convert this Char with `Char.to_int(…)`"
   | Rational, Int -> Some "convert this Int with `Int.to_rational(…)`"
   | Int, Rational ->
-      Some "`Rational.to_int(…)` gives `None` if the value isn't a whole number"
+      Some
+        "check for a whole number with `Rational.to_int(…)` or round with \
+         `Rational.round_to_int(…, ~mode = …)`"
   | Rational, String ->
       Some "use `String.to_rational(…)` and handle `None` for invalid input"
   | String, Rational ->
       Some "convert this Rational with `Rational.to_string(…)`"
-  | Float, Int -> Some "convert this Int with `Int.to_float(…)`"
-  | Float, Rational -> (
+  | Float, ((Int | Rational) as from) -> (
       match expr.node with
       | Binary (DivExact, _, _) -> Some approximate_division
-      | _ -> Some "use `value /. 1` to approximate a Rational as a Float")
+      | _ ->
+          Some
+            (Printf.sprintf
+               "use `%s.to_float(…)` and handle `None`, or allow rounding with \
+                `Float.approximate(…)`"
+               (if from = Int then "Int" else "Rational")))
   | Int, Float ->
       Some
-        "convert this Float with `Float.round(…)`, `Float.floor(…)`, \
-         `Float.ceiling(…)` or `Float.truncate(…)`"
+        "use `Float.to_int(…)` for a whole number or `Float.round_to_int(…, \
+         ~mode = …)` to round; both return an Option<Int>"
+  | Rational, Float ->
+      Some "use `Float.to_rational(…)` and handle `None` for infinity or NaN"
   | String, Int -> Some "convert this Int with `Int.to_string(…)`"
   | String, Float -> Some "convert this Float with `Float.to_string(…)`"
   | String, Variable _ -> (
@@ -2411,6 +2428,20 @@ let nonzero_payload env ty =
 
 let unwrap_hint = "use `NonZero.value(…)` to get the number for this operation"
 
+let checked_number_hint ?expected ty =
+  match resolve ty with
+  | Named ("Option", [ inner ]) -> (
+      match Types.for_diagnostic inner with
+      | (Int | Rational | Float) as number
+        when Option.fold ~none:true
+               ~some:(fun ty -> resolve ty = number)
+               expected ->
+          Some
+            "handle `None` with `match` or use `Some(x) <- …` in a `let` that \
+             returns an `Option`"
+      | _ -> None)
+  | _ -> None
+
 (* The hint for a mismatch at [expr] that nothing more specific explains.
    [unmet] is what {!unify_at} has to say when the two types differ only
    because of a constraint. *)
@@ -2420,6 +2451,7 @@ let mismatch_hint env (expr : Ast.expr) unmet ~expected ~actual =
       quotes_hint expr ~expected ~actual;
       unapplied_hint expr ~expected ~actual;
       joined_hint expr ~expected ~actual;
+      checked_number_hint ~expected actual;
       (match (resolve expected, nonzero_payload env actual) with
       | Int, Some inner when resolve inner = Int -> Some unwrap_hint
       | Rational, Some inner when resolve inner = Rational -> Some unwrap_hint
@@ -2630,7 +2662,7 @@ let check_large_literal env ({ need; needed_by; cause } : Types.unmet) =
         Diagnostics.fail at
           ~hint:
             "use an Int or Rational, or allow rounding explicitly with \
-             `Int.to_float(…)`"
+             `Float.approximate(…)`"
           "this integer literal cannot be represented exactly as a Float"
     | Some at, Variable { contents = Rigid (name, _, p) } ->
         Diagnostics.fail at
@@ -4633,6 +4665,7 @@ let require_number env symbol need (operand : Ast.expr) ty =
                 match (symbol, known) with
                 | _, Named _ when Option.is_some (nonzero_payload env known) ->
                     Some unwrap_hint
+                | _, Named ("Option", _) -> checked_number_hint known
                 | "/", Float -> Some "use `/.` for division with a Float"
                 | ("+" | "^"), String ->
                     Some
@@ -5431,9 +5464,6 @@ and infer_call ?expected ?(piped : Ast.expr option) env (at : Location.t)
     | Some ((("Int" | "Float" | "Char" | "Rational") as from), name, _)
       when String.starts_with ~prefix:"to_" name ->
         Some (from, name)
-    | Some ("Float", (("round" | "floor" | "ceiling" | "truncate") as name), _)
-      ->
-        Some ("Float", name)
     | _ -> None
   in
   let converts = Option.is_some conversion in
@@ -5455,14 +5485,13 @@ and infer_call ?expected ?(piped : Ast.expr option) env (at : Location.t)
             | String, String, _
             | Char, Char, _ ->
                 converts
-            | Char, Named (_, [ made ]), _ ->
-                (* [Int.to_char], which gives an [Option]. *)
-                converts && resolve made = Char
+            | ((Int | Rational | Float | Char) as given), Named (_, [ made ]), _
+              when converts ->
+                (* A checked conversion gives an Option of the target type. *)
+                resolve made = given
             | ( ((Int | Rational | Float) as given),
                 Named (_, [ made ]),
-                Some ("String", ("to_int" | "to_rational" | "to_float"), _) )
-            | (Int as given), Named (_, [ made ]), Some ("Rational", "to_int", _)
-              ->
+                Some ("String", ("to_int" | "to_rational" | "to_float"), _) ) ->
                 resolve made = given
             | Bytes, _, Some ("Bytes", ("from_string" | "from_list"), _)
             | String, _, Some ("Bytes", "to_string", _) ->
@@ -5472,6 +5501,21 @@ and infer_call ?expected ?(piped : Ast.expr option) env (at : Location.t)
             | _ -> false
           in
           let a = describing [ param; argument_type ] in
+          (* Describe a generic parameter by what it accepts, not its
+             default. List.average takes rationals as well as integers. *)
+          let wanted =
+            match resolve param with
+            | Named ("List", [ element ]) -> (
+                match resolve element with
+                | Variable { contents = Unsolved (_, { needs = [ Exact ]; _ }) }
+                  ->
+                    "a list of exact numbers"
+                | Variable
+                    { contents = Unsolved (_, { needs = [ Numeric ]; _ }) } ->
+                    "a list of numbers"
+                | _ -> a param)
+            | _ -> a param
+          in
           (* The function that does the same for what is given. *)
           let twin =
             match (conversion, Types.for_diagnostic argument_type) with
@@ -5483,7 +5527,7 @@ and infer_call ?expected ?(piped : Ast.expr option) env (at : Location.t)
                   Some
                     (Printf.sprintf
                        "`%s.to_string` takes %s; for %s, use `%s.to_string(…)`"
-                       from (a param) (a given) its_module)
+                       from wanted (a given) its_module)
             | _ -> (
                 (* [List.length(text)]: several sequences have functions of
                    the same names for what they work on. *)
@@ -5491,8 +5535,11 @@ and infer_call ?expected ?(piped : Ast.expr option) env (at : Location.t)
                 | Some (from, name, written), given when index = 0 ->
                     Option.map
                       (Printf.sprintf "`%s` takes %s; for %s, use `%s(…)`"
-                         written (a param) (a argument_type))
+                         written wanted (a argument_type))
                       (match (from, given) with
+                      | "List", Named ("List", [ element ])
+                        when name = "average" && resolve element = Float ->
+                          library_function env "Float" name
                       | ("List" | "Bytes"), String ->
                           library_function env "String" name
                       | ("List" | "String"), Bytes ->
@@ -5557,17 +5604,17 @@ and infer_call ?expected ?(piped : Ast.expr option) env (at : Location.t)
                 Printf.sprintf
                   "the value before a `|>` is the first argument of %s, which \
                    must be %s, but this is %s"
-                  described (a param) (a argument_type)
+                  described wanted (a argument_type)
             | Some field, _ ->
                 Printf.sprintf "the field `%s` of %s must be %s, but this is %s"
-                  field described (a param) (a argument_type)
+                  field described wanted (a argument_type)
             | None, Some (parameter, true) ->
                 Printf.sprintf
                   "the argument `%s` of %s must be %s, but this is %s" parameter
-                  described (a param) (a argument_type)
+                  described wanted (a argument_type)
             | None, (Some (_, false) | None) ->
                 Printf.sprintf "argument %d of %s must be %s, but this is %s"
-                  (index + 1) described (a param) (a argument_type))))
+                  (index + 1) described wanted (a argument_type))))
     (List.combine params supplied);
   Effects.call env.effects at invocation ~inside:env.invocation;
   result

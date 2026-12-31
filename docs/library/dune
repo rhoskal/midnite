@@ -145,6 +145,11 @@
 (rule
  (alias runtest)
  (action
+  (diff Rounding.md generated/Rounding.md)))
+
+(rule
+ (alias runtest)
+ (action
   (diff Set.md generated/Set.md)))
 
 (rule
