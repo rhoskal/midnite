@@ -49,12 +49,12 @@ initialiser is not a test failure. Don't run any later suite or examples.
   $ cat > test/HaltTest.nite <<'EOF'
   > module HaltTest exposing (answer)
   > import Test
-  > value = 1 div 0
+  > value = let assert False in 1
   > fun answer() = Test.equal(value, ~expected = 0)
   > EOF
   $ midnite test --verbose
   PASS  FirstTest  1 test
-  runtime error: division by zero
+  runtime error: assertion failed at test/HaltTest.nite:3:20: False
   midnite: could not run HaltTest (exit code 1)
   [123]
 
@@ -74,7 +74,7 @@ land in the middle of the earlier suite's diagnostics.
   $ tail -4 bulk
   FAIL  BulkTest  100 tests
   PASS  FirstTest  1 test
-  runtime error: division by zero
+  runtime error: assertion failed at test/HaltTest.nite:3:20: False
   midnite: could not run HaltTest (exit code 1)
   $ rm test/BulkTest.nite test/HaltTest.nite
 
@@ -98,7 +98,7 @@ running. Suite order, test counts and exit status span the whole run.
   $ n=0
   $ while [ "$n" -lt 20 ]; do
   >   name=$(printf 'Case%02dTest' "$n")
-  >   printf 'module Many.%s exposing (check)\nimport Test\nfun check() = Test.equal(1 div %s, ~expected = 0)\n' "$name" "$n" > "test/Many/$name.nite"
+  >   printf 'module Many.%s exposing (check)\nimport Test\nfun check() = let n = %s assert n /= 0 in Test.equal(n > 1, ~expected = True)\n' "$name" "$n" > "test/Many/$name.nite"
   >   n=$((n+1))
   > done
   $ rm launches

@@ -93,7 +93,11 @@ fun respond(request : Http.Request) =
     | ["blocked"] -> blocked()
     | ["fail"] ->
         Task.ensure(
-            fn () -> Http.ok(Int.to_string(1 div 0)),
+            fn () ->
+                let
+                    assert False
+                in
+                Http.ok("unreachable"),
             ~cleanup = fn () -> note("failed")
         )
     | ["env"] ->

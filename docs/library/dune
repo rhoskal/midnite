@@ -110,6 +110,16 @@
 (rule
  (alias runtest)
  (action
+  (diff NonZero.md generated/NonZero.md)))
+
+(rule
+ (alias runtest)
+ (action
+  (diff Numeric.md generated/Numeric.md)))
+
+(rule
+ (alias runtest)
+ (action
   (diff Option.md generated/Option.md)))
 
 (rule

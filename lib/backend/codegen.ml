@@ -143,20 +143,19 @@ let module_file (file : Type_checker.checked) =
 
 (* Only export a constrained function under its internal name, just like
    its providers. Both ends of the import use the same checked binding. *)
-let entry parameters identifier =
-  match parameters with
-  | [] -> exported identifier
-  | _ -> "$generic$" ^ exported identifier
+let entry ~generic identifier =
+  if generic then "$generic$" ^ exported identifier else exported identifier
 
-let resolved ?(parameters = []) context owner identifier =
+let resolved ?(generic = false) context owner identifier =
   match owner with
   | Some module_name when owner <> context.own ->
       Hashtbl.replace context.used module_name ();
-      Js.Member (Js.Ident (namespace module_name), entry parameters identifier)
+      Js.Member (Js.Ident (namespace module_name), entry ~generic identifier)
   | _ -> Js.Ident (name identifier)
 
 let reference context (binding : Core.binding) =
-  resolved ~parameters:binding.parameters context binding.id.owner binding.name
+  resolved ~generic:(binding.parameters <> []) context binding.id.owner
+    binding.name
 
 let constructor_reference context (constructor : Core.constructor) =
   match constructor.name with
@@ -267,6 +266,11 @@ let number (literal : Literal.t) =
       |> choose Integers (Option.map integer n.integer)
   | Char _ | String _ -> invalid_arg "Codegen: not a number"
 
+let with_operands operands compile =
+  let params = List.mapi (fun i _ -> "$x" ^ string_of_int i) operands in
+  let args = List.map (fun name -> Js.Ident name) params in
+  Js.Call (Js.Arrow (params, Js.Expression (compile args)), operands)
+
 (* A known representation has no dispatch. For a parameter, evaluate the
    operands once, in order, outside the choice. This also keeps chains of
    generic operations linear and lets an operand suspend in its own frame. *)
@@ -277,8 +281,6 @@ let numeric kind operands ~rational ?float scalar =
   | Representation Rationals -> rational operands
   | Representation Floats -> floating operands
   | Bound id ->
-      let params = List.mapi (fun i _ -> "$x" ^ string_of_int i) operands in
-      let args = List.map (fun name -> Js.Ident name) params in
       let choose kind yes no =
         let test =
           Js.Binary
@@ -286,23 +288,24 @@ let numeric kind operands ~rational ?float scalar =
         in
         Js.Conditional (test, yes, no)
       in
-      let other =
-        match float with
-        | None -> scalar args
-        | Some fn -> choose Floats (fn args) (scalar args)
-      in
-      let body = Js.Expression (choose Rationals (rational args) other) in
-      Js.Call (Js.Arrow (params, body), operands)
+      with_operands operands (fun args ->
+          let other =
+            match float with
+            | None -> scalar args
+            | Some fn -> choose Floats (fn args) (scalar args)
+          in
+          choose Rationals (rational args) other)
   | _ -> invalid_arg "Codegen: expected a numeric representation"
 
 (* Reuse the portable reduction and cancellation in the standard library. *)
-let rational context name args =
-  Js.Call (resolved context (Some "Rational") name, args)
+let rational ?(kinds = []) context name args =
+  let fn = resolved ~generic:(kinds <> []) context (Some "Rational") name in
+  Js.Call (fn, List.map (evidence context) kinds @ args)
 
-let checked_fraction context name message args =
+let checked_fraction ?kinds context name message args =
   Js.Call
     ( helper context Runtime.Rational_result,
-      [ rational context name args; Js.String message ] )
+      [ rational ?kinds context name args; Js.String message ] )
 
 let fraction kind value =
   let whole n = ratio n (Js.BigInt "1") in
@@ -337,8 +340,7 @@ let arithmetic context (op : Ast.binary_op) selection left right =
         ~rational:(checked_fraction context "power" "zero to a negative power")
         ~float:(call Pow_float) (call Pow)
   | DivExact, Divide (a, b) ->
-      checked_fraction context "divide" "division by zero"
-        [ fraction a left; fraction b right ]
+      checked_fraction ~kinds:[ a; b ] context "divide" "division by zero" args
   | DivFloat, Divide (Representation Floats, Representation Floats) ->
       Js.Binary (Divide, left, right)
   | DivFloat, Divide (a, b) ->
@@ -544,7 +546,46 @@ let foreign_calls : (string * (context -> Js.expr list -> Js.expr)) list =
         | _ -> invalid_arg "Codegen: String.to_list takes one argument" );
   ]
 
-let implemented = List.map fst foreign_calls
+(* Like the operators, these primitives take one representation. A call
+   through a function value closes over the same evidence as a direct call. *)
+let numeric_calls =
+  let zero _ kind args =
+    let test get = function
+      | [ x ] -> Js.Binary (StrictEqual, get x, Js.BigInt "0")
+      | _ -> assert false
+    in
+    numeric kind args
+      ~rational:(test (fun x -> Js.Member (x, "n")))
+      (test Fun.id)
+  in
+  let as_fraction _ kind = function
+    | [ x ] -> fraction kind x
+    | _ -> assert false
+  in
+  let power context kind args =
+    let option = resolved context (Some "Option") in
+    let some helper_name args =
+      Js.Call (option "Some", [ Js.Call (helper context helper_name, args) ])
+    in
+    let integer = function
+      | [ _; n ] as args ->
+          Js.Conditional
+            (Js.Binary (Less, n, Js.BigInt "0"), option "None", some Pow args)
+      | _ -> assert false
+    in
+    match (kind : Evidence.argument) with
+    | Representation Integers -> with_operands args integer
+    | _ ->
+        numeric kind args ~rational:(rational context "power")
+          ~float:(some Pow_float) integer
+  in
+  [
+    ("NonZero.zero?", zero);
+    ("Rational.fraction", as_fraction);
+    ("Numeric.power", power);
+  ]
+
+let implemented = List.map fst foreign_calls @ List.map fst numeric_calls
 
 let foreign_key (binding : Core.binding) =
   Option.get binding.id.owner ^ "." ^ binding.name
@@ -554,17 +595,23 @@ let operation_slot (binding : Core.binding) =
   | Operation { group; slot } -> (group, slot)
   | _ -> invalid_arg "Codegen: an operation without its group"
 
-let foreign_call context key arguments : Js.expr =
-  match List.assoc_opt key foreign_calls with
-  | Some compile -> compile context arguments
-  | None ->
-      invalid_arg
-        (Printf.sprintf "Codegen: the foreign function %s has no code" key)
+let foreign_call context key supplied =
+  let find table =
+    match List.assoc_opt key table with
+    | Some compile -> compile
+    | None ->
+        invalid_arg
+          (Printf.sprintf "Codegen: the foreign function %s has no code" key)
+  in
+  match supplied with
+  | [] -> find foreign_calls context
+  | [ kind ] -> find numeric_calls context kind
+  | _ -> invalid_arg "Codegen: unexpected evidence for a foreign function"
 
 (* A foreign function used as a value. It has no JavaScript function of its
    own to refer to, so one is written on the spot around the code that a call
    compiles to. *)
-let foreign_value context (key, arity, general) : Js.expr =
+let foreign_value context (key, arity, general) supplied : Js.expr =
   let parameters =
     match arity with
     | 1 -> [ "x" ]
@@ -576,7 +623,7 @@ let foreign_value context (key, arity, general) : Js.expr =
   Js.Arrow
     ( parameters,
       Js.Expression
-        (foreign_call context key
+        (foreign_call context key supplied
            (List.map (fun parameter -> Js.Ident parameter) parameters)) )
 
 (* A function that calls itself as the last thing it does is compiled to a
@@ -749,6 +796,7 @@ let rec expression context (expr : Ast.expr) : Js.expr =
       | Foreign arity ->
           foreign_value context
             (foreign_key binding, arity, not binding.has_plain_entry)
+            supplied
       | _ ->
           bind_evidence
             (reference context binding)
@@ -808,7 +856,12 @@ let rec expression context (expr : Ast.expr) : Js.expr =
       | [] -> invalid_arg "Codegen: nothing to join")
   | Binary (op, left, right) -> (
       let left = expression context left in
-      let right = expression context right in
+      let right =
+        let b = expression context right in
+        match Core.divisor_payload context.core op right with
+        | Some _ -> Js.Member (b, field_at 0)
+        | None -> b
+      in
       match Core.operator context.core expr with
       | Direct -> binary context op left right
       | selection -> arithmetic context op selection left right)
@@ -847,8 +900,8 @@ and call context ~tail (callee, arguments) =
   let target, invocation = Core.callee context.core callee in
   let apply =
     match target with
-    | Named { binding = { kind = Foreign _; _ } as binding; _ } ->
-        foreign_call context (foreign_key binding)
+    | Named { binding = { kind = Foreign _; _ } as binding; evidence; _ } ->
+        foreign_call context (foreign_key binding) evidence
     | Named { binding; evidence = supplied; _ } ->
         let fn = reference context binding in
         let supplied = List.map (evidence context) supplied in
@@ -1491,7 +1544,7 @@ let program ?(tests = []) ~(others : Type_checker.checked list) ~down
   in
   let export ?(parameters = []) identifier =
     if is_exposed identifier then
-      Some (name identifier, entry parameters identifier)
+      Some (name identifier, entry ~generic:(parameters <> []) identifier)
     else None
   in
   let binding token =

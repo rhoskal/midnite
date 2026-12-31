@@ -36,7 +36,7 @@ fun nested() =
 # Even if no answer is needed, initialize once and before the target.
 fun idle() =
   handle take() with first = take()
-  | advance(_) -> Pair(1 div 0, first)
+  | advance(_) -> let assert False in Pair(1, first)
   end
 
 # An operation can return a function. It sees n as it was when the

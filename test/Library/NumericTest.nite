@@ -1,0 +1,114 @@
+module Library.NumericTest exposing
+    ( division
+    , exact_powers
+    , float_powers
+    , integers
+    , nonzero
+    )
+
+import Test
+
+
+fun integers() =
+    let
+        fun parts(n, d) =
+            Pair(Int.divide(n, d), Int.modulo(n, d))
+
+        wide = 2 ^ 120
+    in
+    [ parts(7, 0)
+    , parts(0, 0)
+    , parts(-7, 2)
+    , parts(7, -2)
+    , parts(-7, -2)
+    , parts(wide + 1, wide)
+    ]
+    |> Test.equal(
+        ~expected =
+            [ Pair(None, None)
+            , Pair(None, None)
+            , Pair(Some(-4), Some(1))
+            , Pair(Some(-4), Some(-1))
+            , Pair(Some(3), Some(-1))
+            , Pair(Some(1), Some(1))
+            ]
+    )
+
+
+fun division() =
+    let
+        i : Int = 3
+        r : Rational = -0.5
+        ratio : (Int, Rational) -> Option<Rational> = Rational.divide
+    in
+    [ Rational.divide(i, i)
+    , ratio(i, r)
+    , Rational.divide(r, i)
+    , Rational.divide(r, r)
+    , Rational.divide(r, 0)
+    , Rational.divide(i, -0.0)
+    , Rational.divide(0, 0)
+    ]
+    |> Test.equal(
+        ~expected = [Some(1), Some(-6), Some(-1 / 6), Some(1), None, None, None]
+    )
+
+
+fun nonzero() =
+    let
+        fun round_trip(n) =
+            NonZero.from(n)
+            |> Option.map(NonZero.value)
+
+        wide : Int = -2 ^ 128
+        tiny = 1 / 10 ^ 500
+    in
+    Test.equal(
+        Pair([round_trip(0), round_trip(wide)], [round_trip(-0.0), round_trip(tiny)]),
+        ~expected = Pair([None, Some(-2 ^ 128)], [None, Some(tiny)])
+    )
+
+
+fun exact_powers() =
+    let
+        two : Int = 2
+        odd = 2 ^ 80 + 1
+    in
+    Test.equal(
+        Pair(
+            [ Numeric.power(two, -1)
+            , Numeric.power(0, 0)
+            , Numeric.power(-1, odd)
+            , Numeric.power(2, 100)
+            ],
+            [ Numeric.power(2.0, -1)
+            , Numeric.power(-2 / 3, -3)
+            , Numeric.power(0.0, -1)
+            , Numeric.power(-1.0, -odd)
+            ]
+        ),
+        ~expected =
+            Pair(
+                [None, Some(1), Some(-1), Some(2 ^ 100)],
+                [Some(0.5), Some(-27 / 8), None, Some(-1)]
+            )
+    )
+
+
+fun float_powers() =
+    let
+        power : (Float, Int) -> Option<Float> = Numeric.power
+        nan = 0 /. 0
+        infinity = 1 /. 0
+        odd = 2 ^ 80 + 1
+    in
+    [ power(-0, -3) == Some(-infinity)
+    , power(-1, -odd) == Some(-1)
+    , power(2, 1024) == Some(infinity)
+    , power(nan, 0) == Some(1)
+    , match power(nan, -1) with
+      | Some(n) -> n /= n
+      | None -> False
+      end
+    ]
+    |> Test.equal(~expected = [True, True, True, True, True])

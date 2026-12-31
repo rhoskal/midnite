@@ -3,9 +3,8 @@
 ## A `Rational` has a numerator and a positive denominator with no common
 ## factor greater than one. Zero is always `0/1`. Decimal literals like
 ## `19.99` are exact by default. Use `/` for an exact quotient, as in
-## `1 / 3`. If the divisor might be zero, use `Rational.from_ratio` for
-## two integers or `Rational.divide` for two fractions. Use `String.to_rational`
-## for text.
+## `1 / 3`. If the divisor might be zero, use `Rational.divide`.
+## Use `String.to_rational` for text.
 module Rational exposing
     ( add
     , denominator
@@ -50,6 +49,7 @@ fun from_ratio(n : Int, ~over : Int) : Option<Rational> =
     else
         let
             factor = gcd(n, over)
+            assert factor /= 0
         in
         Some(reduced(n div factor, ~over = over div factor))
 
@@ -91,9 +91,11 @@ fun add(left : Rational, right : Rational) : Rational =
         b = denominator(left)
         d = denominator(right)
         common = gcd(b, d)
+        assert common > 0
         scale = b div common
         n = numerator(left) * (d div common) + numerator(right) * scale
         factor = gcd(n, common)
+        assert factor > 0
     in
     reduced(n div factor, ~over = scale * (d div factor))
 
@@ -121,6 +123,7 @@ fun multiply(left : Rational, right : Rational) : Rational =
         d = denominator(right)
         first = gcd(a, d)
         second = gcd(c, b)
+        assert first > 0 and second > 0
     in
     reduced((a div first) * (c div second), ~over = (b div second) * (d div first))
 
@@ -138,17 +141,28 @@ fun reciprocal(value : Rational) : Option<Rational> =
         Some(reduced(d, ~over = n))
 
 
-## Divide the left value by the right, or give `None` for division by zero.
+# An Int over one, or the fraction itself.
+foreign fun fraction(x : a) : Rational where a : Exact
+
+
+## Divide exactly, or give `None` for a zero divisor. Either operand can
+## be an `Int` or a `Rational`, independently of the other.
 ##
 ## ```
 ## Rational.divide(1, 3) == Rational.from_ratio(1, ~over = 3)
+## Rational.divide(1.5, 2) == Some(0.75)
 ## Rational.divide(1, 0) == None
 ## ```
-fun divide(left : Rational, right : Rational) : Option<Rational> =
+fun divide(left : a, right : b) : Option<Rational> where a : Exact, b : Exact =
     let
-        Some(inverse) <- reciprocal(right)
+        Some(inverse) <-
+            fraction(right)
+            |> reciprocal()
     in
-    Some(multiply(left, inverse))
+    Some(
+        fraction(left)
+        |> multiply(inverse)
+    )
 
 
 ## Raise a fraction to an integer power. An exponent of zero gives one.

@@ -124,7 +124,7 @@ opaque in the report. Only the selected test functions are called.
   > import Timer.Span as Span
   > fun deadline() =
   >   Test.equal(Replay.finish(1000), ~expected = Pair(Cli.Success, ["skipped"]))
-  > fun crash() = Test.equal(1 div 0, ~expected = 0)
+  > fun crash() = let assert False in Test.equal(1, ~expected = 0)
   > fun message() = Test.expect(False, ~message = "first\n4\tstopped\tlast")
   > fun hidden() = Test.equal(Span.parse("1"), ~expected = None)
   > fun exact() =
@@ -150,10 +150,10 @@ opaque in the report. Only the selected test functions are called.
   
   FAIL  ReportTest.crash
   
-  test/ReportTest.nite:8:15: error: this test stops the program: division by zero
+  test/ReportTest.nite:8:35: error: this test stops the program: assertion failed at test/ReportTest.nite:8:26: False
   
-   8 | fun crash() = Test.equal(1 div 0, ~expected = 0)
-     |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   8 | fun crash() = let assert False in Test.equal(1, ~expected = 0)
+     |                                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
   
   Run again:
     midnite test --exact ReportTest.crash 'test/ReportTest.nite'
@@ -236,13 +236,13 @@ never evaluates even its initializers.
   $ cat > test/ZTest.nite <<'EOF'
   > module ZTest exposing (answer)
   > import Test
-  > value = 1 div 0
+  > value = let assert False in 1
   > fun answer() = Test.equal(value, ~expected = 1)
   > EOF
   $ midnite test test/ZTest.nite --list
   ZTest.answer
   $ midnite test test/ZTest.nite
-  runtime error: division by zero
+  runtime error: assertion failed at test/ZTest.nite:3:20: False
   midnite: could not run ZTest (exit code 1)
   [123]
 

@@ -175,10 +175,11 @@ The JavaScript backend used to emit `function inc(x)` but also
   `observe` ran. The result of `inc` must survive any wait in `observe`.
 
 Keep [failure order](language.md#failures-at-run-time) predictable, even
-for unused values. The [CLI regression](../test/cli.t/run.t)
-`(1 div 0) |> add(2 ^ -1)()` stops at the negative exponent. Moving the
-input first gives division by zero. This doesn't make every addition a
-barrier: for an `Int`, `n + 0` can become `n`, but `f() * 0` must still
+for unused values. In the [CLI regression](../test/cli.t/run.t)
+`(let assert 1 == 0 in 1) |> add(let assert 2 == 0 in 2)()`, evaluating the
+callee `add(…)` fails at `2 == 0`. Binding the input before the pipeline
+fails at `1 == 0` instead. This doesn't make every addition a barrier:
+for an `Int`, `n + 0` can become `n`, but `f() * 0` must still
 evaluate `f()` if it might fail. For a `Float` even adding zero can change
 the sign of a zero.
 
@@ -353,6 +354,11 @@ changes. The same applies to generated provider names.
   exact. The numerator and denominator in lowest terms are observable, not
   the storage layout. Neither reading a decimal nor printing a fraction
   should go through a `Float`.
+- Check [arithmetic preconditions](language.md#checking-divisors-and-exponents)
+  on resolved types and bindings. Proofs don't select a representation.
+  A [validated divisor](../test/Language/ArithmeticSafetyTest.nite) can
+  survive a wait like any other value. The checked functions evaluate both
+  operands in order even when the result is `None`.
 - Round decimal-point literals in `Float` contexts directly to binary64,
   nearest with ties to even. Preserve negative zero. An integer literal must
   need no rounding. For [arithmetic](../test/Language/ArithmeticTest.nite),

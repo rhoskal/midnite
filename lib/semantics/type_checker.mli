@@ -99,7 +99,12 @@
       type, as does a power with an [Int] exponent. [/] takes two independently
       [Exact] operands and gives a [Rational]; [/.] takes two independently
       [Numeric] operands and gives a [Float]. Only [div] and [mod] require two
-      [Int]s.
+      [Int]s. On the right of [/], [div] or [mod], [NonZero] can wrap the
+      corresponding divisor type. It isn't itself numeric.
+    - After inference, require a nonzero divisor for [/] and integer division,
+      and a nonnegative exponent if the base could be [Int] or rational zero.
+      Check guards, assertions and numeric patterns by binding identity. Facts
+      don't change a type, escape to a caller or excuse a missing pattern.
     - A comparison works on two values of one type: a [Comparable] type for [<]
       and its relatives, and an [Eq] type for [==] and [/=]. {!Equality} derives
       the prerequisites of structural equality from the fields of the

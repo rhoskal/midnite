@@ -1,0 +1,23 @@
+## Arithmetic that keeps the type of its input: `Int`, `Rational` or `Float`.
+module Numeric exposing
+    ( power
+    )
+
+import Option exposing (Option)
+
+
+## Raise the base to an integer exponent. A negative exponent gives `None`
+## for an `Int` or for rational zero. A `Float` always gives `Some`, even
+## when the result is infinite or `NaN`.
+##
+## Use `^` when the precondition is known. For a floating-point exponent
+## use `Float.pow` instead.
+##
+## ```
+## Numeric.power(2, -1) == None
+## Numeric.power(2.0, -1) == Some(0.5)
+## Numeric.power(0.0, -1) == None
+## Numeric.power(0, 0) == Some(1)
+## Numeric.power(0 /. 1, -1) == Some(1 /. 0)
+## ```
+foreign fun power(base : a, exponent : Int) : Option<a> where a : Numeric

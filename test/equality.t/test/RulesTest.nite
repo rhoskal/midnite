@@ -19,7 +19,7 @@ fun id(job) =
 
 
 fun key(n) =
-    Key.key(Job(id = n, run = fn () -> 1 div 0))
+    Key.key(Job(id = n, run = fn () -> let assert False in 1))
 
 
 # Keep both operations across a possible wait. Empty intervals use the

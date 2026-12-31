@@ -26,11 +26,11 @@ fun total(numbers : List<Int>) : Sum =
 ## What each number would be if they were all the same.
 ##
 ## ```
-## Sums.mean(Sums.total([2, 4])) == 3
-## Sums.mean(Sums.total([])) == 0
+## Sums.mean(Sums.total([2, 4])) == Some(3)
+## let answer = Sums.mean(Sums.total([])) assert answer /= None in True
 ## ```
-fun mean(sum : Sum) : Int =
-  sum.total div sum.count
+fun mean(sum : Sum) : Option<Int> =
+  Int.divide(sum.total, sum.count)
 
 ## Whether a sum is above zero.
 ##

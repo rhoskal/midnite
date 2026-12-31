@@ -327,7 +327,22 @@ let suggestions cursor (scope : Check.scope) =
     List.iter
       (fun ((i : Check.import), (m : Check.checked)) ->
         let prefix = match qualifier with None -> "" | Some q -> q ^ "." in
-        if String.starts_with ~prefix i.called then begin
+        (* A module can qualify a type or constraint only if it exposes
+           one. In particular [Numeric] here is a constraint, not the
+           module that provides [Numeric.power]. *)
+        let qualifies = function
+          | Ast.ExposedUpper { name; _ } ->
+              (not constraint_only)
+              || List.exists
+                   (fun (c : Ast.capability) -> c.name.node = name.node)
+                   m.capabilities
+          | ExposedValue _ -> false
+        in
+        if
+          String.starts_with ~prefix i.called
+          && ((not upper)
+             || Option.fold ~none:false ~some:(List.exists qualifies) m.listed)
+        then begin
           let len = String.length prefix in
           let name = String.sub i.called len (String.length i.called - len) in
           add

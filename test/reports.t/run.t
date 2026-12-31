@@ -57,7 +57,7 @@ Ordinary Boolean expressions still short-circuit. A shared list containing
 NaN is not equal to itself.
 
   $ grep 'stops the program' report
-  src/Trace.nite:5:4: error: this example stops the program: division by zero
+  src/Trace.nite:5:4: error: this example stops the program: assertion failed at src/Trace.nite:5:16: 1 == 0
   $ tail -4 report
   1 test passed
   14 tests failed

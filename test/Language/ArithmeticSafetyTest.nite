@@ -1,0 +1,160 @@
+module Language.ArithmeticSafetyTest exposing
+    ( alternatives
+    , checked_order
+    , guarded
+    , shared
+    , suspended
+    , validated
+    )
+
+import Task
+import Test
+
+
+fun gcd(a : Int, b : Int) : Int =
+    if b == 0 then
+        a
+    else
+        gcd(b, a mod b)
+
+
+fun dampen(x : Int) =
+    1 / (x * x + 1)
+
+
+fun share(total, count : Int) =
+    match count with
+    | 0 -> None
+    | n -> Some(total / n)
+    end
+
+
+fun guarded() =
+    let
+        fun small?(n) =
+            n /= 0 and 12 div n < 5
+
+        fun divides?(n) =
+            n == 0 or 12 mod n == 0
+    in
+    [ gcd(91, 49) == 7
+    , dampen(-3) == 0.1
+    , share(1, 0) == None
+    , share(1.5, -3) == Some(-0.5)
+    , not small?(0) and small?(3)
+    , divides?(0) and divides?(4) and not divides?(5)
+    ]
+    |> Test.equal(~expected = [True, True, True, True, True, True])
+
+
+fun alternatives() =
+    let
+        fun raise_to(x : Rational, n) =
+            if n < 0 and x == 0 then
+                None
+            else
+                Some(x ^ n)
+
+        fun inverse(x : a, n : Int) : a where a : Fractional, a : Eq =
+            let
+                assert x /= 0 or n >= 0
+            in
+            x ^ n
+    in
+    [ raise_to(0, -1)
+    , raise_to(0, 0)
+    , raise_to(-2, -3)
+    , Some(inverse(0, 2))
+    , Some(inverse(3, -1))
+    ]
+    |> Test.equal(~expected = [None, Some(1), Some(-0.125), Some(0), Some(1 / 3)])
+
+
+fun per_person(total : Rational, count : NonZero<Int>) =
+    total / count
+
+
+fun shares(subtotal, tax, people) =
+    let
+        Some(count) <- NonZero.from(people)
+    in
+    Some(Pair(per_person(subtotal, count), per_person(tax, count)))
+
+
+fun shared() =
+    [shares(1, 0.2, 3), shares(1, 0.2, 0)]
+    |> Test.equal(~expected = [Some(Pair(1 / 3, 1 / 15)), None])
+
+
+fun parts(n, by : NonZero<Int>) =
+    Pair(n div by, n mod by)
+
+
+fun validated() =
+    NonZero.from(-3)
+    |> Option.map(fn (by) -> parts(10, by))
+    |> Test.equal(~expected = Some(Pair(-4, -2)))
+
+
+# The wrapper and both representations are captured by a closure. The
+# checked power is a function value selected before the wait.
+fun saved(x, y) =
+    let
+        Some(d) <- NonZero.from(y)
+        raise_to = Numeric.power
+    in
+    Some(
+        fn () ->
+            let
+                Unit = Task.yield()
+            in
+            Pair(x / d, Pair(1 / NonZero.value(d), raise_to(x, -1)))
+    )
+
+
+fun suspended() =
+    let
+        fun run(x, y) =
+            saved(x, y)
+            |> Option.map(Task.simulate)
+
+        i : Int = 2
+        r : Rational = 1.5
+    in
+    Test.equal(
+        Pair(run(i, r), run(r, i)),
+        ~expected =
+            Pair(
+                Some(Pair(4 / 3, Pair(2 / 3, None))),
+                Some(Pair(0.75, Pair(0.5, Some(2 / 3))))
+            )
+    )
+
+
+effect Step =
+    fun mark(n : Int) : Unit
+end
+
+
+fun operand(n, x) =
+    let
+        Unit = mark(n)
+    in
+    x
+
+
+# Failure as a value still evaluates both operands, once and in order.
+fun checked_order() =
+    let
+        base : Int = 2
+        result =
+            handle
+                Pair(
+                    Numeric.power(operand(1, base), operand(2, -1)),
+                    Rational.divide(operand(3, 1.5), operand(4, 0))
+                )
+            with seen = []
+            | mark(n) -> Pair(Unit, n :: seen)
+            end
+    in
+    Test.equal(result, ~expected = Pair(Pair(None, None), [4, 3, 2, 1]))

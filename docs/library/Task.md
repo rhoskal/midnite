@@ -150,7 +150,7 @@ reach a point where it can stop, and its cleanup has to finish.
 
 ```
 Task.simulate(fn () -> Task.timeout(fn () -> 42, ~milliseconds = 5)) == Some(42)
-Task.simulate(fn () -> Task.timeout(fn () -> 1 div 0, ~milliseconds = 0)) == None
+Task.simulate(fn () -> Task.timeout(fn () -> let assert False in 1, ~milliseconds = 0)) == None
 let fun slow() = Task.sleep(~milliseconds = 10) in
   Task.simulate(fn () -> Task.timeout(slow, ~milliseconds = 5)) == None
 ```

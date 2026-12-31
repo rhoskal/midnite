@@ -24,6 +24,7 @@ fun divide(read, divisor, note) =
     answer =
       let
         Some(n) <- String.to_int(text)
+        assert divisor /= 0
       in
       Some(n div divisor)
     Unit = note(answer)

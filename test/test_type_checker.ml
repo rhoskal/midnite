@@ -163,6 +163,8 @@ let test_library_argument_roles () =
     | "Task", ("sleep" | "delay")
     | "Http.Server", "local" ->
         0
+    (* The checked counterpart of [^] takes its operands in order. *)
+    | "Numeric", "power" -> 2
     | _ -> (
         match params with
         | l :: r :: _ when l.name.node = "left" && r.name.node = "right" -> 2
@@ -1215,6 +1217,8 @@ let test_what_a_file_imports () =
       Some "Int";
       Some "Rational";
       Some "Float";
+      Some "Numeric";
+      Some "NonZero";
       Some "Char";
       Some "Function";
       Some "Order";
@@ -1234,6 +1238,8 @@ let test_what_a_file_imports () =
       ("Int", [], []);
       ("Rational", [], []);
       ("Float", [], []);
+      ("Numeric", [], []);
+      ("NonZero", [], []);
       ("String", [], []);
       ("Char", [], []);
       ("Bytes", [], []);
@@ -1320,6 +1326,7 @@ let all_printed files =
    file writes them. *)
 let standard_types =
   [
+    "NonZero = Checked as NonZero.Checked(a)";
     "Option = Some as Some(a) | None as None";
     "Order.Order = Less as Order.Less | Equal as Order.Equal | Greater as \
      Order.Greater";
@@ -1964,7 +1971,8 @@ let () =
                  ("add", "(Rational, Rational) -> Rational");
                  ("subtract", "(Rational, Rational) -> Rational");
                  ("multiply", "(Rational, Rational) -> Rational");
-                 ("divide", "(Rational, Rational) -> Option<Rational>");
+                 ( "divide",
+                   "(a, b) -> Option<Rational> where a : Exact, b : Exact" );
                  ("power", "(Rational, Int) -> Option<Rational>");
                  ("to_int", "(Rational) -> Option<Int>");
                  ("to_string", "(Rational) -> String");
@@ -9975,6 +9983,299 @@ main = Pair(Pair(i / q, q / i), Pair(i /. f, f /. q))|});
             (rejects "3:12: `^` needs an Int exponent, but this is a Float"
                "n = 2\nx : Float = 2\nmain = n ^ x");
         ] );
+      ( "arithmetic preconditions",
+        [
+          test_case "proofs don't change the signatures" `Quick
+            (signatures
+               [
+                 "fun gcd(a : Int, b : Int) : Int";
+                 "fun dampen(x : Int) : Rational";
+                 "fun share(total : a, count : Int) : Option<Rational> where a \
+                  : Exact";
+                 "fun raise_to(x : a, n : Int) : a where a : Numeric";
+                 "main : Int";
+               ]
+               {|fun gcd(a : Int, b : Int) : Int = if b == 0 then a else gcd(b, a mod b)
+fun dampen(x : Int) = 1 / (x * x + 1)
+fun share(total, count : Int) =
+  match count with | 0 -> None | n -> Some(total / n) end
+fun raise_to(x, n : Int) = let assert n >= 0 in x ^ n
+main = 1|});
+          test_case "constants are checked in initialization order" `Quick
+            (accepts "Rational"
+               {|main = 1 / unit
+unit = -scale * steps
+steps = alias
+alias = 2.0 ^ 100
+scale = 1.0e-400|});
+          test_case "aliases refine the original, including in a capture" `Quick
+            (accepts "Rational"
+               {|fun once(read : () -> Int) =
+  let
+    x = read()
+    y = x
+    z = y
+    assert z /= 0
+    fun go() = (3 / x) / y
+  in go()
+main = once(fn () -> 2)|});
+          test_case "both orientations and both branches of a comparison" `Quick
+            (accepts "List<Int>"
+               {|fun a(n) = if 0 == n then 0 else 3 div n
+fun b(n) = if n >= 0 then 1 else 2 div n
+fun c(n) = if 0 < n then 2 mod n else 1
+fun d(n) = if 0 <= n then 1 else 2 div n
+fun e(n) = if not (n /= 0) then 0 else 2 div n
+main = [a(1), b(0), c(1), d(0), e(-1)]|});
+          test_case "short circuit and the common sign at a join" `Quick
+            (accepts "Bool"
+               {|fun f(x) = x /= 0 and 12 div x < 3
+fun g(x) = x == 0 or 12 mod x == 0
+fun h(x) = if x > 0 or x < 0 then 1 div x else 0
+fun k(x) = let assert x /= 0 and 10 div x > 0 in 2 mod x
+main = f(h(1)) or g(k(2))|});
+          test_case "branch results can agree on a sign but not a value" `Quick
+            (accepts "Pair<Int, Int>"
+               {|fun f(x) = let y = if x then -1 else 1 in 2 div y
+fun g(d) = let n = if d < 0 then -d else d in 3 ^ n
+main = Pair(f(True), g(-2))|});
+          test_case "the matched value and a pattern name after zero" `Quick
+            (accepts "Int"
+               {|fun f(n) = match n with | -0 -> 0 | 1 -> 10 mod n | x -> 10 div n + 1 mod x end
+main = f(2)|});
+          test_case "the remaining pattern can name a computation" `Quick
+            (accepts "Rational"
+               {|fun f(read : () -> Rational) = match read() with | 0.0 -> 0 | n -> 1 / n end
+main = f(fn () -> 3)|});
+          test_case "an even power is nonnegative" `Quick
+            (accepts "Rational" "fun f(x : Int) = 1 / (1 + x ^ 4)\nmain = f(-1)");
+          test_case "check powers after defaulting" `Quick
+            (rejects
+               "1:12: this exponent is negative, but an Int base needs a \
+                nonnegative exponent"
+               "main = 2 ^ -1");
+          test_case "rational zero has no reciprocal" `Quick
+            (rejects "1:8: rational zero cannot be raised to a negative power"
+               "main = 0.0 ^ -1");
+          test_case "only a Float needs no proof for either operand" `Quick
+            (accepts "Pair<Float, Float>"
+               "fun f(x : Float, n) = x ^ n\nmain = Pair(f(-0, -1), 0 /. 0)");
+          test_case "nonzero is enough when Fractional rules out Int" `Quick
+            (signatures
+               [
+                 "fun inverse(x : a) : a where a : Fractional, a : Eq";
+                 "fun third() : a where a : Fractional";
+                 "main : Pair<Rational, Rational>";
+               ]
+               {|fun inverse(x : a) : a where a : Fractional, a : Eq = let assert x /= 0 in x ^ -1
+fun third() = 3.0 ^ -1
+main = Pair(inverse(3), third())|});
+          test_case "both paths satisfy the rational power precondition" `Quick
+            (accepts "Pair<Option<Rational>, Rational>"
+               {|fun f(x : Rational, n) = if n < 0 and x == 0 then None else Some(x ^ n)
+fun g(x : Rational, n) = let assert n >= 0 or x /= 0 in x ^ n
+main = Pair(f(0, -1), g(2, -2))|});
+          test_case "a guard on a different base doesn't suffice" `Quick
+            (rejects
+               "1:58: this exponent might be negative when the base is zero"
+               "fun f(x : Rational, y, n) = let assert n>=0 or y/=0 in x^n\n\
+                main = 0");
+          test_case "a caller cannot specialize away a precondition" `Quick
+            (rejects
+               "1:21: this exponent might be negative, but the base could be \
+                an Int"
+               "fun pow(x, n) = x ^ n\nmain : Float = pow(2, -1)");
+          test_case "Exact admits Int even for a nonzero base" `Quick
+            (rejects
+               "1:78: this exponent might be negative, but the base could be \
+                an Int"
+               "fun f(x : a, n : Int) : a where a : Exact, a : Eq = let assert \
+                x /= 0 in x ^ n\n\
+                main = 0");
+          test_case "a negative exponent needs a nonzero rational base" `Quick
+            (rejects
+               "1:23: this base might be zero, but the exponent is negative"
+               "fun f(x : Rational) = x ^ -1\nmain = f(4.0)");
+          test_case "an unknown exponent has a checked alternative" `Quick
+            (hints
+               "check `n >= 0` or use `Numeric.power(…)`; use `assert` only \
+                for an internal invariant"
+               "fun power(x, n : Int) = x ^ n\nmain = 1");
+          test_case "an unknown exact divisor" `Quick
+            (rejects "1:36: the divisor of `/` might be zero"
+               "fun divide(x : Int, y : Int) = x / y\nmain = 1");
+          test_case "suggest the checked operation before an assertion" `Quick
+            (hints
+               "check `y /= 0` or use `Rational.divide(…)` to handle zero; use \
+                `assert` only for an internal invariant"
+               "fun divide(x : Int, y : Int) = x / y\nmain = 1");
+          test_case "a known zero in a numeric pattern" `Quick
+            (rejects "1:44: the divisor of `mod` is zero"
+               "fun f(x : Int) = match x with | 0 -> 1 mod x | _ -> 3 end\n\
+                main = f(2)");
+          test_case "matching a different number leaves zero" `Quick
+            (rejects "1:53: the divisor of `div` might be zero"
+               "fun f(x : Int) = match x with | 1 -> 0 | n -> 1 div n end\n\
+                main = f(2)");
+          test_case "facts cannot excuse an incomplete match" `Quick
+            (rejects
+               "1:33: this `match` does not cover every case: nothing matches \
+                `1`"
+               "fun f(d) = let assert d /= 0 in match d with | 0 -> 1 end\n\
+                main = 1");
+          test_case "zero is not positive" `Quick
+            (rejects "1:45: the divisor of `div` might be zero"
+               "fun f(n : Int) = let assert n >= 0 in 2 div n\nmain = 0");
+          test_case "a minus on exact zero" `Quick
+            (rejects "1:12: the divisor of `/` is zero" "main = 1 / -0.0");
+          test_case "signed literals use their exact values" `Quick
+            (accepts "List<Rational>"
+               "main = [1 / (0.1 + -0.10000000000000001), 1 / (-1 mod 2)]");
+          test_case "equal decimals give a known zero" `Quick
+            (rejects "1:12: the divisor of `/` is zero"
+               "main = 1 / (1.0 - 1.00)");
+          test_case "a negative quotient rounds away from zero" `Quick
+            (accepts "Rational"
+               "fun f(x : Int) = if x < 0 then 1 / (x div 3) else 0\n\
+                main = f(-1)");
+          test_case "a positive quotient may round to zero" `Quick
+            (rejects "1:36: the divisor of `/` might be zero"
+               "fun f(x : Int) = if x > 0 then 1 / (x div 3) else 0\n\
+                main = f(1)");
+          test_case "a quotient rounded down to zero" `Quick
+            (rejects "1:12: the divisor of `/` is zero" "main = 1 / (1 div 2)");
+          test_case "a known zero needs no speculative guard" `Quick
+            (hints "use a nonzero divisor or handle `None` from `Int.modulo(…)`"
+               "main = 1 mod -0");
+          test_case "the right of or runs on the false path" `Quick
+            (rejects "1:31: the divisor of `mod` is zero"
+               "fun f(n) = if n /= 0 or 1 mod n == 0 then 1 else 2\nmain = 1");
+          test_case "a later guard cannot protect the assertion itself" `Quick
+            (rejects "1:35: the divisor of `div` might be zero"
+               "fun f(x : Int) = let assert 1 div x == 2 and x /= 0 in 1 div x\n\
+                main = 0");
+          test_case "even a statically skipped operation must be checked" `Quick
+            (rejects "1:24: the divisor of `mod` is zero"
+               "main = False and 1 mod 0 == 0");
+          test_case "assert False isn't a proof" `Quick
+            (rejects "1:32: the divisor of `/` is zero"
+               "main = let assert False in 1 / 0");
+          test_case "a contradictory assertion cannot hide a known zero" `Quick
+            (rejects "1:41: the divisor of `div` is zero"
+               "main = let n = 0 assert n /= 0 in 1 div n");
+          test_case "no facts from only one path through or" `Quick
+            (rejects "1:46: the divisor of `div` might be zero"
+               "fun f(x : Int) = if x > 0 or True then 1 div x else 0\nmain = 0");
+          test_case "no facts from a completed branch" `Quick
+            (rejects "1:62: the divisor of `/` might be zero"
+               "fun f(x : Int) = let y = if x > 0 then 1 div x else 1 in 1 / x\n\
+                main = 1");
+          test_case "an arbitrary predicate is not a comparison" `Quick
+            (rejects "2:39: the divisor of `div` might be zero"
+               "fun positive?(x : Int) = x > 0\n\
+                fun f(x) = if positive?(x) then 1 div x else 0\n\
+                main = f(2)");
+          test_case "a guard in the caller is not a proof in the callee" `Quick
+            (rejects "1:19: the divisor of `div` might be zero"
+               "fun f(x) = 10 div x\n\
+                fun g(x) = if x == 0 then 0 else f(x)\n\
+                main = g(3)");
+          test_case "a second read is a different value" `Quick
+            (rejects "1:60: the divisor of `div` might be zero"
+               "fun f(read : () -> Int) = let assert read() /= 0 in 10 div \
+                read()\n\
+                main = 1");
+          test_case "two calls do not make a square" `Quick
+            (rejects "1:31: the divisor of `/` might be zero"
+               "fun f(read : () -> Int) = 1 / (read() * read() + 1)\nmain = 1");
+          test_case "a square can be zero" `Quick
+            (rejects "1:22: the divisor of `/` might be zero"
+               "fun f(x : Int) = 1 / (x * x)\nmain = 1");
+          test_case "a nonzero number minus itself is zero" `Quick
+            (rejects "1:37: the divisor of `/` is zero"
+               "fun f(d) = let assert d /= 0 in 1 / (d - d)\nmain = 1");
+        ] );
+      ( "checked arithmetic",
+        [
+          test_case "no extra equality or ordering promise" `Quick
+            (signatures
+               [
+                 "fun checked(x : a, y : b) : Option<Rational> where a : \
+                  Exact, b : Exact";
+                 "fun power(x : a, y : Int) : Option<a> where a : Numeric";
+                 "fun validate(x : a) : Option<NonZero<a>> where a : Exact";
+                 "fun get(d : NonZero<a>) : a";
+                 "main : Int";
+               ]
+               {|fun checked(x, y) = Rational.divide(x, y)
+fun power(x, y) = Numeric.power(x, y)
+fun validate(x) = NonZero.from(x)
+fun get(d) = NonZero.value(d)
+main = 0|});
+          test_case "a later use determines the captured divisor's shape" `Quick
+            (signatures
+               [
+                 "fun f(d : NonZero<a>) : Pair<Rational, a> where a : Exact";
+                 "main : Option<Pair<Rational, Int>>";
+               ]
+               {|fun f(d) = let fun inside() = 1 / d in Pair(inside(), NonZero.value(d))
+main = NonZero.from(3) |> Option.map(f)|});
+          test_case "a field can hold the proof" `Quick
+            (accepts "Option<Int>"
+               {|type Box = Box(d : NonZero<Int>)
+fun f(x,b) = x div b.d
+main = NonZero.from(-2) |> Option.map(fn (d) -> f(5,Box(d)))|});
+          test_case "the unwrapped value is nonzero too" `Quick
+            (accepts "Int"
+               {|fun f(d : NonZero<Rational>) = NonZero.value(d) ^ -1
+fun g(d : NonZero<Int>) = let x = d |> NonZero.value() in 3 mod x
+main = 0|});
+          test_case "a private proof can't be forged" `Quick
+            (rejects "1:16: the constructor `Checked` is private to `NonZero`"
+               "main = NonZero.Checked(0)");
+          test_case "a client cannot take a proof apart" `Quick
+            (rejects "1:39: the constructor `Checked` is private to `NonZero`"
+               "fun f(d : NonZero<Int>) = let NonZero.Checked(x) = d in x\n\
+                main = 0");
+          test_case "a function called value cannot confer a proof" `Quick
+            (rejects "2:34: the divisor of `div` might be zero"
+               "fun value(x : NonZero<Int>) = 0\n\
+                fun f(d : NonZero<Int>) = 10 div value(d)\n\
+                main = 0");
+          test_case "a type with the same name is not a proof" `Quick
+            (files_reject ~library:[]
+               "main.nite:2:12: `/` needs an exact number, but this is a \
+                NonZero<Int>"
+               [
+                 ("main.nite", "type NonZero<a> = Wrap(a)\nmain = 1 / Wrap(0)");
+               ]);
+          test_case "validation requires an exact operand" `Quick
+            (rejects
+               "1:21: argument 1 of `NonZero.from` must be an exact number, \
+                but this is a Float"
+               "main = NonZero.from(0 /. 1)");
+          test_case "the divisor type is not numeric" `Quick
+            (rejects "1:27: `+` needs a number, but this is a NonZero<Int>"
+               "fun f(d : NonZero<Int>) = d + d\nmain = 0");
+          test_case "no unwrapping on the left" `Quick
+            (rejects
+               "1:27: `/` needs an exact number, but this is a NonZero<Int>"
+               "fun f(d : NonZero<Int>) = d / 2\nmain = 0");
+          test_case "approximate division doesn't take a proof" `Quick
+            (hints "use `NonZero.value(…)` to get the number for this operation"
+               "fun f(d : NonZero<Int>) = 1 /. d\nmain = 0");
+          test_case "an exponent must be explicitly unwrapped" `Quick
+            (hints "use `NonZero.value(…)` to get the number for this operation"
+               "fun f(d : NonZero<Int>) = 2 ^ d\nmain = 0");
+          test_case "integer remainder still needs an integer" `Quick
+            (rejects
+               "1:38: `mod` needs an Int on each side, but this is a Rational"
+               "fun f(d : NonZero<Rational>) = 1 mod d\nmain = 0");
+          test_case "a generic divisor still needs its exact representation"
+            `Quick
+            (rejects "1:29: `/` needs `a : Exact`"
+               "fun f(d : NonZero<a>) = 1 / d\nmain = 0");
+        ] );
       ( "numeric literals",
         [
           test_case "generalize functions, not their callers or values" `Quick
@@ -14225,8 +14526,8 @@ main = f('a')|});
           test_case "a value that a standard module does not have gets a hint"
             `Quick
             (hints
-               "`Int` exposes `to_char`, `to_float`, `to_rational` and \
-                `to_string`"
+               "`Int` exposes `divide`, `modulo`, `to_char`, `to_float`, \
+                `to_rational` and `to_string`"
                "main = Int.max");
           test_case "a type of a standard module by its whole name" `Quick
             (accepts "Option<Int>" "main : Option.Option<Int> = Some(1)");

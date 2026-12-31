@@ -1,4 +1,4 @@
 fun remainder(a : Int, b : Int) : Int =
-  a mod b
+  let assert b /= 0 in a mod b
 
 main = remainder(5, 0)

@@ -11,11 +11,11 @@ fun multiply(a : Int, b : Int) : Int = a * b
 
 fun negate(n : Int) : Int = -n
 
-fun quotient(a : Int, b : Int) : Int = a div b
+fun quotient(a : Int, b : Int) : Int = let assert b /= 0 in a div b
 
-fun remainder(a : Int, b : Int) : Int = a mod b
+fun remainder(a : Int, b : Int) : Int = let assert b /= 0 in a mod b
 
-fun power(base : Int, exponent : Int) : Int = base ^ exponent
+fun power(base : Int, exponent : Int) : Int = let assert exponent >= 0 in base ^ exponent
 
 fun negated_power() : Int = -2 ^ 63
 

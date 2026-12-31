@@ -1,4 +1,4 @@
-## An `Int` as a `Rational`, a `Float`, a `String` or a `Char`.
+## Integer division, remainders and conversions.
 ##
 ## An `Int` is a signed integer of arbitrary precision. For two integers
 ## `div` gives the integer quotient rounded down and `mod` the matching
@@ -7,13 +7,44 @@
 ## Very large answers can exhaust available memory. For operations on bits,
 ## write `import Bitwise`.
 module Int exposing
-    ( to_char
+    ( divide
+    , modulo
+    , to_char
     , to_float
     , to_rational
     , to_string
     )
 
 import Option exposing (Option(..))
+
+
+## Like `div`, round down to an integer. A zero divisor gives `None`.
+##
+## ```
+## Int.divide(-7, 2) == Some(-4)
+## Int.divide(7, -2) == Some(-4)
+## Int.divide(1, 0) == None
+## ```
+fun divide(left : Int, right : Int) : Option<Int> =
+    if right == 0 then
+        None
+    else
+        Some(left div right)
+
+
+## Like `mod`, give the remainder with the divisor's sign or zero.
+## A zero divisor gives `None`.
+##
+## ```
+## Int.modulo(-7, 2) == Some(1)
+## Int.modulo(7, -2) == Some(-1)
+## Int.modulo(1, 0) == None
+## ```
+fun modulo(left : Int, right : Int) : Option<Int> =
+    if right == 0 then
+        None
+    else
+        Some(left mod right)
 
 
 ## The same value as a `Rational`, with denominator one.

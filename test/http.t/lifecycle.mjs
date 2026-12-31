@@ -163,7 +163,7 @@ await server(live, [], async (port, { expect, out }) => {
   assert.equal(await broken.read(), "");
   assert.equal(await slow.read(), "");
   assert.deepEqual([await out(), await out()].sort(), ["failed", "released peer"]);
-}, { status: 123, error: "runtime error: division by zero\nmidnite: the program exited with code 1" });
+}, { status: 123, error: "runtime error: assertion failed at test/Live.nite:98:28: False\nmidnite: the program exited with code 1" });
 
 // Cancel with authorization in flight. No late bind or readiness message.
 await run("test/Starts.nite", [grant, "--", "cancel"], () => {});

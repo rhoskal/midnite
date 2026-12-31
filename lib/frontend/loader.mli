@@ -113,10 +113,15 @@ val module_path : string -> string
     directory that holds its program: ["Geometry/Shape.nite"] for
     ["Geometry.Shape"]. *)
 
-val defaults : (string * string list) list
+type exposure =
+  | Type_only
+  | With_constructors
+      (** Whether a default import exposes a type's constructors too. *)
+
+val defaults : (string * (string * exposure) list) list
 (** What every file of a program imports without saying so: the name of each
-    module, and the types it lists, which come with their constructors. One that
-    the library does not have is left out. *)
+    module and the types and constructors it lists. One that the library does
+    not have is left out. *)
 
 val default_imports :
   library:(string * string) list -> string -> Ast.import list

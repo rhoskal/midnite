@@ -1913,7 +1913,7 @@ main = B.shift_right(top(1), ~by = 99)|});
                "1.5 + 2.5 * 2.0 - Int.to_float(1) /. Int.to_float(4)");
           test_case "exact division does not convert through Number" `Quick
             (compiles_to
-               {|$rational_result($Rational.divide({ n: 1n, d: 1n }, { n: 3n, d: 2n }), "division by zero")|}
+               {|$rational_result($Rational.$generic$divide("Int", "Rational", 1n, { n: 3n, d: 2n }), "division by zero")|}
                "1 / 1.5");
           test_case "exact arithmetic uses reduced fractions" `Quick
             (compiles_to "$Rational.add({ n: 1n, d: 10n }, { n: 1n, d: 5n })"
@@ -2057,14 +2057,26 @@ export { main };
                [ ("main.nite", "main = Int.to_char(97)") ]);
           test_case "the module of Int" `Quick
             (generates_module "midnite/Int.mjs"
-               {|import * as $Option from "./Option.mjs";
+               ({|import * as $Option from "./Option.mjs";
+
+|}
+              ^ Runtime.source Div ^ "\n" ^ Runtime.source Mod
+              ^ {|
+function divide(left, right) {
+  return right === 0n ? $Option.None : $Option.Some($div(left, right));
+}
+
+function modulo(left, right) {
+  return right === 0n ? $Option.None : $Option.Some($mod(left, right));
+}
 
 function to_char(n) {
   return n < 0n || n > 1114111n ? $Option.None : 55296n <= n && n <= 57343n ? $Option.None : $Option.Some(Number(n));
 }
 
-export { to_char };
+export { divide, modulo, to_char };
 |}
+               )
                [ ("main.nite", "main = Int.to_char(97)") ]);
           test_case "a program that only converts an Int has no module of Int"
             `Quick

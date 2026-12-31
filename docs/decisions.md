@@ -46,6 +46,13 @@ and `1 /. 3` asks for rounding. The operator says which answer to expect
 without looking up a result annotation. Making the sign part of the literal
 would change `-2.0 ^ 2` from `-4.0` to `4.0`, so negation stays an operator.
 
+**Why not return an `Option` only when a divisor might be zero?** Then
+moving a guard could change the type of an expression, and a smarter
+checker could break a working program. `x / y` always gives a `Rational`;
+`Rational.divide(x, y)` always gives an `Option<Rational>`. To share a
+check across calls, pass a `NonZero` divisor. It isn't a numeric subtype:
+subtracting it from itself would have to preserve a promise it can't keep.
+
 ## Extending constraints
 
 See [how much a comparison needs](constraints.md) for the inference rule,

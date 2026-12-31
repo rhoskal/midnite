@@ -1,0 +1,54 @@
+## Check an exact number once and use it as a divisor, even in another function.
+##
+## For a single division, `Int.divide`, `Int.modulo` and `Rational.divide`
+## handle a zero divisor directly.
+module NonZero exposing
+    ( NonZero
+    , from
+    , value
+    )
+
+import Option exposing (Option(..))
+
+
+## A nonzero `Int` or `Rational`. Use it on the right of `/`, or for
+## `NonZero<Int>` on the right of `div` and `mod` too. For other arithmetic
+## use `NonZero.value`: a result such as `x - x` needn't be nonzero.
+##
+## ```
+## NonZero.from(3) |> Option.map(fn (d) -> Pair(7 div d, 7 mod d)) == Some(Pair(2, 1))
+## ```
+type NonZero<a> = Checked(a)
+
+
+implement Eq for NonZero<a> where a : Eq
+
+
+# Testing exact zero doesn't require callers to supply a separate Eq.
+foreign fun zero?(x : a) : Bool where a : Exact
+
+
+## Keep the number in its original type, or give `None` for zero.
+##
+## ```
+## NonZero.from(0) == None
+## NonZero.from(-2) |> Option.map(fn (d) -> 7 div d) == Some(-4)
+## NonZero.from(1.5) |> Option.map(fn (d) -> 1 / d) == Some(2 / 3)
+## ```
+fun from(x : a) : Option<NonZero<a>> where a : Exact =
+    if zero?(x) then
+        None
+    else
+        Some(Checked(x))
+
+
+## Recover the original number.
+##
+## ```
+## NonZero.from(-1.5) |> Option.map(NonZero.value) == Some(-1.5)
+## ```
+fun value(divisor : NonZero<a>) : a =
+    let
+        Checked(x) = divisor
+    in
+    x

@@ -22,14 +22,9 @@ fun replay() =
             let
                 first = Fuzz.int() mod 100
                 second = Fuzz.int() mod 100
+                assert first /= 62
             in
-            Pair(
-                first,
-                if first == 62 then
-                    1 div 0
-                else
-                    second
-            )
+            Pair(first, second)
 
         fun difference(pair) =
             let
@@ -141,7 +136,10 @@ fun no_shrinking_without_a_difference() =
             Test.expect(n /= 55, ~message = "second draw")
 
         fun smaller(_) =
-            [1 div 0]
+            let
+                assert False
+            in
+            []
     in
     Fuzz.check_and_shrink(generate, check, ~smaller, ~seed = 42, ~count = 3)
     |> Test.equal(~expected = Test.Fail("row 1: second draw"))

@@ -223,7 +223,14 @@ let lower core decl =
     | Binary (op, left, right) ->
         let selection = Core.operator core expr in
         input left (fun a ->
-            input right (fun b -> emit (Binary (op, a, b, selection))))
+            input right (fun b ->
+                let apply b = emit (Binary (op, a, b, selection)) in
+                match Core.divisor_payload core op right with
+                | Some typ ->
+                    let payload = Temporary { index = temporary (); typ } in
+                    let field = at right typ (Field (b, 0)) in
+                    Bind (payload, field, apply (at right typ (Read payload)))
+                | None -> apply b))
     | Access (value, field) ->
         input value (fun a -> emit (Field (a, Core.field_index core field)))
     | Update { constructor; from; changes } ->

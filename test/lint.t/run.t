@@ -7,7 +7,7 @@ unformatted source and no Node.js. A clean file has no output.
   $ ln -s ../ignored src/Linked
   $ printf '%s\n' 'module Numbers.Parity exposing (even)' '' \
   >   'fun even(n, extra) =' '    n mod 2 == 0' >src/Numbers/Parity.nite
-  $ printf 'import Numbers.Parity as P\nmain=P.even(2,1 div 0)' >src/main.nite
+  $ printf 'import Numbers.Parity as P\nmain=P.even(2,let assert False in 1)' >src/main.nite
   $ PATH=/nowhere "$compiler" lint src/main.nite
   $ test ! -e src/main.mjs
   $ cp src/Numbers/Parity.nite original

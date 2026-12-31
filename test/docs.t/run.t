@@ -146,6 +146,8 @@ The reference of the standard library comes out of the compiler.
   Json.md
   List.md
   Map.md
+  NonZero.md
+  Numeric.md
   Option.md
   Order.md
   Pair.md
@@ -382,10 +384,10 @@ are, and one that stops the program says why.
   left:  Sums.Sum(total = 0, count = 0)
   right: Sums.Sum(total = 0, count = 1)
   
-  documented/Sums.nite:30:4: error: this example stops the program: division by zero
+  documented/Sums.nite:30:4: error: this example stops the program: assertion failed at documented/Sums.nite:30:50: answer /= None
   
-   30 | ## Sums.mean(Sums.total([])) == 0
-      |    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   30 | ## let answer = Sums.mean(Sums.total([])) assert answer /= None in True
+      |    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
   
   documented/Sums.nite:39:4: error: this example is `False`
   
@@ -479,7 +481,7 @@ An empty project isn't a passing test run. The library is selected alone.
 The examples of the standard library hold.
 
   $ midnite test --library
-  The 444 examples of the standard library are `True`
+  The 461 examples of the standard library are `True`
 
 Every page is written beside the index, so no module can have its name.
 

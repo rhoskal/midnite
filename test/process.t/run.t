@@ -47,9 +47,9 @@ A runtime failure of that call still gets the usual diagnostic.
   $ echo 'import Cli main = Some(Cli.program(fn () -> Cli.Failure("no")))' > ordinary.nite
   $ midnite run ordinary.nite
   Some(Cli.Program(<function>))
-  $ echo 'import Cli main = Cli.program(fn () -> Cli.Failure(Int.to_string(1 div 0)))' > ordinary.nite
+  $ echo 'import Cli main = Cli.program(fn () -> let assert False in Cli.Failure("unreachable"))' > ordinary.nite
   $ midnite run ordinary.nite
-  runtime error: division by zero
+  runtime error: assertion failed at ordinary.nite:1:51: False
   midnite: the program exited with code 1
   [123]
 
@@ -243,7 +243,7 @@ CRLF across reads, and preserve a byte order mark, NUL and a lone CR.
 A failure while the program runs is reported in one line.
 
   $ midnite run crash.nite
-  runtime error: mod by zero
+  runtime error: assertion failed at crash.nite:2:14: b /= 0
   midnite: the program exited with code 1
   [123]
 
@@ -268,6 +268,6 @@ reporting a failure both still work.
   $ midnite run node_names.nite
   42
   $ midnite run node_names_crash.nite
-  runtime error: mod by zero
+  runtime error: assertion failed at node_names_crash.nite:5:19: process /= 0
   midnite: the program exited with code 1
   [123]

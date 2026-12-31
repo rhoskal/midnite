@@ -297,7 +297,7 @@ The successes can all be different types. The errors cannot.
   $ midnite run library/fallible.nite
   Pair([Some(Pair(3, 4)), None, None], [Ok(Pair(1, "a")), Err(First), Err(Second)])
 
-A failed parse skips the division by zero, not the rest of the outer block.
+A failed parse skips the assertion, not the rest of the outer block.
 A failed read skips both, and gives back the very same error.
 
   $ midnite build library/fallible.nite -o fallible/fallible.mjs

@@ -187,17 +187,17 @@ first failing operation, and the failure doesn't skip cleanup.
   $ cat > resumed.nite << EOF
   > import Task
   > fun one() = let Unit = Task.yield() in 1
-  > fun work() = let n = 2 ^ 100 + one() assert n == 2 ^ 100 in 1 div 0
-  > fun release() = let bad = 1 mod 0 in Unit
+  > fun work() = let n = 2 ^ 100 + one() assert n == 2 ^ 100 assert False in n
+  > fun release() = let assert False in Unit
   > main = Task.simulate(fn () -> Task.ensure(work, ~cleanup = release))
   > EOF
   $ midnite run resumed.nite
-  runtime error: assertion failed at resumed.nite:3:45: n == 2 ^ 100; during cleanup: mod by zero
+  runtime error: assertion failed at resumed.nite:3:45: n == 2 ^ 100; during cleanup: assertion failed at resumed.nite:4:28: False
   midnite: the program exited with code 1
   [123]
 
-Int operations that have no answer stop the program, and so does converting a
-non-finite Float to an Int.
+The guards on these Int operations run even when called from JavaScript.
+Converting a non-finite Float to an Int also stops the program.
 
   $ node --input-type=module -e '
   > import { quotient, remainder, power, nearest, down } from "./integers.mjs";
@@ -212,9 +212,9 @@ non-finite Float to an Int.
   >   try { console.log(attempt()); } catch (error) { console.log(error.message); }
   > }
   > '
-  division by zero
-  mod by zero
-  negative exponent
+  assertion failed at integers.nite:14:51: b /= 0
+  assertion failed at integers.nite:16:52: b /= 0
+  assertion failed at integers.nite:18:58: exponent >= 0
   cannot convert NaN to an Int
   cannot convert Infinity to an Int
 
@@ -268,18 +268,18 @@ Even without a callback, which expression stops the program tells the order.
 
   $ cat > stop.nite << EOF
   > fun add(n) = fn (x) -> x + n
-  > main = (1 div 0) |> add(2 ^ -1)()
+  > main = (let assert 1 == 0 in 1) |> add(let assert 2 == 0 in 2)()
   > EOF
   $ midnite run stop.nite
-  runtime error: negative exponent
+  runtime error: assertion failed at stop.nite:2:51: 2 == 0
   midnite: the program exited with code 1
   [123]
   $ cat > stop.nite << EOF
   > fun add(n) = fn (x) -> x + n
-  > main = let input = 1 div 0 in input |> add(2 ^ -1)()
+  > main = let input = let assert 1 == 0 in 1 in input |> add(let assert 2 == 0 in 2)()
   > EOF
   $ midnite run stop.nite
-  runtime error: division by zero
+  runtime error: assertion failed at stop.nite:2:31: 1 == 0
   midnite: the program exited with code 1
   [123]
 
@@ -569,7 +569,7 @@ read, and the command drains cleanup on a terminal interrupt.
   $ cat out.txt
   released
   $ cat err.txt
-  runtime error: division by zero
+  runtime error: assertion failed at tasks/defect.nite:9:12: False
   midnite: the program exited with code 1
   $ node tasks/io.mjs
 
@@ -577,28 +577,28 @@ When a defect stops the group, do not hide a second defect in cleanup.
 
   $ cat > failures.nite <<'EOF'
   > import Task
-  > fun fail() = let Unit = Task.yield() in 1 div 0
-  > fun release() = let bad = 1 mod 0 in Unit
+  > fun fail() = let Unit = Task.yield() assert False in 1
+  > fun release() = let assert False in Unit
   > fun other() = Task.ensure(fn () -> Task.sleep(~milliseconds = 10), ~cleanup = release)
   > main = Task.simulate(fn () -> Task.both(fail, other))
   > EOF
   $ midnite run failures.nite
-  runtime error: job 1: division by zero; job 2: mod by zero
+  runtime error: job 1: assertion failed at failures.nite:2:45: False; job 2: assertion failed at failures.nite:3:28: False
   midnite: the program exited with code 1
   [123]
 
 A defect closes even the outer group before waiting for cleanup. The
-peer must not reach `mod` while the failing job is cleaning up.
+peer must not reach its assertion while the failing job is cleaning up.
 
   $ cat > cleanup.nite <<'EOF'
   > import Task
-  > fun fail() = Task.ensure(fn () -> 1 div 0, ~cleanup = fn () -> Task.sleep(~milliseconds = 5))
-  > fun peer() = let Unit = Task.sleep(~milliseconds = 1) in 1 mod 0
+  > fun fail() = Task.ensure(fn () -> let assert False in 1, ~cleanup = fn () -> Task.sleep(~milliseconds = 5))
+  > fun peer() = let Unit = Task.sleep(~milliseconds = 1) assert False in 1
   > fun inner() = Task.both(fail, fn () -> 0)
   > main = Task.simulate(fn () -> Task.both(inner, peer))
   > EOF
   $ midnite run cleanup.nite
-  runtime error: division by zero
+  runtime error: assertion failed at cleanup.nite:2:46: False
   midnite: the program exited with code 1
   [123]
 

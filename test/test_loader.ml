@@ -143,6 +143,8 @@ let test_library_comes_first () =
       "midnite/Int.nite=Int";
       "midnite/Rational.nite=Rational";
       "midnite/Float.nite=Float";
+      "midnite/Numeric.nite=Numeric";
+      "midnite/NonZero.nite=NonZero";
       "midnite/Char.nite=Char";
       "midnite/Function.nite=Function";
       "midnite/Order.nite=Order";
@@ -158,7 +160,7 @@ let test_library_comes_first () =
     (List.map described
        (loaded "main.nite" [ ("main.nite", "import Shape\nmain = 1"); shape ]));
   check (list bool) "which are the library's"
-    (List.init 13 (fun _ -> true) @ [ false; false ])
+    (List.init 15 (fun _ -> true) @ [ false; false ])
     (List.map
        (fun (file : Loader.file) -> file.origin = Standard)
        (loaded "main.nite" [ ("main.nite", "import Shape\nmain = 1"); shape ]))
@@ -195,6 +197,8 @@ let test_default_imports () =
       "*Int";
       "*Rational";
       "*Float";
+      "*Numeric";
+      "*NonZero (NonZero)";
       "*String";
       "*Char";
       "*Bytes";
@@ -212,6 +216,8 @@ let test_default_imports () =
       "*Int";
       "*Rational";
       "*Float";
+      "*Numeric";
+      "*NonZero (NonZero)";
       "*String";
       "*Char";
       "*Bytes";
@@ -240,7 +246,9 @@ let test_library_files_import_what_they_say () =
               ]
           | Some "String" ->
               [ "Char"; "List"; "Option (Option(..))"; "Rational" ]
-          | Some ("Int" | "Rational" | "Bytes") -> [ "Option (Option(..))" ]
+          | Some ("Int" | "Rational" | "NonZero" | "Bytes") ->
+              [ "Option (Option(..))" ]
+          | Some "Numeric" -> [ "Option (Option)" ]
           | _ -> [])
           (imports_of file.path files))
     files
@@ -324,8 +332,10 @@ let test_library_declares_foreign_functions () =
     [ "to_rational"; "to_float"; "to_string"; "as_char" ]
     (foreign "Int");
   check (list string) "Rational"
-    [ "reduced"; "numerator"; "denominator"; "to_string" ]
+    [ "reduced"; "numerator"; "denominator"; "fraction"; "to_string" ]
     (foreign "Rational");
+  check (list string) "Numeric" [ "power" ] (foreign "Numeric");
+  check (list string) "NonZero" [ "zero?" ] (foreign "NonZero");
   check (list string) "Char" [ "to_int"; "to_string" ] (foreign "Char");
   check (list string) "Float"
     [ "pow"; "round"; "floor"; "ceiling"; "truncate"; "to_string" ]
@@ -399,6 +409,8 @@ let test_other_names_are_kept () =
       "*Int";
       "*Rational";
       "*Float";
+      "*Numeric";
+      "*NonZero (NonZero)";
       "*String";
       "*Char";
       "*Bytes";
@@ -967,6 +979,10 @@ let () =
                 (and_then)`"
                "main.nite"
                [ ("main.nite", "import Option\nmain = 1") ]);
+          test_case "a default type without its constructor" `Quick
+            (fails_with "main.nite:1:26: `NonZero` is imported in every file"
+               "main.nite"
+               [ ("main.nite", "import NonZero exposing (NonZero)\nmain = 1") ]);
           test_case "one that lists what every file has" `Quick
             (fails_with "main.nite:1:25: `Option(..)` is imported in every file"
                "main.nite"

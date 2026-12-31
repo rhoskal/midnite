@@ -276,6 +276,20 @@ let foreign (b : Core.binding) _ args =
       Scalar (Float (x ** y))
   | Some "Int", "to_rational", [ Scalar (Int n) ] ->
       Scalar (Rational (Q.of_bigint n))
+  | Some "NonZero", "zero?", [ kind; x ] ->
+      bool (Q.sign (exact (numeric kind x)) = 0)
+  | Some "Rational", "fraction", [ kind; x ] ->
+      Scalar (Rational (exact (numeric kind x)))
+  | Some "Numeric", "power", [ kind; x; (Scalar (Int n) as exponent) ] ->
+      let invalid =
+        match numeric kind x with
+        | Int _ -> Z.sign n < 0
+        | Rational q -> Q.sign q = 0 && Z.sign n < 0
+        | Float _ -> false
+        | _ -> assert false
+      in
+      if invalid then Data ((Some "Option", "None"), [])
+      else Data ((Some "Option", "Some"), [ arithmetic Pow kind x exponent ])
   | Some "Rational", "reduced", [ Scalar (Int n); Scalar (Int d) ] ->
       (* Don't let Q.make silently repair a broken library invariant. *)
       let q = Q.make n d in

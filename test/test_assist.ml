@@ -134,7 +134,13 @@ let test_constraints () =
   excludes "Bool" first;
   only [ "Fractional" ] (inspect "fun f(x : a) : a where a : Eq, a : Fr$ = x");
   only [ "Show" ] (imported "fun f(x : a) : a where a : S.$ = x");
-  excludes "Numeric" (inspect "fun f(x : Nu$) = x")
+  excludes "Numeric" (inspect "fun f(x : Nu$) = x");
+  only [ "power" ] (inspect "main = Numeric.$");
+  only [ "from"; "value" ] (inspect "main = NonZero.$");
+  let divisor = inspect "fun f(x : NonZ$) = x" in
+  only [ "NonZero" ] divisor;
+  check bool "the type, not just its module" true
+    ((item "NonZero" divisor).kind = Type)
 
 let test_scopes () =
   let block =

@@ -2,7 +2,9 @@ open Common
 open Frontend
 
 type id = { owner : string option; index : int }
-type variable = string option * int
+type variable = string option * int * Types.need list
+
+let requires (_, _, needs) = Types.covers needs
 
 type ty =
   | Int
@@ -137,6 +139,14 @@ let type_of file (expr : Ast.expr) =
       (constructor file name).typ
   | _ -> Expressions.find file.types expr
 
+let divisor_payload file (op : Ast.binary_op) right =
+  match op with
+  | DivExact | Div | Mod -> (
+      match type_of file right with
+      | Data ("NonZero.NonZero", [ ty ]) -> Some ty
+      | _ -> None)
+  | _ -> None
+
 let invocation binding = if binding.has_plain_entry then plain else general
 
 let callee file (expr : Ast.expr) =
@@ -209,7 +219,7 @@ let record p (expr : Ast.expr) ty =
    numbers of the immediate children, not their expanded types. The numbers
    and the table are only needed while freezing this file. *)
 type shape =
-  | Parameter of int
+  | Parameter of int * Types.need list
   | Applied of string * int list
   | Signature of int list * Requirements.group list * int
 
@@ -221,7 +231,7 @@ module Shapes = Hashtbl.Make (struct
   (* The default hash stops after a few components. Two long signatures can
      differ only in their last parameter. *)
   let hash = function
-    | Parameter n -> n
+    | Parameter (n, _) -> n
     | Applied (name, args) ->
         List.fold_left Hashtbl.seeded_hash (Hashtbl.hash name) args
     | Signature (params, groups, result) ->
@@ -245,7 +255,7 @@ let freeze ~owner ~known_as =
     | None ->
         let ty =
           match shape with
-          | Parameter n -> Variable (owner, n)
+          | Parameter (n, needs) -> Variable (owner, n, needs)
           | Applied (name, args) -> Data (known_as name, List.map get args)
           | Signature (params, groups, result) ->
               let groups = List.map (Requirements.rename known_as) groups in
@@ -267,7 +277,7 @@ let freeze ~owner ~known_as =
       | Variable
           { contents = Unsolved (_, p) | Rigid (_, _, p) | Quantified (_, p) }
         ->
-          intern (Parameter p.number)
+          intern (Parameter (p.number, p.needs))
       | Variable _ -> assert false
       | Named (name, args) -> intern (Applied (name, List.map index args))
       | Function (params, invocation, result) ->

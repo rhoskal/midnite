@@ -79,8 +79,10 @@ fun fraction(chars : List<Char>) : Result<Int, Error> =
     | '.' :: digits ->
         let
             Ok(value) <- number(digits)
+            places = 9 - List.length(digits)
+            assert places >= 0
         in
-        Ok(value * 10 ^ (9 - List.length(digits)))
+        Ok(value * 10 ^ places)
     | _ -> Err(InvalidFormat)
     end
 

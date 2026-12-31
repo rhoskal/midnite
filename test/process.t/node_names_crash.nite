@@ -2,4 +2,4 @@ console = 5
 
 process = 0
 
-main = console mod process
+main = let assert process /= 0 in console

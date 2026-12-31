@@ -1,6 +1,6 @@
 # Int
 
-An `Int` as a `Rational`, a `Float`, a `String` or a `Char`.
+Integer division, remainders and conversions.
 
 An `Int` is a signed integer of arbitrary precision. For two integers
 `div` gives the integer quotient rounded down and `mod` the matching
@@ -9,10 +9,41 @@ Integer sums, differences, products and powers don't wrap or round.
 Very large answers can exhaust available memory. For operations on bits,
 write `import Bitwise`.
 
+- `divide`: Like `div`, round down to an integer. A zero divisor gives `None`.
+- `modulo`: Like `mod`, give the remainder with the divisor's sign or zero. A zero divisor gives `None`.
 - `to_char`: The character with that number, or `None` when no character has it: a negative number, one from 55296 through 57343, which UTF-16 sets aside, and one beyond 1114111, the last.
 - `to_float`: The nearest `Float`. A large `Int` can lose precision or round to infinity.
 - `to_rational`: The same value as a `Rational`, with denominator one.
 - `to_string`: The decimal digits of the number, with a `-` in front of a negative one.
+
+## `divide`
+
+```midnite
+fun divide(left : Int, right : Int) : Option<Int>
+```
+
+Like `div`, round down to an integer. A zero divisor gives `None`.
+
+```
+Int.divide(-7, 2) == Some(-4)
+Int.divide(7, -2) == Some(-4)
+Int.divide(1, 0) == None
+```
+
+## `modulo`
+
+```midnite
+fun modulo(left : Int, right : Int) : Option<Int>
+```
+
+Like `mod`, give the remainder with the divisor's sign or zero.
+A zero divisor gives `None`.
+
+```
+Int.modulo(-7, 2) == Some(1)
+Int.modulo(7, -2) == Some(-1)
+Int.modulo(1, 0) == None
+```
 
 ## `to_char`
 

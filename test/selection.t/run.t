@@ -189,7 +189,7 @@ including the other tests in the same file. Only matching functions run.
   $ head -1 problem
   test/ZTest.nite:4:15: error: a test must return a `Test.Check`, but `later` returns `Bool`
   $ head -3 test/ZTest.nite > fixed
-  $ echo 'fun later() = Test.equal(1 div 0, ~expected = 0)' >> fixed
+  $ echo 'fun later() = let assert False in Test.equal(1, ~expected = 0)' >> fixed
   $ mv fixed test/ZTest.nite
   $ midnite test --filter first --list
   Scale.ValuesTest.first

@@ -32,7 +32,14 @@ fun same?(x, y) =
 # Deliberately fail if equality visits a field after a mismatch.
 fun first_difference() =
     let
-        bad = Deferred(fn () -> 1 div 0)
+        bad =
+            Deferred(
+                fn () ->
+                    let
+                        assert False
+                    in
+                    1
+            )
         one = Deferred(fn () -> 1)
         two = Deferred(fn () -> 2)
     in

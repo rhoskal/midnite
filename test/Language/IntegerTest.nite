@@ -40,6 +40,9 @@ fun arithmetic() =
 fun division() =
     let
         fun parts(a, b) =
+            let
+                assert b /= 0
+            in
             Pair(a div b, a mod b)
 
         n = 3 * wide + 2

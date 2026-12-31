@@ -36,6 +36,8 @@ let reserved =
     "Int";
     "Rational";
     "Float";
+    "Numeric";
+    "NonZero";
     "String";
     "Bool";
     "List";
@@ -68,19 +70,23 @@ let reserved =
     "Tzdb";
   ]
 
+type exposure = Type_only | With_constructors
+
 let defaults =
   [
     ("Int", []);
     ("Rational", []);
     ("Float", []);
+    ("Numeric", []);
+    ("NonZero", [ ("NonZero", Type_only) ]);
     ("String", []);
     ("Char", []);
     ("Bytes", []);
     ("List", []);
-    ("Option", [ "Option" ]);
-    ("Result", [ "Result" ]);
-    ("Pair", [ "Pair" ]);
-    ("Unit", [ "Unit" ]);
+    ("Option", [ ("Option", With_constructors) ]);
+    ("Result", [ ("Result", With_constructors) ]);
+    ("Pair", [ ("Pair", With_constructors) ]);
+    ("Unit", [ ("Unit", With_constructors) ]);
   ]
 
 let standard_directory = "midnite"
@@ -160,7 +166,7 @@ let start_of_file filename : Location.t =
   }
 
 (* The default imports of a file of the program: the ones of {!defaults}
-   that the library has, with every type they list and its constructors.
+   that the library has, with the types and constructors they list.
    Nothing in the source says them, so their locations point at the start of
    the file. *)
 let default_imports ~library path : Ast.import list =
@@ -174,11 +180,11 @@ let default_imports ~library path : Ast.import list =
             alias = None;
             exposing =
               List.map
-                (fun name ->
+                (fun (name, exposure) ->
                   Ast.ExposedUpper
                     {
                       name = Ast.mk nowhere name;
-                      members = true;
+                      members = exposure = With_constructors;
                       location = nowhere;
                     })
                 types;
@@ -724,8 +730,8 @@ let load_parsed ~library ~entry (entry_program : Ast.program) =
           end
     end
   (* A file of the program imports the module of [import] by default, with
-     the types [by_default] and their constructors. Writing the import adds
-     names to that, so it has to list one, and none that is there already. *)
+     the names [by_default]. Writing the import adds names to that, so it
+     has to list one, and none that is there already. *)
   and adds_to_default (import : Ast.import) by_default =
     let name = import.module_name in
     let every_file what =
@@ -760,7 +766,7 @@ let load_parsed ~library ~entry (entry_program : Ast.program) =
       (fun (item : Ast.exposed) ->
         match item with
         | ExposedUpper { name = listed; members; location }
-          when List.mem listed.node by_default ->
+          when List.assoc_opt listed.node by_default = Some With_constructors ->
             Diagnostics.fail location
               ~hint:
                 (match (import.exposing, members) with
@@ -777,6 +783,14 @@ let load_parsed ~library ~entry (entry_program : Ast.program) =
                        cannot take the constructors of `%s` away"
                       listed.node)
               (every_file (listed.node ^ "(..)"))
+        | ExposedUpper { name = listed; members = false; location }
+          when List.assoc_opt listed.node by_default = Some Type_only ->
+            Diagnostics.fail location
+              ~hint:
+                (match import.exposing with
+                | [ _ ] -> "leave this line out"
+                | _ -> "leave it out of this list")
+              (every_file listed.node)
         | ExposedUpper _ | ExposedValue _ -> ())
       import.exposing
   in

@@ -434,6 +434,9 @@ type env = {
   inside : string list;  (** The declarations around, innermost first. *)
   waiting : waiting list ref;
       (** What is waiting for a type to be known, most recent first. *)
+  divisors : (Types.t * (unit -> unit)) list ref;
+      (** Only an open divisor can still turn out to be a [NonZero] rather than
+          a number. Its shape doesn't affect the operator's result. *)
   coverage : (unit -> unit) Queue.t;
       (** A later use in this group can still settle the type of a pattern. *)
   example_equalities : (Ast.expr * (Types.t * Evidence.use)) list ref;
@@ -2397,6 +2400,17 @@ let joined_hint (expr : Ast.expr) ~expected ~actual =
   | Binary (Concat, _, _), Named ("Bool", []), String -> Some differ_hint
   | _ -> None
 
+(* As for a field read, look up the nominal declaration, not just the
+   spelling. A type declared by another module cannot confer this proof. *)
+let nonzero_payload env ty =
+  match resolve ty with
+  | Named ((("NonZero" | "NonZero.NonZero") as name), [ inner ])
+    when (Names.find name env.types).from_module = Some "NonZero" ->
+      Some inner
+  | _ -> None
+
+let unwrap_hint = "use `NonZero.value(…)` to get the number for this operation"
+
 (* The hint for a mismatch at [expr] that nothing more specific explains.
    [unmet] is what {!unify_at} has to say when the two types differ only
    because of a constraint. *)
@@ -2406,6 +2420,10 @@ let mismatch_hint env (expr : Ast.expr) unmet ~expected ~actual =
       quotes_hint expr ~expected ~actual;
       unapplied_hint expr ~expected ~actual;
       joined_hint expr ~expected ~actual;
+      (match (resolve expected, nonzero_payload env actual) with
+      | Int, Some inner when resolve inner = Int -> Some unwrap_hint
+      | Rational, Some inner when resolve inner = Rational -> Some unwrap_hint
+      | _ -> None);
       unmet;
       type_variable_hint env ~expected ~actual;
       settled_hint env expr;
@@ -3337,6 +3355,15 @@ let settle env ~owners ~left_open ~scopes ~are_functions =
     | Variable { contents = Unsolved (level, _) } -> level > env.level
     | _ -> false
   in
+  (* A field or a later use can give the divisor a wrapper. Where the
+     shape is still open at generalization, infer an ordinary number. *)
+  let ready, later =
+    List.partition
+      (fun (ty, _) -> (not (open_shape ty)) || belongs_here ty)
+      !(env.divisors)
+  in
+  env.divisors := later;
+  List.iter (fun (_, decide) -> decide ()) (List.rev ready);
   (* Asked for only now: a read can leave a type open that was not there
      before it was settled, as the [a] of a [Box<a>] is. *)
   let left_open = left_open () in
@@ -4582,8 +4609,8 @@ let use_value env (expr : Ast.expr) (name : string Ast.located) (entry : entry)
   end;
   typ
 
-(* Unlike comparison, arithmetic must constrain an unknown immediately. The
-   result can be that very same type, and the next use must respect it. *)
+(* Unlike comparison, representation-preserving arithmetic must constrain
+   an unknown immediately: the result can be that very same type. *)
 let require_number env symbol need (operand : Ast.expr) ty =
   match resolve ty with
   | Variable { contents = Unsolved (_, p) } ->
@@ -4604,6 +4631,8 @@ let require_number env symbol need (operand : Ast.expr) ty =
           | _ ->
               let hint =
                 match (symbol, known) with
+                | _, Named _ when Option.is_some (nonzero_payload env known) ->
+                    Some unwrap_hint
                 | "/", Float -> Some "use `/.` for division with a Float"
                 | ("+" | "^"), String ->
                     Some
@@ -4958,6 +4987,12 @@ and infer_binary env (whole : Ast.expr) op (left : Ast.expr) (right : Ast.expr)
     require_number env symbol need operand ty;
     ty
   in
+  let divisor check =
+    let ty = infer env right in
+    let decide () = check (Option.value (nonzero_payload env ty) ~default:ty) in
+    if open_shape ty then env.divisors := (ty, decide) :: !(env.divisors)
+    else decide ()
+  in
   match rule_of op with
   | (Preserving | Power) as rule ->
       let base = number Numeric left in
@@ -4984,16 +5019,18 @@ and infer_binary env (whole : Ast.expr) op (left : Ast.expr) (right : Ast.expr)
       base
   | Quotient (need, result) ->
       let a = number need left in
-      let b = number need right in
       (* Even two uses of the same parameter are two independent inputs to
          division. Never unify them or group their requests as one promise. *)
-      let left = representation env left.location a in
-      let right = representation env right.location b in
-      Core.operate env.core whole (Divide (left, right));
+      let first = representation env left.location a in
+      let select b =
+        require_number env symbol need right b;
+        let second = representation env right.location b in
+        Core.operate env.core whole (Divide (first, second))
+      in
+      if op = DivExact then divisor select else select (infer env right);
       result
   | Fixed (expected, result) ->
-      let check_operand ~beside (operand : Ast.expr) =
-        let actual = infer env operand in
+      let check_operand ~beside (operand : Ast.expr) actual =
         unify_at env operand.location ~expected ~actual ~otherwise:(fun unmet ->
             Diagnostics.fail operand.location
               ?hint:
@@ -5006,8 +5043,9 @@ and infer_binary env (whole : Ast.expr) op (left : Ast.expr) (right : Ast.expr)
               (Printf.sprintf "`%s` needs %s on each side, but this is %s"
                  symbol (a expected) (a actual)))
       in
-      check_operand ~beside:(fun () -> type_of right) left;
-      check_operand ~beside:(fun () -> None) right;
+      check_operand ~beside:(fun () -> type_of right) left (infer env left);
+      let check = check_operand ~beside:(fun () -> None) right in
+      if op = Div || op = Mod then divisor check else check (infer env right);
       result
   | In_front ->
       let element = joined env left.location (infer env left) in
@@ -7882,6 +7920,7 @@ let check_declarations ?example_of ?(progress = fun _ _ -> ()) ~variables
       level = 0;
       inside = [];
       waiting = ref [];
+      divisors = ref [];
       coverage = Queue.create ();
     }
   in
@@ -7927,7 +7966,11 @@ let check_declarations ?example_of ?(progress = fun _ _ -> ()) ~variables
                   (fun (p : Ast.param) typ -> declare_value env p.name typ)
                   foreign.params params
             | _ -> assert false);
-            Core.define ~scope:Top_level env.core foreign.name
+            let parameters =
+              Evidence.bind env.evidence (Evidence.scope ())
+                (Types.needs (Effects.typ ty))
+            in
+            Core.define ~scope:Top_level ~parameters env.core foreign.name
               (Foreign (List.length foreign.params))
               (Effects.typ ty);
             bind_name env foreign.name (Value ty) Stated
@@ -8763,6 +8806,7 @@ let check_file ?(runs = false) ?progress ~occurrences ~library
     Core.finish ~owner:env.modules.own ~known_as ~pure
       [ (env.core, evidence, fst observed) ]
   in
+  Arithmetic.check core ~values ~functions;
   (* An implementation travels with its public type and constraint. Its
      prerequisites are then part of the public contract, but the function
      that supplies it need not be named by clients. *)
@@ -9356,6 +9400,7 @@ let check_examples ?(occurrences = false) ~library (program : program)
              (env.core, evidence, fst (Effects.observed env.effects)))
            checked)
     in
+    Arithmetic.check core ~values:[] ~functions:(List.map fst functions);
     let imports, printed =
       (* Every example of a module has the same imports. *)
       match checked with

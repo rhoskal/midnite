@@ -138,6 +138,30 @@ A result annotation cannot turn exact division into approximate division.
   hint: `/` gives a Rational; use `/.` for a Float
   midnite: could not compile slash.nite
 
+A call with a safe input doesn't justify an unguarded definition. Point to
+its divisor, and distinguish an unknown value from a known zero.
+
+  $ echo 'fun divide(x : Int, y : Int) = x / y' > unsafe.nite
+  $ echo 'main = divide(7, 2)' >> unsafe.nite
+  $ midnite check unsafe.nite 2> unsafe.txt
+  [123]
+  $ grep . unsafe.txt
+  unsafe.nite:1:36: error: the divisor of `/` might be zero
+   1 | fun divide(x : Int, y : Int) = x / y
+     |                                    ^
+  hint: check `y /= 0` or use `Rational.divide(…)` to handle zero; use `assert` only for an internal invariant
+  midnite: could not compile unsafe.nite
+  $ echo 'main = 10 mod (3 - 3)' > zero.nite
+  $ midnite build zero.nite 2> zero.txt
+  [123]
+  $ grep . zero.txt
+  zero.nite:1:15: error: the divisor of `mod` is zero
+   1 | main = 10 mod (3 - 3)
+     |               ^^^^^^^
+  hint: use a nonzero divisor or handle `None` from `Int.modulo(…)`
+  midnite: could not compile zero.nite
+  $ test ! -e zero.mjs
+
 Point out strings and lists written the way another language writes them:
 single quotes, a value put into a string, `+` to join two strings, semicolons
 between the elements of a list and one colon in front of a list. A column

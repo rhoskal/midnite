@@ -307,7 +307,9 @@ condition. Assertions run in every build, including in pure functions.
 
 The condition must be a `Bool` and has the same effect requirements as it
 would in an `if`. The assertion itself needs no effect group. The compiler
-checks the rest of the block even after `assert False`.
+checks the rest of the block even after `assert False`. After a successful
+assertion, [arithmetic](#checking-divisors-and-exponents) can rely on the
+same facts as in the `then` branch of an `if` with that condition.
 
 ### Underscore
 
@@ -463,10 +465,10 @@ fraction otherwise. The result doesn't remember how many decimal places
 were written: `19.90` and `19.9` give the same number.
 `Rational.to_int` gives `None` unless the value is a whole number.
 
-For a divisor that might be zero, `Rational.from_ratio(n, ~over = d)` takes
-two integers and `Rational.divide(x, y)` takes two rationals. Both give
-`None` for a zero divisor. `Rational.power(x, ~exponent = n)` gives `None`
-only for zero raised to a negative power.
+`Rational.from_ratio(n, ~over = d)` takes two integers. For
+`Rational.divide(x, y)`, each operand can be an `Int` or a `Rational`.
+Both functions give `None` for a zero divisor. `Rational.power(x, ~exponent = n)`
+gives `None` only for zero raised to a negative power.
 
 ### Reading a number
 
@@ -634,13 +636,86 @@ without that context `-0` is the integer zero.
 more tightly than negation: `-2 ^ 2` is `-4`, `(-2) ^ 2` is `4`. An
 exponent of zero gives one, even for `0 ^ 0`.
 
-- An `Int` base needs a nonnegative exponent. `2 ^ -1` fails at run time.
+- An `Int` base needs a nonnegative exponent. `2 ^ -1` is a compile error.
 - A nonzero `Rational` also allows negative exponents: `2.0 ^ -1` is
   exactly `0.5` and `3.0 ^ -1` is exactly `1/3`.
 - A `Float` allows any integer exponent. Even for a very large exponent
   the odd and even cases stay distinct: for `x : Float = -1`,
   `x ^ 9007199254740993` is `-1.0`. For a floating-point exponent use
   [`Float.pow`](library/Float.md), as in `Float.pow(4, ~exponent = 0.5)`.
+
+### Checking divisors and exponents
+
+Midnite checks `/`, `div`, `mod` and `^` **where you write them**, after
+inferring the types. It won't choose a different type to make an operation
+safe. For example, `fun power(x, n) = x ^ n` is rejected even if you only
+call it with `Float`s. The base could be an `Int`, so the exponent must be
+nonnegative. For a `Rational`, either a nonnegative exponent or a nonzero
+base is enough. `0.0 ^ -1` is rejected.
+
+When failure is an ordinary possibility, use a function that gives an
+`Option`. Each gives `None` exactly when its operator has no answer:
+
+| Call | Like | Result |
+|---|---|---|
+| [`Int.divide(x, y)`](library/Int.md) | `x div y` | `Option<Int>` |
+| [`Int.modulo(x, y)`](library/Int.md) | `x mod y` | `Option<Int>` |
+| [`Rational.divide(x, y)`](library/Rational.md) | `x / y` | `Option<Rational>` |
+| [`Numeric.power(x, n)`](library/Numeric.md) | `x ^ n` | `Option` of the base type |
+
+For example, `Numeric.power(2, -1)` gives `None`, but `Numeric.power(2.0, -1)`
+gives `Some(0.5)`. A `Float` base always gives `Some`, even for `NaN` or
+infinity.
+
+You can also check the input yourself:
+
+```midnite
+fun share(total, count : Int) =
+    match count with
+    | 0 -> None
+    | n -> Some(total / n)
+    end
+
+
+fun gcd(a : Int, b : Int) : Int =
+    if b == 0 then
+        a
+    else
+        gcd(b, a mod b)
+```
+
+The checker follows comparisons with zero through `if`, `and`, `or`, `not`
+and [assertions](#assertions). For example, `d /= 0 and n mod d == 0` checks
+`d` before the remainder. At a join only guarantees shared by the paths
+survive. Matching zero rules it out in later branches, but arithmetic facts
+never excuse a missing pattern.
+
+The checker also tracks constants, aliases and simple signs in exact
+arithmetic: for `x : Int`, `x * x + 1` is positive. It doesn't look inside
+arbitrary predicates or assume two calls return the same value. Bind the
+result once and check that name. If a nonnegative exponent is an internal
+invariant, `let assert places >= 0 in 10 ^ places` checks it at run time.
+Don't assert away an error the caller should be able to handle.
+
+To validate once and pass the proof to another function, use
+[`NonZero.from`](library/NonZero.md). It takes an `Int` or `Rational` and
+gives `None` for zero:
+
+```midnite
+fun per_person(total : Rational, count : NonZero<Int>) =
+    total / count
+
+
+fun shares(subtotal, tax, people) =
+    let
+        Some(count) <- NonZero.from(people)
+    in
+    Some(Pair(per_person(subtotal, count), per_person(tax, count)))
+```
+
+Use either kind of `NonZero` on the right of `/`, and `NonZero<Int>` on
+the right of `div` and `mod`. The wrapper isn't a number. For other
+operations, `NonZero.value(count)` gives back the original number.
 
 ### Bitwise
 
@@ -1340,6 +1415,8 @@ are in `Bytes`. The signature shows exactly which
 - `Int`, `Rational`, `Float`, `String`, `Char`, `Bytes`, `List` and `Bool`
   (with `True` and `False`) are built in. All but `Bool` have
   [library modules](library/index.md).
+- [`Numeric`](library/Numeric.md) provides `power`.
+  [`NonZero<a>`](library/NonZero.md) is an opaque, validated divisor.
 - [`Option<a>`](library/Option.md) gives `Some(value)` or `None`.
   [`Result<value, error>`](library/Result.md) gives `Ok(value)` or `Err(error)`.
 - [`Pair<a, b>`](library/Pair.md) holds two values, as in `Pair(3, "three")`.
@@ -2005,7 +2082,7 @@ is needed.
   incoming data to give the client a chance to read the reply.
 - **Return errors as responses.** An invalid or oversized response gets
   a 500 and a diagnostic on standard error. A [runtime failure](#failures-at-run-time)
-  such as division by zero in a single request instead cancels the other
+  such as a failed assertion in a single request instead cancels the other
   requests and stops the whole command after cleanup. It isn't a 500 or an
   `Err` from `serve`.
 - **Share state deliberately.** Install a [stateful handler](#handlers-in-jobs)
@@ -2373,15 +2450,14 @@ before any examples.
 Unlike `None` or `Err`, these stop the program. A handler can't catch them:
 
 - a [failed assertion](#assertions);
-- `/`, `div` or `mod` by zero;
-- a negative exponent on an `Int` base or on rational zero;
 - a negative shift count or bit width;
 - conversion to `Int` of a non-finite `Float`.
 
 The first such failure in [evaluation order](#evaluation-order) stops the
-expression, even if its value is unused. `let unused = 1 div 0 in 2 ^ -1`
-fails at the division. The power never runs. This rule doesn't order
-separate jobs or skip [cleanup](#waiting-and-cancellation).
+expression, even if its value is unused. For example, in
+`let unused = Float.round(1 /. 0) assert False in 42`, the conversion fails
+before the assertion runs. This rule doesn't order separate jobs or skip
+[cleanup](#waiting-and-cancellation).
 
 Floating-point arithmetic itself doesn't trap: `1.0 /. 0.0` is `Infinity`
 and `0.0 /. 0.0` is `NaN`. A program can also exhaust memory, the stack or

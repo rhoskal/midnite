@@ -144,11 +144,12 @@ fun quote_in_path() =
     |> Test.equal(~expected = "$.a_1[\"x\\\"y\"]: missing required field")
 
 
-# These would divide by zero if a reader ran before checking the whole
-# document or a duplicate, or after the first bad array element.
+# Fail if a reader runs before checking the whole document or a duplicate,
+# or after the first bad array element.
 fun divide(value) =
     let
         Ok(n) <- Decode.int(value)
+        assert n /= 0
     in
     Ok(10 div n)
 

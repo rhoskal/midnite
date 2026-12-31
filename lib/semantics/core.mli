@@ -15,6 +15,10 @@ type variable
 (** An ordinary type variable in a checked file. Variables can be compared by
     equality, even when two different signatures print both as [a]. *)
 
+val requires : variable -> Types.need -> bool
+(** Whether the variable's constraints guarantee this operation. In particular a
+    [Fractional] base cannot be instantiated at [Int]. *)
+
 (** The shape of a value after inference, without links to unification cells.
     Nominal types and concrete groups have their program-wide names. An arrow
     describes this use, not the entry point of a generic implementation.
@@ -143,6 +147,11 @@ val field_index : t -> string Ast.located -> int
 val type_of : t -> Ast.expr -> ty
 (** The result of evaluating an expression. In particular, the type of a
     function returned by a call is not the type of its callee. *)
+
+val divisor_payload : t -> Ast.binary_op -> Ast.expr -> ty option
+(** [divisor_payload file op right] gives the type of the single field to
+    extract when the right operand of [/], [div] or [mod] is the standard
+    library's opaque [NonZero]. No other operator unwraps it. *)
 
 val invocation : binding -> invocation
 (** The entry for calling through a binding. For a [Value] this is always
