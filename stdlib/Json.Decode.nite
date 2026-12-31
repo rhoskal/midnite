@@ -118,7 +118,7 @@ fun expected(what : String) : Result<a, Error> =
 ##
 ## ```
 ## Json.Decode.parse("42", Json.Decode.int) == Ok(42)
-## Json.Decode.parse("\"42\"", Json.Decode.int) == Json.Decode.expected("a signed 64-bit integer")
+## Json.Decode.parse("\"42\"", Json.Decode.int) == Json.Decode.expected("an integer")
 ## ```
 fun parse(source : String, read : (Json.Value) -> Result<a, Error>) : Result<a, Error> =
     let
@@ -156,19 +156,18 @@ fun bool(value : Json.Value) : Result<Bool, Error> =
     end
 
 
-## Read a signed 64-bit integer. Don't round or accept fractions,
+## Read an integer exactly. Don't round or accept fractions,
 ## exponents or strings, even when they denote whole numbers.
 ##
 ## ```
-## Json.Decode.parse("-9223372036854775808", Json.Decode.int) == Ok(-9223372036854775808)
-## Json.Decode.parse("9223372036854775807", Json.Decode.int) == Ok(9223372036854775807)
-## Json.Decode.parse("9223372036854775808", Json.Decode.int) == Json.Decode.expected("a signed 64-bit integer")
-## Json.Decode.parse("1.0", Json.Decode.int) == Json.Decode.expected("a signed 64-bit integer")
-## Json.Decode.parse("1e0", Json.Decode.int) == Json.Decode.expected("a signed 64-bit integer")
+## Json.Decode.parse("-9223372036854775809", Json.Decode.int) == Ok(-9223372036854775809)
+## Json.Decode.parse("18446744073709551616", Json.Decode.int) == Ok(2 ^ 64)
+## Json.Decode.parse("1.0", Json.Decode.int) == Json.Decode.expected("an integer")
+## Json.Decode.parse("1e0", Json.Decode.int) == Json.Decode.expected("an integer")
 ## ```
 fun int(value : Json.Value) : Result<Int, Error> =
     let
-        invalid = expected("a signed 64-bit integer")
+        invalid = expected("an integer")
     in
     match value with
     | Json.Number(token) ->

@@ -1,0 +1,60 @@
+module Library.BitwiseTest exposing
+    ( counts
+    , empty_word
+    , rotations
+    , shifts
+    )
+
+import Bitwise as Bits
+import Test
+
+
+# Well beyond a host index. A bit count need not allocate a word that wide.
+far = 2 ^ 100 + 1
+
+
+fun counts() =
+    [ Bits.count_ones(-2, ~width = far)
+    , Bits.count_zeros(3, ~width = far)
+    , Bits.hamming_distance(0, -1, ~width = far)
+    , Bits.leading_zeros(2, ~width = far)
+    , Bits.leading_zeros(-1, ~width = far)
+    , Bits.trailing_zeros(-8, ~width = far)
+    , Bits.trailing_zeros(0, ~width = far)
+    ]
+    |> Test.equal(~expected = [far - 1, far - 2, far, far - 2, 0, 3, far])
+
+
+fun empty_word() =
+    [ Bits.shift_right_logical(-1, ~width = 0, ~by = 0)
+    , Bits.rotate_left(1, ~width = 0, ~by = far)
+    , Bits.rotate_right(-1, ~width = 0, ~by = -1)
+    , Bits.count_ones(-1, ~width = 0)
+    , Bits.count_zeros(0, ~width = 0)
+    , Bits.leading_zeros(-1, ~width = 0)
+    , Bits.trailing_zeros(7, ~width = 0)
+    , Bits.hamming_distance(0, -1, ~width = 0)
+    ]
+    |> Test.equal(~expected = [0, 0, 0, 0, 0, 0, 0, 0])
+
+
+fun rotations() =
+    let
+        n = 2 ^ 200 + 2 ^ 79 + 1
+    in
+    [ Bits.rotate_left(n, ~width = 80, ~by = 1)
+    , Bits.rotate_right(3, ~width = 80, ~by = -79)
+    , Bits.rotate_left(1, ~width = 8, ~by = far)
+    , Bits.rotate_right(1, ~width = 8, ~by = far)
+    ]
+    |> Test.equal(~expected = [3, 2 ^ 79 + 1, 2, 128])
+
+
+fun shifts() =
+    [ Bits.shift_left(-3, ~by = 100)
+    , Bits.shift_right(-3, ~by = far)
+    , Bits.shift_right_logical(-1, ~width = far, ~by = far - 8)
+    , Bits.shift_right_logical(-1, ~width = far, ~by = far)
+    , Bits.shift_right_logical(far, ~width = 100, ~by = 1)
+    ]
+    |> Test.equal(~expected = [-3 * 2 ^ 100, -1, 255, 0, 0])

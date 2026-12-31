@@ -18,7 +18,7 @@ Lengths and positions count characters, not bytes.
 - `starts_with?`: Whether the text begins with `prefix`.
 - `take`: The first `count` characters, or the whole text when it has no more.
 - `to_float`: The `Float` nearest to the number that the text writes, or `None` when it writes none: what an `Int` is written as, then a point with digits after it or none, then an exponent or none.
-- `to_int`: The `Int` that the text writes, or `None` if the number does not fit or the text is not a number. A `-` or none, then one decimal digit or more, and nothing else.
+- `to_int`: Read an optional `-` followed by one or more decimal digits. Return `None` for any other spelling. No digits are rounded or discarded.
 - `to_list`: The characters, in order.
 - `to_lower`: The text in lowercase, using the default rules of Unicode 18.0.0, not the machine's language. The letters around a Greek `Σ` decide its form.
 - `to_upper`: The text in uppercase, using the default rules of Unicode 18.0.0, not the machine's language. One character can become several.
@@ -209,14 +209,13 @@ String.to_float("two") == None
 fun to_int(text : String) : Option<Int>
 ```
 
-The `Int` that the text writes, or `None` if the number does not fit or
-the text is not a number. A `-` or none, then one decimal digit or more,
-and nothing else.
+Read an optional `-` followed by one or more decimal digits. Return
+`None` for any other spelling. No digits are rounded or discarded.
 
 ```
 String.to_int("42") == Some(42)
 String.to_int("-7") == Some(-7)
-String.to_int("9223372036854775808") == None
+String.to_int("9223372036854775808") == Some(9223372036854775808)
 String.to_int("4.2") == None
 String.to_int("") == None
 ```

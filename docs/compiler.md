@@ -170,16 +170,16 @@ The JavaScript backend used to emit `function inc(x)` but also
 - **Can it suspend the caller?** `inc` cannot. `observe` might. Keep this
   separate from which handlers a call requires. An operation can answer
   immediately; `Task.simulate` can run waiting jobs without parking its caller.
-- **Can it fail?** At the largest `Int`, `inc` stops the program before
-  `observe` runs. Otherwise the result of `inc` must survive any wait in
-  `observe`.
+- **Can it fail?** Adding one has no arithmetic precondition. But if `inc`
+  first asserted `x >= 0`, a negative input would stop the program before
+  `observe` ran. The result of `inc` must survive any wait in `observe`.
 
 Keep [failure order](language.md#failures-at-run-time) predictable, even
 for unused values. The [CLI regression](../test/cli.t/run.t)
 `(1 div 0) |> add(2 ^ -1)()` stops at the negative exponent. Moving the
 input first gives division by zero. This doesn't make every addition a
-barrier: `n + 0` can't overflow, and a range proof can justify removing
-other checks. Look for a real missed optimisation before weakening the rule.
+barrier: `n + 0` can become `n`, but `f() * 0` must still evaluate `f()`
+if it might fail.
 
 The [Core tests](../test/test_core.ml) distinguish three types: the one at
 **the definition**, the instance at **this use** and **the result** of
@@ -250,7 +250,7 @@ what we'll get when this call answers. [Liveness](../lib/semantics/liveness.mli)
 works backwards from the remaining work, removing the name of the answer
 **before** recording what must survive. The last call can `forward` a wait:
 there's nothing left to do here. Compare `resume []` in [the `parked` example](../test/core/run.t).
-No locals need saving, but there's still a checked addition to perform.
+No locals need saving, but there's still an addition to perform.
 
 Try `nested_argument`. A `give` answers a local block, not the caller.
 Failing the inner `<-` supplies an error at `Result<Bool, e>` and still runs
@@ -333,9 +333,11 @@ changes. The same applies to generated provider names.
 
 ## Portable values
 
-- Check [every `Int` intermediate](language.md#numbers) against the signed
-  64-bit range, even when a later operation would bring it back in range.
-  See [integer limits](../test/cli.t/integer_limits.mjs).
+- Keep [every `Int` intermediate](language.md#numbers) exact. A small-integer
+  fast path needs a way to widen, not wrap or stop. Check bounds **before**
+  converting to a host index, byte or timer interval. Compare the
+  [portable tests](../test/Language/IntegerTest.nite) and the
+  [JavaScript boundary](../test/cli.t/integer_limits.mjs).
 - Aim for binary64 `Float`. Specify rounding, powers and printing where
   differences matter; binary64 alone doesn't settle them. An ordering tie
   doesn't imply [structural equality](language.md#comparing), even for two
@@ -414,8 +416,11 @@ release mustn't depend on garbage collection.
 
 The [test emitter](../test/native/emit.ml) consumes one ordered definition
 at a time. The executables start in C drivers, not Midnite's `main`. This
-isn't a `midnite build` target. Inspect `sum_to.c` and the generated `.inc`
-files in `_build/default/test/native/` after the test:
+isn't a `midnite build` target. The drivers still use checked `int64_t`
+for these control-flow experiments. Rejecting a larger literal or stopping
+on overflow is a limit of the fixtures, not Midnite's `Int` semantics.
+Inspect `sum_to.c` and the generated `.inc` files in
+`_build/default/test/native/` after the test:
 
 ```sh
 dune runtest test/native

@@ -2,7 +2,7 @@
 ## Trace.token(1) == Trace.token(2)
 ## Trace.events(9007199254740993) == Trace.events(9007199254740992)
 ## Trace.samples == Trace.samples
-## (1 div 0) == (9223372036854775807 + 1)
+## (1 div 0) == (let assert False in 1)
 ## True or (1 div 0 == 0)
 ## ```
 module Trace exposing (Token, token, Event(..), events, samples, Tree(..), tree)

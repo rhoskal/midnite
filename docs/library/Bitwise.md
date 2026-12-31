@@ -1,30 +1,31 @@
 # Bitwise
 
-Operations on the 64 bits of an `Int`.
+Operations on integers and on words of an explicit width.
 
-Write `import Bitwise` to use these functions. The bits are those of a
-signed integer in two's complement: the leftmost bit is the sign, and
-`-1` has every bit set.
+Write `import Bitwise` to use these functions. An `Int` has as many
+bits as it needs. In two's complement the bits to the left are all
+zeros for a nonnegative integer and all ones for a negative integer.
 
-A shift discards the bits that pass either end. A rotation brings them
-back at the other end. Both take a count `~by` from `0` through `63`.
-Zero leaves the number unchanged. A count outside that range stops the
-program.
+Functions with `~width` use only that many low bits and treat them
+as an unsigned word. For example, the low eight bits of `-1` are
+`255`. A width of zero selects no bits. A negative width or shift
+count stops the program. A large left shift or wide word can exhaust
+available memory.
 
 - `band`: The bits set in both `n` and `mask` (bitwise AND).
-- `bnot`: Every bit of `n` inverted, including the sign bit (bitwise NOT).
+- `bnot`: Every bit of `n` inverted. This gives `-n - 1`.
 - `bor`: The bits set in `n`, in `mask` or in both (bitwise OR).
 - `bxor`: The bits set in exactly one of `n` and `mask` (bitwise exclusive OR).
-- `count_ones`: The number of bits set in `n` (its Hamming weight). The sign bit counts.
-- `count_zeros`: The number of zeros among all 64 bits of `n`.
-- `hamming_distance`: The number of bit positions where `left` and `right` differ.
-- `leading_zeros`: The number of consecutive zeros starting at the sign bit of `n`. A negative `Int` has no leading zeros.
-- `rotate_left`: Rotate the bits of `n` to the left, wrapping the leftmost bits around to the right.
-- `rotate_right`: Rotate the bits of `n` to the right, wrapping the rightmost bits around to the left.
-- `shift_left`: Shift the bits of `n` to the left, filling with zeros on the right.
-- `shift_right`: Shift the bits of `n` to the right, filling with copies of the sign bit. A negative number stays negative.
-- `shift_right_logical`: Shift the bits of `n` to the right, filling with zeros even for a negative number.
-- `trailing_zeros`: The number of consecutive zeros starting at the rightmost bit of `n`.
+- `count_ones`: The number of ones among the low `width` bits (the Hamming weight).
+- `count_zeros`: The number of zeros among the low `width` bits.
+- `hamming_distance`: How many of the low `width` bits differ between `left` and `right`.
+- `leading_zeros`: Consecutive zeros from the left of the word. A zero word gives `width`.
+- `rotate_left`: Rotate the low `width` bits left, wrapping outgoing bits around to the right. A negative count rotates right.
+- `rotate_right`: Rotate the low `width` bits right, wrapping outgoing bits around to the left. A negative count rotates left.
+- `shift_left`: Shift left, filling with zeros on the right. No high bits are lost.
+- `shift_right`: Shift right, filling with copies of the sign bit. A negative number stays negative.
+- `shift_right_logical`: Shift the low `width` bits right, filling with zeros. Shifting by the full width or more gives zero.
+- `trailing_zeros`: Consecutive zeros from the right of the word. A zero word gives `width`.
 
 ## `band`
 
@@ -44,7 +45,7 @@ Bitwise.band(0b1100, ~mask = 0b1010) == 0b1000
 fun bnot(n : Int) : Int
 ```
 
-Every bit of `n` inverted, including the sign bit (bitwise NOT).
+Every bit of `n` inverted. This gives `-n - 1`.
 
 ```
 Bitwise.bnot(0) == -1
@@ -78,88 +79,85 @@ Bitwise.bxor(0b1100, ~mask = 0b1010) == 0b0110
 ## `count_ones`
 
 ```midnite
-fun count_ones(n : Int) : Int
+fun count_ones(n : Int, ~width : Int) : Int
 ```
 
-The number of bits set in `n` (its Hamming weight). The sign bit counts.
+The number of ones among the low `width` bits (the Hamming weight).
 
 ```
-Bitwise.count_ones(0b1011) == 3
-Bitwise.count_ones(0) == 0
-Bitwise.count_ones(-1) == 64
+Bitwise.count_ones(0b1011, ~width = 4) == 3
+Bitwise.count_ones(-1, ~width = 128) == 128
 ```
 
 ## `count_zeros`
 
 ```midnite
-fun count_zeros(n : Int) : Int
+fun count_zeros(n : Int, ~width : Int) : Int
 ```
 
-The number of zeros among all 64 bits of `n`.
+The number of zeros among the low `width` bits.
 
 ```
-Bitwise.count_zeros(0b101100) == 61
-Bitwise.count_zeros(0) == 64
-Bitwise.count_zeros(-1) == 0
+Bitwise.count_zeros(0b101100, ~width = 8) == 5
+Bitwise.count_zeros(-1, ~width = 8) == 0
 ```
 
 ## `hamming_distance`
 
 ```midnite
-fun hamming_distance(left : Int, right : Int) : Int
+fun hamming_distance(left : Int, right : Int, ~width : Int) : Int
 ```
 
-The number of bit positions where `left` and `right` differ.
+How many of the low `width` bits differ between `left` and `right`.
 
 ```
-Bitwise.hamming_distance(0b1100, 0b1010) == 2
-Bitwise.hamming_distance(42, 42) == 0
-Bitwise.hamming_distance(0, -1) == 64
+Bitwise.hamming_distance(0b1100, 0b1010, ~width = 4) == 2
+Bitwise.hamming_distance(0, -1, ~width = 8) == 8
+Bitwise.hamming_distance(0x100, 0, ~width = 8) == 0
 ```
 
 ## `leading_zeros`
 
 ```midnite
-fun leading_zeros(n : Int) : Int
+fun leading_zeros(n : Int, ~width : Int) : Int
 ```
 
-The number of consecutive zeros starting at the sign bit of `n`.
-A negative `Int` has no leading zeros.
+Consecutive zeros from the left of the word. A zero word gives `width`.
 
 ```
-Bitwise.leading_zeros(0b101100) == 58
-Bitwise.leading_zeros(0) == 64
-Bitwise.leading_zeros(-1) == 0
+Bitwise.leading_zeros(0b101100, ~width = 8) == 2
+Bitwise.leading_zeros(0, ~width = 8) == 8
+Bitwise.leading_zeros(-255, ~width = 8) == 7
 ```
 
 ## `rotate_left`
 
 ```midnite
-fun rotate_left(n : Int, ~by : Int) : Int
+fun rotate_left(n : Int, ~width : Int, ~by : Int) : Int
 ```
 
-Rotate the bits of `n` to the left, wrapping the leftmost bits around
-to the right.
+Rotate the low `width` bits left, wrapping outgoing bits around to
+the right. A negative count rotates right.
 
 ```
-Bitwise.rotate_left(0x1200_0000_0000_0034, ~by = 8) == 0x3412
-Bitwise.rotate_left(-0x8000_0000_0000_0000, ~by = 1) == 1
-Bitwise.rotate_left(42, ~by = 0) == 42
+Bitwise.rotate_left(0x81, ~width = 8, ~by = 1) == 3
+Bitwise.rotate_left(-1, ~width = 8, ~by = 8) == 255
+Bitwise.rotate_left(1, ~width = 8, ~by = -1) == 0x80
 ```
 
 ## `rotate_right`
 
 ```midnite
-fun rotate_right(n : Int, ~by : Int) : Int
+fun rotate_right(n : Int, ~width : Int, ~by : Int) : Int
 ```
 
-Rotate the bits of `n` to the right, wrapping the rightmost bits around
-to the left.
+Rotate the low `width` bits right, wrapping outgoing bits around to
+the left. A negative count rotates left.
 
 ```
-Bitwise.rotate_right(0x3412, ~by = 8) == 0x1200_0000_0000_0034
-Bitwise.rotate_right(1, ~by = 1) == -0x8000_0000_0000_0000
-11 |> Bitwise.rotate_left(~by = 63) |> Bitwise.rotate_right(~by = 63) == 11
+Bitwise.rotate_right(3, ~width = 8, ~by = 1) == 0x81
+Bitwise.rotate_right(1, ~width = 65, ~by = 1) == 2 ^ 64
+Bitwise.rotate_right(1, ~width = 0, ~by = 1) == 0
 ```
 
 ## `shift_left`
@@ -168,12 +166,11 @@ Bitwise.rotate_right(1, ~by = 1) == -0x8000_0000_0000_0000
 fun shift_left(n : Int, ~by : Int) : Int
 ```
 
-Shift the bits of `n` to the left, filling with zeros on the right.
+Shift left, filling with zeros on the right. No high bits are lost.
 
 ```
 Bitwise.shift_left(0b101, ~by = 2) == 0b10100
-Bitwise.shift_left(1, ~by = 63) == -0x8000_0000_0000_0000
-Bitwise.shift_left(-0x8000_0000_0000_0000, ~by = 1) == 0
+Bitwise.shift_left(1, ~by = 64) == 18446744073709551616
 ```
 
 ## `shift_right`
@@ -182,38 +179,39 @@ Bitwise.shift_left(-0x8000_0000_0000_0000, ~by = 1) == 0
 fun shift_right(n : Int, ~by : Int) : Int
 ```
 
-Shift the bits of `n` to the right, filling with copies of the sign bit.
-A negative number stays negative.
+Shift right, filling with copies of the sign bit. A negative number
+stays negative.
 
 ```
 Bitwise.shift_right(-3, ~by = 1) == -2
-Bitwise.shift_right(-1, ~by = 1) == -1
+Bitwise.shift_right(-1, ~by = 100) == -1
 ```
 
 ## `shift_right_logical`
 
 ```midnite
-fun shift_right_logical(n : Int, ~by : Int) : Int
+fun shift_right_logical(n : Int, ~width : Int, ~by : Int) : Int
 ```
 
-Shift the bits of `n` to the right, filling with zeros even for a negative
-number.
+Shift the low `width` bits right, filling with zeros. Shifting by the
+full width or more gives zero.
 
 ```
-Bitwise.shift_right_logical(-1, ~by = 1) == 0x7FFF_FFFF_FFFF_FFFF
-Bitwise.shift_right_logical(-1, ~by = 0) == -1
+Bitwise.shift_right_logical(-1, ~width = 8, ~by = 1) == 127
+Bitwise.shift_right_logical(-1, ~width = 8, ~by = 0) == 255
+Bitwise.shift_right_logical(0x1FF, ~width = 8, ~by = 8) == 0
 ```
 
 ## `trailing_zeros`
 
 ```midnite
-fun trailing_zeros(n : Int) : Int
+fun trailing_zeros(n : Int, ~width : Int) : Int
 ```
 
-The number of consecutive zeros starting at the rightmost bit of `n`.
+Consecutive zeros from the right of the word. A zero word gives `width`.
 
 ```
-Bitwise.trailing_zeros(0b101100) == 2
-Bitwise.trailing_zeros(0) == 64
-Bitwise.trailing_zeros(-8) == 3
+Bitwise.trailing_zeros(0b101100, ~width = 8) == 2
+Bitwise.trailing_zeros(0x100, ~width = 8) == 8
+Bitwise.trailing_zeros(-8, ~width = 8) == 3
 ```

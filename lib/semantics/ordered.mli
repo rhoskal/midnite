@@ -22,7 +22,7 @@ type 'a typed = private { node : 'a; typ : Core.ty; location : Location.t }
 (** The type at this use, not necessarily the type at the definition. *)
 
 type literal =
-  | Int of int64
+  | Int of Z.t  (** The exact integer, signed in a pattern. *)
   | Float of float
   | Char of Uchar.t
   | String of string

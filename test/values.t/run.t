@@ -95,45 +95,26 @@ that a Float would round to the same value.
   $ midnite run bases.nite
   Pair(Pair([9007199254740992, 9007199254740993], ["even", "odd"]), Pair(True, False))
 
-The smallest Int is the same in every base, in a pattern too. Parentheses
-around the whole number put the minus inside a power.
+A large negative integer is the same in every base, in a pattern too.
+Parentheses around the whole number put the minus inside a power.
 
-  $ cat > minimum.nite << EOF
-  > fun smallest?(n) =
+  $ cat > wide.nite << EOF
+  > fun same?(n) =
   >   match n with
-  >   | - 0o1_000_000_000_000_000_000_000 -> True
+  >   | - 0o2_000_000_000_000_000_000_001 -> True
   >   | _ -> False
   >   end
-  > low = -0x8000_0000_0000_0000
-  > bits = -0b10000000_00000000_00000000_00000000_00000000_00000000_00000000_00000000
-  > main = Pair([low, (-9223372036854775808) ^ 0], List.map([low, bits, (-2) ^ 63, low + 1], smallest?))
+  > low = -0x1_0000_0000_0000_0001
+  > bits = -0b1_00000000_00000000_00000000_00000000_00000000_00000000_00000000_00000001
+  > main = Pair([low, -low, (-9223372036854775808) ^ 0, -9223372036854775808 ^ 0],
+  >             List.map([low, bits, -18446744073709551617, low + 1], same?))
   > EOF
-  $ midnite run minimum.nite
-  Pair([-9223372036854775808, 1], [True, True, True, False])
-  $ cat > minimum.nite << EOF
-  > main = -9223372036854775808 ^ 0
-  > EOF
-  $ midnite check minimum.nite
-  minimum.nite:1:9: error: the integer `9223372036854775808` is too large; the largest Int is 9223372036854775807
-  
-   1 | main = -9223372036854775808 ^ 0
-     |         ^^^^^^^^^^^^^^^^^^^
-  
-  hint: a power binds more tightly than `-`; write `(-9223372036854775808) ^ …` to use the smallest Int as the base
-  
-  midnite: could not compile minimum.nite
-  [123]
-  $ cat > minimum.nite << EOF
-  > main = -(-9223372036854775808)
-  > EOF
-  $ midnite run minimum.nite
-  runtime error: integer overflow
-  midnite: the program exited with code 1
-  [123]
+  $ midnite run wide.nite
+  Pair([-18446744073709551617, 18446744073709551617, 1, -1], [True, True, True, False])
 
 Combine masks with a function passed to `List.fold`, toggle one bit and
-move the four bits to the top of the Int. Shifting them back copies the
-sign bit or fills with zeros.
+move the four bits to the top of an 80-bit word. As a negative Int, it
+shifts back with copies of the sign bit. As a word, it fills with zeros.
 
   $ cat > flags.nite << EOF
   > import Bitwise as Bits exposing (bor)
@@ -141,8 +122,9 @@ sign bit or fills with zeros.
   >   [0b0011, 0b1000]
   >   |> List.fold(bor, ~initial = 0)
   >   |> Bits.bxor(~mask = 0b0010)
-  >   |> Bits.shift_left(~by = 60)
-  > main = Pair(Bits.shift_right(high, ~by = 60), Bits.shift_right_logical(high, ~by = 60))
+  >   |> Bits.shift_left(~by = 76)
+  > signed = high - 2 ^ 80
+  > main = Pair(Bits.shift_right(signed, ~by = 76), Bits.shift_right_logical(signed, ~width = 80, ~by = 76))
   > EOF
   $ midnite run flags.nite
   Pair(-7, 9)
@@ -152,10 +134,10 @@ before shifting, even though the mask will not change the answer.
 
   $ cat > flags.nite << EOF
   > import Bitwise
-  > main = Bitwise.band(0, ~mask = Bitwise.shift_left(1, ~by = 64))
+  > main = Bitwise.band(0, ~mask = Bitwise.shift_left(1, ~by = -1))
   > EOF
   $ midnite run flags.nite
-  runtime error: shift count must be between 0 and 63
+  runtime error: shift count or bit width cannot be negative
   midnite: the program exited with code 1
   [123]
 

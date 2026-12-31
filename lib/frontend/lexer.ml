@@ -223,21 +223,9 @@ type exponent = {
   has_point : bool;
 }
 
-(* Read every base as unsigned: [0u] for decimal, the source prefix for
-   the others. OCaml returns a negative [int64] when the top bit is set.
-   Of those only 2^63 can be used, and only after a prefix minus. *)
-let integer ~largest lexeme value =
-  match value with
-  | Some n when n >= 0L -> Token.Int n
-  | _ ->
-      let message =
-        Printf.sprintf "the integer `%s` is too large; the largest Int is %s"
-          lexeme largest
-      in
-      if value = Some Int64.min_int then Token.MinIntMagnitude message
-      else Token.Error message
-
-let largest_int = Int64.to_string Int64.max_int
+(* Only after checking the spelling. All four bases give an exact magnitude;
+   a leading zero without a prefix still means decimal. *)
+let integer lexeme = Token.Int (Z.of_string lexeme)
 let largest_float = "1.7976931348623157e308"
 let smallest_float = "5.0e-324"
 
@@ -336,9 +324,7 @@ let number lexer =
             if not well_formed then
               invalid "underscores can only go between digits"
             else if is_float then float_of (without_underscores mantissa)
-            else
-              integer ~largest:largest_int lexeme
-                (Int64.of_string_opt ("0u" ^ mantissa))
+            else integer lexeme
         | Some { letter; sign; power; has_point } ->
             let digits = without_underscores power in
             (* The number with everything put right that can be: its point,
@@ -377,7 +363,6 @@ type base = {
   called : string;
   digit_names : string;
   example : string;
-  largest : string;
 }
 
 let hexadecimal =
@@ -387,7 +372,6 @@ let hexadecimal =
     called = "a hexadecimal";
     digit_names = "`0` to `9` and `a` to `f`, in either case";
     example = "0x1F";
-    largest = Printf.sprintf "0x%LX" Int64.max_int;
   }
 
 let binary =
@@ -397,7 +381,6 @@ let binary =
     called = "a binary";
     digit_names = "`0` and `1`";
     example = "0b101";
-    largest = "0b" ^ String.make 63 '1';
   }
 
 let octal =
@@ -407,7 +390,6 @@ let octal =
     called = "an octal";
     digit_names = "`0` to `7`";
     example = "0o17";
-    largest = Printf.sprintf "0o%Lo" Int64.max_int;
   }
 
 (* An [Int] starting with [0b], [0o] or [0x], with the cursor on the [0].
@@ -441,18 +423,13 @@ let based_number lexer base =
         Seq.find (fun c -> not (base.digit c || c = '_')) (String.to_seq digits)
       in
       let well_formed = well_formed_digits digits in
-      let value =
-        if has_point || Option.is_some bad_digit || not well_formed then None
-        else Int64.of_string_opt lexeme
-      in
       if uppercase then
         invalid
           (Printf.sprintf "%s number starts with `0%c`, in lowercase%s"
              base.called base.letter
-             (match value with
-             | Some n when n >= 0L ->
-                 Printf.sprintf "; write `0%c%s`" base.letter digits
-             | _ -> ""))
+             (if (not has_point) && Option.is_none bad_digit && well_formed then
+                Printf.sprintf "; write `0%c%s`" base.letter digits
+              else ""))
       else if has_point then
         invalid
           (Printf.sprintf
@@ -472,7 +449,7 @@ let based_number lexer base =
                  base.digit_names)
         | None when not well_formed ->
             invalid "underscores can only go between digits"
-        | None -> integer ~largest:base.largest lexeme value)
+        | None -> integer lexeme)
 
 (* A name or a keyword. One [?] can end a name, as in [empty?], and it is part
    of the token. What such a name can be the name of is for the parser to say:

@@ -7,99 +7,91 @@ import {
   count_ones, count_zeros, leading_zeros, trailing_zeros, hamming_distance,
 } from "./integers.mjs";
 
+// Both sides of the old signed boundary, as arguments and results.
 assert.equal(low, -(2n ** 63n));
 assert.equal(high, 2n ** 63n - 1n);
-assert.equal(add(high, low), -1n);
-assert.equal(subtract(-1n, high), low);
-assert.equal(multiply(low / 2n, 2n), low);
-assert.equal(negate(high), low + 1n);
+assert.equal(add(high, 1n), -low);
+assert.equal(subtract(low, 1n), low - 1n);
+assert.equal(multiply(low, -1n), -low);
+assert.equal(multiply(high, high), high * high);
+assert.equal(negate(low), -low);
+assert.equal(negated_power(), low);
 
-// The mathematical identity holds even when the product, or the quotient
-// itself, would not fit in an Int. Form it here with unbounded integers.
-for (const a of [low, low + 1n, -1n, 0n, 1n, high - 1n, high]) {
-  for (const b of [low, -3n, -2n, -1n, 1n, 2n, 3n, high]) {
+const wide = 2n ** 256n + 1n;
+for (const a of [-wide, low, low + 1n, -1n, 0n, 1n, high, wide]) {
+  for (const b of [-wide, low, -3n, -2n, -1n, 1n, 2n, 3n, high, wide]) {
     const r = remainder(a, b);
     assert.ok(b < 0n ? b < r && r <= 0n : 0n <= r && r < b);
-    if (a === low && b === -1n) assert.equal(r, 0n);
-    else assert.equal(quotient(a, b) * b + r, a);
+    assert.equal(quotient(a, b) * b + r, a);
   }
 }
 
 assert.equal(power(0n, 0n), 1n);
-assert.equal(power(0n, high), 0n);
-assert.equal(power(-1n, high), -1n);
-assert.equal(power(high, 1n), high);
-assert.equal(power(low, 1n), low);
-assert.equal(power(-2n, 63n), low);
-for (const attempt of [
-  () => add(high, 1n),
-  () => subtract(low, 1n),
-  () => multiply(low, -1n),
-  () => multiply(high, high),
-  () => negate(low),
-  () => quotient(low, -1n),
-  () => power(2n, 63n),
-  () => power(2n, high),
-  negated_power,
-]) {
-  assert.throws(attempt, { message: "integer overflow" });
-}
+assert.equal(power(0n, wide), 0n);
+assert.equal(power(-1n, wide), -1n);
+assert.equal(power(wide, 3n), wide ** 3n);
+assert.equal(power(-2n, 129n), -(2n ** 129n));
 
-// A Number would lose the lowest bit of this mask. Set and clear the sign
-// bit without disturbing either of the other two.
-const mask = 2n ** 53n + 1n;
-assert.equal(band(low + mask, high), mask);
-assert.equal(bor(low, mask), low + mask);
-assert.equal(bxor(low, high), -1n);
-assert.equal(bnot(high), low);
-assert.equal(bnot(low), high);
-assert.equal(count_ones(low + mask), 3n);
-assert.equal(count_zeros(low + mask), 61n);
-assert.equal(hamming_distance(mask, low + mask), 1n);
-for (let by = 0n; by < 64n; by++) {
-  const bit = 2n ** by;
-  const signedBit = by === 63n ? low : bit;
-  const fromTop = 2n ** (63n - by);
-  assert.equal(leading_zeros(signedBit), 63n - by);
-  assert.equal(trailing_zeros(signedBit), by);
-  assert.equal(shift_left(1n, by), signedBit);
-  assert.equal(shift_left(high, by), by === 0n ? high : -bit);
-  assert.equal(shift_right(low, by), -fromTop);
-  assert.equal(shift_right_logical(low, by), by === 0n ? low : fromTop);
-  assert.equal(rotate_left(1n, by), signedBit);
-  assert.equal(rotate_right(signedBit, by), 1n);
-  for (const n of [low, low + mask, -1n, 0n, 1n, high]) {
-    assert.equal(rotate_right(rotate_left(n, by), by), n);
-    assert.equal(rotate_left(rotate_right(n, by), by), n);
+// A Number would lose the lowest bit of this mask. No implicit word size
+// should clear the highest one, even through a function passed as a value.
+const mask = wide + 2n ** 53n;
+assert.equal(band(mask, wide), wide);
+assert.equal(bor(2n ** 53n, wide), mask);
+assert.equal(bxor(mask, wide), 2n ** 53n);
+assert.equal(bnot(mask), -mask - 1n);
+assert.equal(shift_right(-mask, wide), -1n);
+assert.equal(shift_right(mask, wide), 0n);
+assert.equal(shift_left(0n, wide), 0n);
+// Counts too large for a nonzero result on this host must not be masked.
+assert.throws(() => shift_left(1n, wide), RangeError);
+assert.throws(() => power(2n, wide), RangeError);
+for (const width of [8n, 64n, 129n]) {
+  const top = 2n ** (width - 1n);
+  const all = top * 2n - 1n;
+  for (let by = 0n; by < width; by++) {
+    const bit = 2n ** by;
+    assert.equal(leading_zeros(bit, width), width - by - 1n);
+    assert.equal(trailing_zeros(bit, width), by);
+    assert.equal(shift_left(1n, by), bit);
+    assert.equal(shift_left(-top, by), -top * bit);
+    assert.equal(shift_right(-top, by), -top / bit);
+    assert.equal(shift_right_logical(-top, width, by), top / bit);
+    assert.equal(rotate_left(1n, width, by), bit);
+    assert.equal(rotate_right(bit, width, by), 1n);
+    for (const n of [-wide, -top, -1n, 0n, 1n, mask]) {
+      assert.equal(rotate_right(rotate_left(n, width, by), width, by), n & all);
+      assert.equal(rotate_left(rotate_right(n, width, by), width, by), n & all);
+    }
+    assert.equal(count_ones(-bit, width), width - by);
+    assert.equal(count_zeros(-bit, width), by);
+    assert.equal(trailing_zeros(-bit, width), by);
+    assert.equal(hamming_distance(-bit, -1n, width), by);
   }
-  // `-bit` has `by` trailing zeros and every higher bit set.
-  assert.equal(count_ones(-bit), 64n - by);
-  assert.equal(count_zeros(-bit), by);
-  assert.equal(trailing_zeros(-bit), by);
-  assert.equal(hamming_distance(-bit, -1n), by);
 }
-for (const move of [
-  shift_left, shift_right, shift_right_logical, rotate_left, rotate_right,
-]) {
-  for (const by of [low, -1n, 64n, high]) {
-    assert.throws(() => move(1n, by), {
-      message: "shift count must be between 0 and 63",
-    });
+for (const invalid of [-wide, -1n]) {
+  for (const attempt of [
+    () => shift_left(1n, invalid),
+    () => shift_right(1n, invalid),
+    () => shift_right_logical(1n, 8n, invalid),
+    () => shift_right_logical(1n, invalid, 0n),
+    () => rotate_left(0n, invalid, 0n),
+    () => count_ones(0n, invalid),
+  ]) {
+    assert.throws(attempt, { message: "shift count or bit width cannot be negative" });
   }
 }
 
-// Ties go to the even significand, in either direction.
+// Only the explicit conversion rounds, including ties in both directions.
 assert.equal(halved(2n ** 53n + 1n), 2 ** 52);
 assert.equal(halved(2n ** 53n + 3n), 2 ** 52 + 2);
-
-// The upper endpoint rounds up to 2^63 as a Float. Its predecessor among
-// Floats still fits, as does the lower endpoint, exactly.
 assert.equal(halved(high), 2 ** 62);
+assert.equal(halved(wide), 2 ** 255);
+assert.equal(halved(10n ** 400n), Infinity);
 for (const convert of [nearest, down, up, whole_part]) {
-  assert.equal(convert(-0), 0n);
-  assert.equal(convert(-(2 ** 63)), low);
-  assert.equal(convert(2 ** 63 - 1024), high - 1023n);
-  for (const x of [2 ** 63, -(2 ** 63) - 2048, Infinity, -Infinity, NaN]) {
+  for (const x of [-0, 2 ** 63, -(2 ** 63) - 2048, 1e300, -Number.MAX_VALUE]) {
+    assert.equal(convert(x), BigInt(x));
+  }
+  for (const x of [Infinity, -Infinity, NaN]) {
     assert.throws(() => convert(x), { message: `cannot convert ${x} to an Int` });
   }
 }

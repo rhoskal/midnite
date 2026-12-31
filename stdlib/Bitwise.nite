@@ -1,13 +1,14 @@
-## Operations on the 64 bits of an `Int`.
+## Operations on integers and on words of an explicit width.
 ##
-## Write `import Bitwise` to use these functions. The bits are those of a
-## signed integer in two's complement: the leftmost bit is the sign, and
-## `-1` has every bit set.
+## Write `import Bitwise` to use these functions. An `Int` has as many
+## bits as it needs. In two's complement the bits to the left are all
+## zeros for a nonnegative integer and all ones for a negative integer.
 ##
-## A shift discards the bits that pass either end. A rotation brings them
-## back at the other end. Both take a count `~by` from `0` through `63`.
-## Zero leaves the number unchanged. A count outside that range stops the
-## program.
+## Functions with `~width` use only that many low bits and treat them
+## as an unsigned word. For example, the low eight bits of `-1` are
+## `255`. A width of zero selects no bits. A negative width or shift
+## count stops the program. A large left shift or wide word can exhaust
+## available memory.
 module Bitwise exposing
     ( band
     , bnot
@@ -50,7 +51,7 @@ foreign fun bor(n : Int, ~mask : Int) : Int
 foreign fun bxor(n : Int, ~mask : Int) : Int
 
 
-## Every bit of `n` inverted, including the sign bit (bitwise NOT).
+## Every bit of `n` inverted. This gives `-n - 1`.
 ##
 ## ```
 ## Bitwise.bnot(0) == -1
@@ -59,144 +60,176 @@ foreign fun bxor(n : Int, ~mask : Int) : Int
 foreign fun bnot(n : Int) : Int
 
 
-## Shift the bits of `n` to the left, filling with zeros on the right.
+## Shift left, filling with zeros on the right. No high bits are lost.
 ##
 ## ```
 ## Bitwise.shift_left(0b101, ~by = 2) == 0b10100
-## Bitwise.shift_left(1, ~by = 63) == -0x8000_0000_0000_0000
-## Bitwise.shift_left(-0x8000_0000_0000_0000, ~by = 1) == 0
+## Bitwise.shift_left(1, ~by = 64) == 18446744073709551616
 ## ```
 foreign fun shift_left(n : Int, ~by : Int) : Int
 
 
-## Shift the bits of `n` to the right, filling with copies of the sign bit.
-## A negative number stays negative.
+## Shift right, filling with copies of the sign bit. A negative number
+## stays negative.
 ##
 ## ```
 ## Bitwise.shift_right(-3, ~by = 1) == -2
-## Bitwise.shift_right(-1, ~by = 1) == -1
+## Bitwise.shift_right(-1, ~by = 100) == -1
 ## ```
 foreign fun shift_right(n : Int, ~by : Int) : Int
 
 
-## Shift the bits of `n` to the right, filling with zeros even for a negative
-## number.
-##
-## ```
-## Bitwise.shift_right_logical(-1, ~by = 1) == 0x7FFF_FFFF_FFFF_FFFF
-## Bitwise.shift_right_logical(-1, ~by = 0) == -1
-## ```
-foreign fun shift_right_logical(n : Int, ~by : Int) : Int
+# Remove the high part rather than building a width-bit mask even when
+# the input is a small positive number.
+fun low_bits(n : Int, ~width : Int) : Int =
+    let
+        high = shift_right(n, ~by = width)
+    in
+    n - shift_left(high, ~by = width)
 
 
-## Rotate the bits of `n` to the left, wrapping the leftmost bits around
-## to the right.
+## Shift the low `width` bits right, filling with zeros. Shifting by the
+## full width or more gives zero.
 ##
 ## ```
-## Bitwise.rotate_left(0x1200_0000_0000_0034, ~by = 8) == 0x3412
-## Bitwise.rotate_left(-0x8000_0000_0000_0000, ~by = 1) == 1
-## Bitwise.rotate_left(42, ~by = 0) == 42
+## Bitwise.shift_right_logical(-1, ~width = 8, ~by = 1) == 127
+## Bitwise.shift_right_logical(-1, ~width = 8, ~by = 0) == 255
+## Bitwise.shift_right_logical(0x1FF, ~width = 8, ~by = 8) == 0
 ## ```
-fun rotate_left(n : Int, ~by : Int) : Int =
-    if by == 0 then
-        n
+fun shift_right_logical(n : Int, ~width : Int, ~by : Int) : Int =
+    # Shift first so only the remaining bits need storage.
+    if width >= 0 and by >= width then
+        0
+    else
+        shift_right(n, ~by)
+        |> low_bits(~width = width - by)
+
+
+## Rotate the low `width` bits left, wrapping outgoing bits around to
+## the right. A negative count rotates right.
+##
+## ```
+## Bitwise.rotate_left(0x81, ~width = 8, ~by = 1) == 3
+## Bitwise.rotate_left(-1, ~width = 8, ~by = 8) == 255
+## Bitwise.rotate_left(1, ~width = 8, ~by = -1) == 0x80
+## ```
+fun rotate_left(n : Int, ~width : Int, ~by : Int) : Int =
+    if width == 0 then
+        0
     else
         let
-            shifted = shift_left(n, ~by)
-            wrapped = shift_right_logical(n, ~by = 64 - by)
+            word = low_bits(n, ~width)
+            move = by mod width
+            split = width - move
+            wrapped = shift_right(word, ~by = split)
+            shifted =
+                low_bits(word, ~width = split)
+                |> shift_left(~by = move)
         in
         bor(shifted, ~mask = wrapped)
 
 
-## Rotate the bits of `n` to the right, wrapping the rightmost bits around
-## to the left.
+## Rotate the low `width` bits right, wrapping outgoing bits around to
+## the left. A negative count rotates left.
 ##
 ## ```
-## Bitwise.rotate_right(0x3412, ~by = 8) == 0x1200_0000_0000_0034
-## Bitwise.rotate_right(1, ~by = 1) == -0x8000_0000_0000_0000
-## 11 |> Bitwise.rotate_left(~by = 63) |> Bitwise.rotate_right(~by = 63) == 11
+## Bitwise.rotate_right(3, ~width = 8, ~by = 1) == 0x81
+## Bitwise.rotate_right(1, ~width = 65, ~by = 1) == 2 ^ 64
+## Bitwise.rotate_right(1, ~width = 0, ~by = 1) == 0
 ## ```
-fun rotate_right(n : Int, ~by : Int) : Int =
-    if by == 0 then
-        n
+fun rotate_right(n : Int, ~width : Int, ~by : Int) : Int =
+    rotate_left(n, ~width, ~by = -by)
+
+
+## The number of ones among the low `width` bits (the Hamming weight).
+##
+## ```
+## Bitwise.count_ones(0b1011, ~width = 4) == 3
+## Bitwise.count_ones(-1, ~width = 128) == 128
+## ```
+fun count_ones(n : Int, ~width : Int) : Int =
+    # For negative n count the zeros instead of materialising the sign bits.
+    let
+        bits =
+            if n < 0 then
+                bnot(n)
+            else
+                n
+        count =
+            low_bits(bits, ~width)
+            |> count_ones_from(~count = 0)
+    in
+    if n < 0 then
+        width - count
     else
-        let
-            shifted = shift_right_logical(n, ~by)
-            wrapped = shift_left(n, ~by = 64 - by)
-        in
-        bor(shifted, ~mask = wrapped)
+        count
 
 
-## The number of bits set in `n` (its Hamming weight). The sign bit counts.
-##
-## ```
-## Bitwise.count_ones(0b1011) == 3
-## Bitwise.count_ones(0) == 0
-## Bitwise.count_ones(-1) == 64
-## ```
-fun count_ones(n : Int) : Int =
-    count_ones_from(n, ~count = 0)
-
-
+# Clear the lowest set bit on each turn.
 fun count_ones_from(n : Int, ~count : Int) : Int =
     if n == 0 then
         count
     else
-        let
-            low_bit = band(n, ~mask = 1)
-        in
-        n
-        |> shift_right_logical(~by = 1)
-        |> count_ones_from(~count = count + low_bit)
+        band(n, ~mask = n - 1)
+        |> count_ones_from(~count = count + 1)
 
 
-## The number of zeros among all 64 bits of `n`.
+## The number of zeros among the low `width` bits.
 ##
 ## ```
-## Bitwise.count_zeros(0b101100) == 61
-## Bitwise.count_zeros(0) == 64
-## Bitwise.count_zeros(-1) == 0
+## Bitwise.count_zeros(0b101100, ~width = 8) == 5
+## Bitwise.count_zeros(-1, ~width = 8) == 0
 ## ```
-fun count_zeros(n : Int) : Int =
-    64 - count_ones(n)
+fun count_zeros(n : Int, ~width : Int) : Int =
+    width - count_ones(n, ~width)
 
 
-## The number of consecutive zeros starting at the sign bit of `n`.
-## A negative `Int` has no leading zeros.
+## Consecutive zeros from the left of the word. A zero word gives `width`.
 ##
 ## ```
-## Bitwise.leading_zeros(0b101100) == 58
-## Bitwise.leading_zeros(0) == 64
-## Bitwise.leading_zeros(-1) == 0
+## Bitwise.leading_zeros(0b101100, ~width = 8) == 2
+## Bitwise.leading_zeros(0, ~width = 8) == 8
+## Bitwise.leading_zeros(-255, ~width = 8) == 7
 ## ```
-fun leading_zeros(n : Int) : Int =
-    if n == 0 then
-        64
+fun leading_zeros(n : Int, ~width : Int) : Int =
+    # A word extending into the ones of a negative integer starts with a one.
+    if width > 0 and shift_right(n, ~by = width - 1) == -1 then
+        0
     else
-        leading_zeros_from(n, ~count = 0)
+        low_bits(n, ~width)
+        |> leading_zeros_from(~remaining = width)
 
 
-fun leading_zeros_from(n : Int, ~count : Int) : Int =
-    if n < 0 then
-        count
+fun leading_zeros_from(n : Int, ~remaining : Int) : Int =
+    if n == 0 then
+        remaining
     else
         n
-        |> shift_left(~by = 1)
-        |> leading_zeros_from(~count = count + 1)
+        |> shift_right(~by = 1)
+        |> leading_zeros_from(~remaining = remaining - 1)
 
 
-## The number of consecutive zeros starting at the rightmost bit of `n`.
+## Consecutive zeros from the right of the word. A zero word gives `width`.
 ##
 ## ```
-## Bitwise.trailing_zeros(0b101100) == 2
-## Bitwise.trailing_zeros(0) == 64
-## Bitwise.trailing_zeros(-8) == 3
+## Bitwise.trailing_zeros(0b101100, ~width = 8) == 2
+## Bitwise.trailing_zeros(0x100, ~width = 8) == 8
+## Bitwise.trailing_zeros(-8, ~width = 8) == 3
 ## ```
-fun trailing_zeros(n : Int) : Int =
-    if n == 0 then
-        64
+fun trailing_zeros(n : Int, ~width : Int) : Int =
+    # Negation preserves the position of the lowest set bit.
+    let
+        magnitude =
+            if n < 0 then
+                -n
+            else
+                n
+        word = low_bits(magnitude, ~width)
+    in
+    if word == 0 then
+        width
     else
-        trailing_zeros_from(n, ~count = 0)
+        trailing_zeros_from(word, ~count = 0)
 
 
 fun trailing_zeros_from(n : Int, ~count : Int) : Int =
@@ -204,18 +237,18 @@ fun trailing_zeros_from(n : Int, ~count : Int) : Int =
         count
     else
         n
-        |> shift_right_logical(~by = 1)
+        |> shift_right(~by = 1)
         |> trailing_zeros_from(~count = count + 1)
 
 
-## The number of bit positions where `left` and `right` differ.
+## How many of the low `width` bits differ between `left` and `right`.
 ##
 ## ```
-## Bitwise.hamming_distance(0b1100, 0b1010) == 2
-## Bitwise.hamming_distance(42, 42) == 0
-## Bitwise.hamming_distance(0, -1) == 64
+## Bitwise.hamming_distance(0b1100, 0b1010, ~width = 4) == 2
+## Bitwise.hamming_distance(0, -1, ~width = 8) == 8
+## Bitwise.hamming_distance(0x100, 0, ~width = 8) == 0
 ## ```
-fun hamming_distance(left : Int, right : Int) : Int =
+fun hamming_distance(left : Int, right : Int, ~width : Int) : Int =
     left
     |> bxor(~mask = right)
-    |> count_ones()
+    |> count_ones(~width)

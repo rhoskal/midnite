@@ -17,7 +17,7 @@ type value =
 and handlers = (Core.id * value) list list
 
 let rec show = function
-  | Scalar (Int n) -> Int64.to_string n
+  | Scalar (Int n) -> Z.to_string n
   | Scalar (Float n) -> string_of_float n
   | Scalar (Char c) -> Printf.sprintf "U+%04X" (Uchar.to_int c)
   | Scalar (String s) -> Printf.sprintf "%S" s
@@ -68,25 +68,30 @@ let truth = function
   | Data ((None, "False"), []) -> false
   | _ -> failwith "expected Bool"
 
+(* Z.pow takes a machine-sized exponent. Handle the bases whose answer
+   stays small for arbitrarily large exponents before that boundary. *)
+let power base exponent =
+  if Z.sign exponent < 0 then failwith "negative exponent"
+  else if Z.equal exponent Z.zero then Z.one
+  else if Z.equal base Z.zero || Z.equal base Z.one then base
+  else if Z.equal base Z.minus_one then
+    if Z.is_odd exponent then Z.minus_one else Z.one
+  else if Z.fits_int exponent then Z.pow base (Z.to_int exponent)
+  else failwith "power too large for the test evaluator"
+
 let integer (op : Ast.binary_op) a b =
-  let checked n overflow =
-    if overflow then failwith "integer overflow";
-    Scalar (Int n)
-  in
+  let number n = Scalar (Int n) in
   match op with
-  | Add ->
-      let n = Int64.add a b in
-      checked n (n < a <> (b < 0L))
-  | Sub ->
-      let n = Int64.sub a b in
-      checked n (n > a <> (b < 0L))
-  | Mul ->
-      let n = Int64.mul a b in
-      checked n
-        ((a = -1L && b = Int64.min_int) || (a <> 0L && Int64.div n a <> b))
-  | Mod ->
-      let n = Int64.rem a b in
-      Scalar (Int (if n <> 0L && n < 0L <> (b < 0L) then Int64.add n b else n))
+  | Add -> number (Z.add a b)
+  | Sub -> number (Z.sub a b)
+  | Mul -> number (Z.mul a b)
+  | Div -> number (Z.fdiv a b)
+  | Mod -> number Z.(a - (b * fdiv a b))
+  | Pow -> number (power a b)
+  | Lt -> bool (Z.lt a b)
+  | LtEq -> bool (Z.leq a b)
+  | Gt -> bool (Z.gt a b)
+  | GtEq -> bool (Z.geq a b)
   | _ -> failwith ("unsupported integer operator " ^ Ast.binary_op_symbol op)
 
 let scalar_equal a b =
@@ -190,7 +195,9 @@ let run (program : Type_checker.program) =
           (fun _ -> function
             | [ Scalar (Int x); Scalar (Int y) ] ->
                 let tag =
-                  if x < y then "Less" else if x > y then "Greater" else "Equal"
+                  if Z.lt x y then "Less"
+                  else if Z.gt x y then "Greater"
+                  else "Equal"
                 in
                 Data ((Some "Order", tag), [])
             | _ -> failwith "unsupported primitive order")
@@ -310,9 +317,10 @@ let run (program : Type_checker.program) =
     match op with
     | Atom x -> operand !frame x
     | Unary (Not, a) -> bool (not (truth (at a)))
-    | Unary (Negate, a) ->
-        integer Sub 0L
-          (match at a with Scalar (Int n) -> n | _ -> failwith "expected Int")
+    | Unary (Negate, a) -> (
+        match at a with
+        | Scalar (Int n) -> Scalar (Int (Z.neg n))
+        | _ -> failwith "expected Int")
     | Unary (NegateFloat, _) -> failwith "unsupported float arithmetic"
     | Binary (op, a, b, None) -> binary op (at a) (at b)
     | Bind_evidence use -> reference !frame use

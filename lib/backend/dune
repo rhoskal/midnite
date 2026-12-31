@@ -21,4 +21,4 @@
  (name backend)
  (modules
   (:standard \ make_case_tables))
- (libraries common frontend semantics))
+ (libraries common frontend semantics zarith))

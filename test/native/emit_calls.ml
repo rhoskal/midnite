@@ -37,6 +37,9 @@ let name out n =
   | None -> id n
 
 let integer n =
+  if not (Z.fits_int64 n) then
+    failwith "literal outside the native fixture's 64-bit range";
+  let n = Z.to_int64 n in
   if n = Int64.min_int then "INT64_MIN" else Printf.sprintf "INT64_C(%Ld)" n
 
 let operand out = function

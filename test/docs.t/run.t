@@ -407,32 +407,32 @@ are, and one that stops the program says why.
   midnite: 5 of the 9 examples of documented/Sums.nite are not `True`
   [1]
 
-An example that overflows stops only itself. The next example shows the
-exact decimal values on both sides of the comparison.
+A failed assertion stops only its own example. The next example shows
+both exact decimal values even beyond a machine word.
 
   $ cat > Limits.nite <<'EOF'
   > module Limits exposing (next)
   > ## Add one.
   > ##
   > ## ```
-  > ## Limits.next(9223372036854775807) == 0
-  > ## Limits.next(9007199254740992) == 9007199254740992
+  > ## Limits.next(-1) == 0
+  > ## Limits.next(18446744073709551616) == 18446744073709551616
   > ## ```
-  > fun next(n) = n + 1
+  > fun next(n) = let assert n >= 0 in n + 1
   > EOF
   $ midnite test Limits.nite
-  Limits.nite:5:4: error: this example stops the program: integer overflow
+  Limits.nite:5:4: error: this example stops the program: assertion failed at Limits.nite:8:26: n >= 0
   
-   5 | ## Limits.next(9223372036854775807) == 0
-     |    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   5 | ## Limits.next(-1) == 0
+     |    ^^^^^^^^^^^^^^^^^^^^
   
   Limits.nite:6:4: error: this example is `False`
   
-   6 | ## Limits.next(9007199254740992) == 9007199254740992
-     |    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   6 | ## Limits.next(18446744073709551616) == 18446744073709551616
+     |    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
   
-  left:  9007199254740993
-  right: 9007199254740992
+  left:  18446744073709551617
+  right: 18446744073709551616
   
   midnite: 2 of the 2 examples of Limits.nite are not `True`
   [1]

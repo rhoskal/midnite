@@ -18,7 +18,7 @@ failure with `<-`.
 - `describe`: Show a source position for a syntax error or a path from `$` for a reader error. Quote keys that could look like paths.
 - `expected`: Fail a custom reader. Give the words after "expected". The enclosing readers supply the path.
 - `fields`: Check once that a value is an object before reading its fields.
-- `int`: Read a signed 64-bit integer. Don't round or accept fractions, exponents or strings, even when they denote whole numbers.
+- `int`: Read an integer exactly. Don't round or accept fractions, exponents or strings, even when they denote whole numbers.
 - `nullable`: Read `null` as `None` and pass any other value to `read`.
 - `optional`: Only an absent key gives `None`. A present `null` goes to `read`. Pass a reader that uses `nullable` to accept both absence and `null`.
 - `parse`: Check the whole document with `Json.parse`. Only then call `read` on the top-level value. A syntax error anywhere takes precedence.
@@ -157,15 +157,14 @@ Json.Decode.fields(Json.Array([])) == Json.Decode.expected("an object")
 fun int(value : Json.Value) : Result<Int, Error>
 ```
 
-Read a signed 64-bit integer. Don't round or accept fractions,
+Read an integer exactly. Don't round or accept fractions,
 exponents or strings, even when they denote whole numbers.
 
 ```
-Json.Decode.parse("-9223372036854775808", Json.Decode.int) == Ok(-9223372036854775808)
-Json.Decode.parse("9223372036854775807", Json.Decode.int) == Ok(9223372036854775807)
-Json.Decode.parse("9223372036854775808", Json.Decode.int) == Json.Decode.expected("a signed 64-bit integer")
-Json.Decode.parse("1.0", Json.Decode.int) == Json.Decode.expected("a signed 64-bit integer")
-Json.Decode.parse("1e0", Json.Decode.int) == Json.Decode.expected("a signed 64-bit integer")
+Json.Decode.parse("-9223372036854775809", Json.Decode.int) == Ok(-9223372036854775809)
+Json.Decode.parse("18446744073709551616", Json.Decode.int) == Ok(2 ^ 64)
+Json.Decode.parse("1.0", Json.Decode.int) == Json.Decode.expected("an integer")
+Json.Decode.parse("1e0", Json.Decode.int) == Json.Decode.expected("an integer")
 ```
 
 ## `nullable`
@@ -207,7 +206,7 @@ the top-level value. A syntax error anywhere takes precedence.
 
 ```
 Json.Decode.parse("42", Json.Decode.int) == Ok(42)
-Json.Decode.parse("\"42\"", Json.Decode.int) == Json.Decode.expected("a signed 64-bit integer")
+Json.Decode.parse("\"42\"", Json.Decode.int) == Json.Decode.expected("an integer")
 ```
 
 ## `required`

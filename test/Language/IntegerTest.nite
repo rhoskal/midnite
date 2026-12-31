@@ -1,0 +1,88 @@
+module Language.IntegerTest exposing
+    ( adjacent
+    , arithmetic
+    , division
+    , patterns
+    , powers
+    )
+
+import Test
+
+
+wide = 0x1_0000_0000_0000_0001
+
+
+fun adjacent() =
+    let
+        a = 2 ^ 53
+        b = 2 ^ 64
+    in
+    [a < a + 1, b < wide, -wide < -b, [wide] /= [b]]
+    |> Test.equal(~expected = [True, True, True, True])
+
+
+fun arithmetic() =
+    let
+        square = wide * wide
+    in
+    [wide, square, (square + 1) - square, 0 - -wide, -(-9223372036854775808)]
+    |> Test.equal(
+        ~expected =
+            [ 18446744073709551617
+            , 340282366920938463500268095579187314689
+            , 1
+            , wide
+            , 9223372036854775808
+            ]
+    )
+
+
+fun division() =
+    let
+        fun parts(a, b) =
+            Pair(a div b, a mod b)
+
+        n = 3 * wide + 2
+    in
+    [parts(n, wide), parts(-n, wide), parts(n, -wide), parts(-n, -wide), parts(-n, -1)]
+    |> Test.equal(
+        ~expected =
+            [ Pair(3, 2)
+            , Pair(-4, wide - 2)
+            , Pair(-4, 2 - wide)
+            , Pair(3, -2)
+            , Pair(n, 0)
+            ]
+    )
+
+
+fun patterns() =
+    let
+        fun label(n) =
+            match n with
+            | 18446744073709551616 -> 1
+            | 0o2_000_000_000_000_000_000_001 -> 2
+            | -0x1_0000_0000_0000_0001 -> 3
+            | _ -> 4
+            end
+    in
+    [ label(2 ^ 64)
+    , label(0b1_00000000_00000000_00000000_00000000_00000000_00000000_00000000_00000001)
+    , label(-18446744073709551617)
+    , label(wide + 1)
+    ]
+    |> Test.equal(~expected = [1, 2, 3, 4])
+
+
+fun powers() =
+    [ 0 ^ 0
+    , -2 ^ 64
+    , (-2) ^ 64
+    , -9223372036854775808 ^ 0
+    , 0 ^ wide
+    , 1 ^ wide
+    , (-1) ^ wide
+    , (-1) ^ (wide + 1)
+    , (10 ^ 400 + 1) mod 10
+    ]
+    |> Test.equal(~expected = [1, 1 - wide, wide - 1, -1, 0, 1, -1, 1, 1])

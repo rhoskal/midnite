@@ -1,7 +1,7 @@
 (library
  (name native)
  (modules fixture slots emit_calls)
- (libraries common frontend semantics standard_library))
+ (libraries common frontend semantics standard_library zarith))
 
 (executable
  (name emit)

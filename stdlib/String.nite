@@ -194,14 +194,13 @@ foreign fun to_upper(text : String) : String
 foreign fun to_lower(text : String) : String
 
 
-## The `Int` that the text writes, or `None` if the number does not fit or
-## the text is not a number. A `-` or none, then one decimal digit or more,
-## and nothing else.
+## Read an optional `-` followed by one or more decimal digits. Return
+## `None` for any other spelling. No digits are rounded or discarded.
 ##
 ## ```
 ## String.to_int("42") == Some(42)
 ## String.to_int("-7") == Some(-7)
-## String.to_int("9223372036854775808") == None
+## String.to_int("9223372036854775808") == Some(9223372036854775808)
 ## String.to_int("4.2") == None
 ## String.to_int("") == None
 ## ```
@@ -212,7 +211,7 @@ fun to_int(text : String) : Option<Int> =
         None
 
 
-## Whether the text writes an `Int`, and one that an `Int` holds.
+## Whether the text writes an `Int` in decimal.
 foreign fun int?(text : String) : Bool
 
 
@@ -278,7 +277,10 @@ foreign fun ends_with?(text : String, ~suffix : String) : Bool
 ## String.repeat("ab", ~times = 0) == ""
 ## ```
 fun repeat(text : String, ~times : Int) : String =
-    repeat_onto(text, ~times, ~repeated = "")
+    if text == "" then
+        ""
+    else
+        repeat_onto(text, ~times, ~repeated = "")
 
 
 fun repeat_onto(text : String, ~times : Int, ~repeated : String) : String =

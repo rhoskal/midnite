@@ -8,7 +8,7 @@ int64_t sum_to(int64_t, int64_t);
 
 _Noreturn void overflow(void)
 {
-    fputs("runtime error: integer overflow\n", stderr);
+    fputs("native fixture: result outside int64_t\n", stderr);
     exit(1);
 }
 

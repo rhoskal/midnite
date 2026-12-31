@@ -9,8 +9,7 @@ let name parameters = function
 
 let value parameters = function
   | Read n -> name parameters n
-  | Literal (Int n) when n = Int64.min_int -> "INT64_MIN"
-  | Literal (Int n) -> Printf.sprintf "INT64_C(%Ld)" n
+  | Literal (Int n) -> Emit_calls.integer n
   | _ -> failwith "unsupported operand"
 
 let atom parameters a = value parameters a.node

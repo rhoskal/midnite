@@ -125,7 +125,7 @@ static inline int64_t checked(Arithmetic op, Kind left, int64_t a, Kind right, i
     int64_t result;
     if (op == ADD ? __builtin_add_overflow(a, b, &result)
                   : __builtin_sub_overflow(a, b, &result)) {
-        fputs("runtime error: integer overflow\n", stderr);
+        fputs("native fixture: result outside int64_t\n", stderr);
         exit(1);
     }
     return result;

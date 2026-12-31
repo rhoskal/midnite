@@ -2063,7 +2063,8 @@ let counterpart (op : Ast.binary_op) : Ast.binary_op option =
 (* How to turn [expr], an Int, into a Float. *)
 let to_float_advice (expr : Ast.expr) =
   match expr.node with
-  | Int n -> Printf.sprintf "write this number as `%Ld.0`" n
+  | Int n when Z.numbits n.value <= 53 ->
+      Printf.sprintf "write this number as `%s.0`" (Z.to_string n.value)
   | _ -> "convert this Int with `Int.to_float(…)`"
 
 (* The characters of [text], which is UTF-8. *)
@@ -2735,7 +2736,7 @@ let needs_types name show ty variables =
 let rec short_expression (expr : Ast.expr) =
   let short = expr.location.span.stop - expr.location.span.start <= 24 in
   match expr.node with
-  | Int n -> Int64.to_string n
+  | Int n when short -> n.spelling
   | Char c when Uchar.to_int c <> Char.code '`' -> Token.char_literal c
   | String text when short && not (String.contains text '`') ->
       Token.string_literal text
@@ -4030,7 +4031,7 @@ let rec simplified env (pattern : Ast.pattern) : Coverage.pattern =
   | PatternWildcard | PatternName _ -> Anything
   | PatternQualified _ ->
       invalid_arg "Type_checker: a pattern that kept its module"
-  | PatternInt number -> Number number
+  | PatternInt number -> Number number.value
   | PatternString text -> Text text
   | PatternChar character -> Character character
   | PatternPrefix (text, _) -> Prefix text

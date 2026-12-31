@@ -40,6 +40,7 @@ ocamlPackages.buildDunePackage {
       lsp
       uucp
       yojson
+      zarith
     ])
     # File.publish needs CLONE_NOFOLLOW_ANY in sys/clonefile.h.
     ++ lib.optional stdenv.hostPlatform.isDarwin apple-sdk_15;

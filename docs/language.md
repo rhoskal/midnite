@@ -382,21 +382,17 @@ does above, but its entire definition can't be an `fn`. Use `fun` instead.
 
 ### Numbers
 
-An `Int` is a signed 64-bit integer from `-9223372036854775808` to
-`9223372036854775807`. **Every intermediate answer must fit.**
-`9223372036854775807 + 1 - 1` [stops](#failures-at-run-time) at the addition.
-Integers never wrap or silently lose precision: `2 ^ 53 + 1 == 2 ^ 53` is
-`False`.
+An `Int` is a signed integer of arbitrary precision. There is no largest
+or smallest `Int`. Intermediate results are exact too: `2 ^ 100 + 1 - 2 ^ 100`
+is `1`. Large integers cost time and space; a program that runs out of
+resources stops rather than rounding or wrapping the answer.
 
 - The prefixes `0b`, `0o` and `0x` are lowercase. Hexadecimal digits can
   use either case. `010` is ten. `_` can separate digits in any base.
   Bases affect spelling only: `0xFF` and `255` match the same value.
-- The minimum works in every base, including `-0x8000_0000_0000_0000`.
-  Its positive magnitude is valid only as the entire operand of prefix `-`
-  or after `-` in a pattern. `- 9_223_372_036_854_775_808` works;
-  `0 - 9223372036854775808` and `-(9223372036854775808)` don't.
-  Write `(-9223372036854775808) ^ 0` for `1`: without the parentheses the
-  positive base would have to fit first.
+- A high bit never implies a minus sign. `0xFFFF_FFFF_FFFF_FFFF` is
+  `18446744073709551615`, not `-1`. Put `-` before a number to negate it,
+  in any base. The pattern `-0x1_0000_0000_0000_0000` matches `-2 ^ 64`.
 - `Float` literals need digits on both sides of the point. An optional
   lowercase `e` takes an optional `-` and decimal digits, with no `+` or
   underscores in the exponent. Write `1.0e3`, not `1e3`. Literals round to
@@ -404,19 +400,20 @@ Integers never wrap or silently lose precision: `2 ^ 53 + 1 == 2 ^ 53` is
   nonzero literal to zero are errors.
 
 `Int` and `Float` never mix implicitly. [`Int.to_float`](library/Int.md)
-can lose precision. To convert back, choose [`Float.round`](library/Float.md)
-(halves away from zero), `floor`, `ceiling` or `truncate`. The rounded
-result must fit. On JavaScript the largest `Int` rounds to 2^63 as a
-`Float`, so it won't convert back.
+can lose precision or give an infinity. For example, `2 ^ 53 + 1` and
+`2 ^ 53` are different integers but convert to the same `Float`.
+To convert any finite `Float` back, choose [`Float.round`](library/Float.md)
+(halves away from zero), `floor`, `ceiling` or `truncate`.
 
 ### Reading a number
 
 Source literals and numbers in text have different rules.
 [`String.to_int` and `String.to_float`](library/String.md) read the whole
 text and return an `Option`. Neither skips whitespace or accepts `_`.
-`String.to_int` reads decimal only. `String.to_float` also accepts `"1"`,
-`"1e3"` and `"1E+3"`. Out-of-range integers, infinite results, `"Infinity"`
-and `"NaN"` give `None`. A very small number in text can round to zero.
+`String.to_int` reads decimal integers exactly, including a leading `-`
+if present. `String.to_float` also accepts `"1"`, `"1e3"` and `"1E+3"`.
+Infinite results, `"Infinity"` and `"NaN"` give `None`. A very small number
+in text can round to zero.
 
 ### Strings
 
@@ -538,32 +535,29 @@ left unless noted. Plain arithmetic is for `Int`, dotted arithmetic for
 adds only in the `else` branch. `match` and `handle` stop at `end`.
 
 - `div` rounds down. A nonzero `mod` has the divisor's sign: `-7 div 2`
-  is `-4` and `-7 mod 2` is `1`. For the smallest `Int`, `div -1`
-  overflows but `mod -1` gives `0`.
+  is `-4` and `-7 mod 2` is `1`. For any nonzero `b`,
+  `a == b * (a div b) + a mod b`.
 - `-1.5` negates a `Float` literal. Otherwise use `-.` for a `Float`, as
   in `-.x`. Powers bind more tightly: `-2 ^ 2` is `-4`, `(-2) ^ 2` is `4`.
-  `(-2) ^ 63` gives the smallest `Int`; `-2 ^ 63` overflows. `0 ^ 0` is `1`.
+  An integer exponent must be nonnegative. `0 ^ 0` is `1`.
 
 ### Bitwise
 
-`and`, `or` and `not` work on `Bool`. For the 64 bits of an `Int` in two's
-complement, `import Bitwise`. [Shifts](library/Bitwise.md) discard outgoing
-bits; `Bitwise.shift_left(1, ~by = 63)` sets the sign bit without overflow.
-`shift_right` fills with the sign bit, `shift_right_logical` with zeros.
+`and`, `or` and `not` work on `Bool`. For integers, `import Bitwise`.
+Think of two's complement with as many bits as needed: zeros extend to
+the left for nonnegative numbers, ones for negative numbers. A left shift
+loses no high bits: `Bitwise.shift_left(1, ~by = 100)` gives `2 ^ 100`.
+`Bitwise.shift_right(-3, ~by = 1)` gives `-2`.
 
-`Bitwise.rotate_left` and `Bitwise.rotate_right` wrap outgoing bits around
-to the other end. `Bitwise.rotate_right(1, ~by = 1)` sets the sign bit.
-Rotating the result left by one gives `1` again. Shifts and rotations
-both take `~by` from `0` through `63`. A count outside that range stops
-the program.
+For an unsigned word, specify how many low bits to use with `~width`.
+A width of zero selects no bits. For example:
 
-`Bitwise.count_ones(n)` and `Bitwise.count_zeros(n)` count ones and zeros
-across all 64 bits, including the sign bit. `Bitwise.leading_zeros(n)`
-counts consecutive zeros from the left, `Bitwise.trailing_zeros(n)` from
-the right. Both give `64` for `0`. A negative `Int` has no leading zeros.
-
-`Bitwise.hamming_distance(n, m)` counts the positions where the
-bits of `n` and `m` differ. For example, `-1` and `0` differ in all 64.
+- `Bitwise.shift_right_logical(-1, ~width = 8, ~by = 1)` gives `127`.
+  Shifting by the width or more gives zero.
+- `Bitwise.rotate_right(1, ~width = 8, ~by = 1)` gives `128`. Rotations
+  wrap around; a negative count rotates in the opposite direction.
+- `Bitwise.count_ones(-1, ~width = 8)` gives `8`. The other
+  [bit counts](library/Bitwise.md) and `hamming_distance` also take a width.
 
 ### Comparing
 
@@ -1322,8 +1316,9 @@ alone doesn't add the tables to the output.
 **experimental**. For a document of unknown shape, write `import Json`.
 `Json.parse(text)` gives a `Result<Json.Value, Json.Error>`. Objects keep
 member order and repeated names. Numbers keep their exact spelling, even
-outside the range of `Int` or `Float`. Write compact JSON with `Json.to_string`
-or indent it with `Json.pretty(value, ~indent = 2)`.
+when no `Float` represents them exactly. `Json.int` and `Json.Decode.int`
+write and read integers without rounding. Write compact JSON with
+`Json.to_string` or indent it with `Json.pretty(value, ~indent = 2)`.
 
 For a known shape, pass a reader to `Json.Decode.parse`. A reader is a
 pure function that takes a `Json.Value` and returns a `Result`. If you
@@ -2052,8 +2047,9 @@ actual:   "skipped"
 List, character and byte indices start at zero, as in `List.at`, `String.at`
 and `Bytes.at`. Constructor arguments are numbered from one. `…` marks
 omitted text or parts of a value. The search is bounded, so a very large or
-deep value may show only its outer shape. Long failure messages are
-shortened too.
+deep value may show only its outer shape. An integer too long to show in
+full can appear with just its sign and last digits. Long failure messages
+are shortened too.
 
 Values opaque to the test appear by type, not by constructor. To see
 why two durations differ, for instance, compare their public millisecond
@@ -2225,10 +2221,9 @@ before any examples.
 Unlike `None` or `Err`, these stop the program. A handler can't catch them:
 
 - a [failed assertion](#assertions);
-- integer overflow, including negating the smallest `Int`;
 - `div` or `mod` by zero, or `^` with a negative exponent;
-- a shift count outside `0` through `63`;
-- conversion to `Int` of a non-finite `Float` or a result outside the range.
+- a negative shift count or bit width;
+- conversion to `Int` of a non-finite `Float`.
 
 The first such failure in [evaluation order](#evaluation-order) stops the
 expression, even if its value is unused. `let unused = 1 div 0 in 2 ^ -1`
@@ -2237,7 +2232,7 @@ separate jobs or skip [cleanup](#waiting-and-cancellation).
 
 Floating-point arithmetic itself doesn't trap: `1.0 /. 0.0` is `Infinity`
 and `0.0 /. 0.0` is `NaN`. A program can also exhaust memory, the stack or
-the backend's maximum length for a `String` or `Bytes` value.
+the backend's maximum size for an `Int`, `String` or `Bytes` value.
 
 ## JavaScript output
 
@@ -2256,7 +2251,7 @@ passed.
 
 | Midnite | JavaScript caller |
 |---|---|
-| `Int` | In-range `bigint`, even for small integers, arguments inside data and callback results |
+| `Int` | `bigint`, even for small integers, arguments inside data and callback results |
 | `Float`, `Char` | `number` (a Unicode scalar number for `Char`) |
 | `Bool`, `String` | Boolean, string of whole Unicode characters |
 | `Bytes` | Opaque value. Pass it between Midnite functions from the same build; use `Bytes` in Midnite to construct or inspect it. |
@@ -2285,6 +2280,9 @@ use `midnite run` to supply the standard command-line host.
 - `midnite run` gives the program a 256 MB stack. A built module has its
   JavaScript caller's stack. Deeply nested expressions and data can hit
   that limit. Prefer a list literal over a long chain of `::` in source.
+- JavaScript engines limit the size of a `bigint`. A power or a left shift
+  can hit that limit even with small inputs. Bound sizes from untrusted
+  input before doing the work, including when reading long digit strings.
 - JavaScript limits string size in UTF-16 units, about 536 million on
   Node.js 24. Midnite still measures positions in characters. A printed
   `Float` can use JavaScript exponent notation like `1e+21`; in source

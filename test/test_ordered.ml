@@ -490,6 +490,8 @@ let () =
           test_case "a false assertion stops here" `Quick assertion_failure;
           test_case "execute evaluation tests with trimmed frames" `Quick
             (execute "Language/EvaluationTest.nite");
+          test_case "execute arbitrary-precision integer tests" `Quick
+            (execute "Language/IntegerTest.nite");
           test_case "execute equality tests with trimmed frames" `Quick
             (execute "Language/EqualityTest.nite");
           test_case "compare opaque keys after trimming the caller" `Quick

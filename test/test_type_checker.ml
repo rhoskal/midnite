@@ -1750,7 +1750,7 @@ let () =
             (accepts "Int" "main = 0x1F + -0x10 * 2");
           test_case "all four bases have one type" `Quick
             (accepts "Int" "main = 0b1111_0000 + 0o17 - 0xFF + 1");
-          test_case "the smallest Int in an expression and a pattern" `Quick
+          test_case "a negative Int in three bases" `Quick
             (accepts "Int"
                "main = match -9223372036854775808 with | \
                 -0x8000_0000_0000_0000 -> -0o1_000_000_000_000_000_000_000 | _ \
@@ -1763,6 +1763,16 @@ let () =
                "`+.` works on Floats; use `+` for Ints, or write this number \
                 as `16.0`"
                "main = 0x10 +. 1.0");
+          test_case "don't suggest a rounded or invalid Float literal" `Quick
+            (fun () ->
+              List.iter
+                (fun digits ->
+                  hints
+                    "`+.` works on Floats; use `+` for Ints, or convert this \
+                     Int with `Int.to_float(…)`"
+                    ("main = " ^ digits ^ " +. 1.0")
+                    ())
+                [ "9007199254740993"; String.make 400 '9' ]);
           test_case "float arithmetic" `Quick
             (accepts "Float" "main = 1.5 +. 2.0 *. 3.0 -. 4.0 /. 2.0 ^. 2.0");
           test_case "a Float with an exponent" `Quick
@@ -1997,14 +2007,14 @@ let () =
                  ("bnot", "(Int) -> Int");
                  ("shift_left", "(Int, Int) -> Int");
                  ("shift_right", "(Int, Int) -> Int");
-                 ("shift_right_logical", "(Int, Int) -> Int");
-                 ("rotate_left", "(Int, Int) -> Int");
-                 ("rotate_right", "(Int, Int) -> Int");
-                 ("count_ones", "(Int) -> Int");
-                 ("count_zeros", "(Int) -> Int");
-                 ("leading_zeros", "(Int) -> Int");
-                 ("trailing_zeros", "(Int) -> Int");
-                 ("hamming_distance", "(Int, Int) -> Int");
+                 ("shift_right_logical", "(Int, Int, Int) -> Int");
+                 ("rotate_left", "(Int, Int, Int) -> Int");
+                 ("rotate_right", "(Int, Int, Int) -> Int");
+                 ("count_ones", "(Int, Int) -> Int");
+                 ("count_zeros", "(Int, Int) -> Int");
+                 ("leading_zeros", "(Int, Int) -> Int");
+                 ("trailing_zeros", "(Int, Int) -> Int");
+                 ("hamming_distance", "(Int, Int, Int) -> Int");
                ]);
           test_case "a mask is named" `Quick
             (hints "write `~mask = …`"
@@ -2012,12 +2022,13 @@ let () =
           test_case "a shift count is named in a pipe too" `Quick
             (hints "write `~by = …`"
                "import Bitwise\nmain = 1 |> Bitwise.shift_left(2)");
-          test_case "a rotation takes the same named count as a shift" `Quick
-            (hints "write `~by = …`"
-               "import Bitwise\nmain = Bitwise.rotate_right(1, 8)");
+          test_case "a rotation requires a named width" `Quick
+            (hints "write `~width = …`"
+               "import Bitwise\nmain = Bitwise.rotate_right(1, 8, ~by = 2)");
           test_case "Hamming distance compares two peers" `Quick
             (accepts "Int"
-               "import Bitwise\nmain = Bitwise.hamming_distance(1, 2)");
+               "import Bitwise\n\
+                main = Bitwise.hamming_distance(1, 2, ~width = 8)");
           test_case "the complement of an Int, not a Bool" `Quick
             (rejects
                "2:21: argument 1 of `Bitwise.bnot` must be an Int, but this is \
@@ -8873,7 +8884,7 @@ main = 0|});
                "1:12: this `match` does not cover every case: nothing matches \
                 `2`"
                "fun f(n) = match n with | 0 -> 1 | 1 -> 2 end\nmain = 1");
-          test_case "the smallest Int that no branch matches" `Quick
+          test_case "the first nonnegative Int that no branch matches" `Quick
             (rejects
                "1:12: this `match` does not cover every case: nothing matches \
                 `0`"
@@ -8886,14 +8897,14 @@ main = 0|});
             (rejects "1:39: this branch can never be chosen"
                "fun f(n) = match n with | 0o17 -> 1 | 0b1111 -> 2 | _ -> 3 end\n\
                 main = 1");
-          test_case "the same minimum in two bases" `Quick
+          test_case "the same large negative integer in two bases" `Quick
             (rejects "3:3: this branch can never be chosen"
                "fun f(n) = match n with\n\
-                | -0x8000_0000_0000_0000 -> 1\n\
-                | - 9223372036854775808 -> 2\n\
+                | -0x1_0000_0000_0000_0001 -> 1\n\
+                | - 18446744073709551617 -> 2\n\
                 | _ -> 0 end\n\
                 main = 1");
-          test_case "the earlier minimum retains its source spelling" `Quick
+          test_case "the earlier integer retains its source spelling" `Quick
             (related "2:3" "-0x8000_0000_0000_0000"
                "matches exactly the same values"
                "fun f(n) = match n with\n\

@@ -17,13 +17,21 @@ effect Draw =
 end
 
 
-# xorshift64 (13, 7, 17). The all-zero state would repeat forever.
+sign = 2 ^ 63
+
+
+modulus = 2 * sign
+
+
+# xorshift64 (13, 7, 17). Only the right shift can move higher bits into
+# the word. Return the low 64 bits as a signed draw.
 fun advance(state) =
     let
         a = Bits.bxor(state, ~mask = Bits.shift_left(state, ~by = 13))
-        b = Bits.bxor(a, ~mask = Bits.shift_right_logical(a, ~by = 7))
+        b = Bits.bxor(a, ~mask = Bits.shift_right_logical(a, ~width = 64, ~by = 7))
+        next = Bits.bxor(b, ~mask = Bits.shift_left(b, ~by = 17))
     in
-    Bits.bxor(b, ~mask = Bits.shift_left(b, ~by = 17))
+    (next + sign) mod modulus - sign
 
 
 fun check(
@@ -33,6 +41,8 @@ fun check(
     ~count : Int
 ) : Test.Check<Table.Row<a, b>> =
     let
+        initial = seed mod modulus
+
         fun loop(state, ~index) =
             if index == count then
                 Test.Pass
@@ -52,12 +62,12 @@ fun check(
                 | failure -> failure
                 end
     in
-    if seed == 0 then
-        Test.Fail("use a nonzero seed")
+    if initial == 0 then
+        Test.Fail("use a seed with a nonzero low 64-bit word")
     else if count <= 0 then
         Test.Fail("generate at least one input")
     else
-        loop(seed, ~index = 0)
+        loop(initial, ~index = 0)
 
 
 # Try smaller valid inputs in order. Keep the first that also differs and

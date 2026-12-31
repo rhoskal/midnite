@@ -6,167 +6,7 @@ let parse source =
   | Ok expr -> expr
   | Error diagnostic -> fail diagnostic.message
 
-let test_basic () =
-  let expr = parse "42" in
-
-  match expr.node with
-  | Ast.Int n -> check int64 "value" 42L n
-  | _ -> fail "Expected Int Node"
-
-let test_zero () =
-  let expr = parse "0" in
-
-  match expr.node with
-  | Ast.Int n -> check int64 "value" 0L n
-  | _ -> fail "Expected Int 0"
-
-let test_addition () =
-  let expr = parse "1 + 2" in
-
-  match expr.node with
-  | Ast.Binary (Ast.Add, lhs, rhs) -> (
-      match (lhs.node, rhs.node) with
-      | Ast.Int l, Ast.Int r ->
-          check int64 "lhs operand" 1L l;
-          check int64 "rhs operand" 2L r
-      | _ -> fail "Expected Int operands")
-  | _ -> fail "Expected Add binary expression"
-
-let test_left_associativity () =
-  let expr = parse "1 + 2 + 3" in
-
-  match expr.node with
-  | Ast.Binary (Ast.Add, lhs, rhs) -> (
-      match rhs.node with
-      | Ast.Int 3L -> (
-          match lhs.node with
-          | Ast.Binary (Ast.Add, l, r) -> (
-              match (l.node, r.node) with
-              | Ast.Int 1L, Ast.Int 2L -> ()
-              | _ -> fail "Expected lhs to be (1 + 2)")
-          | _ -> fail "Expected lhs to be a binary expression")
-      | _ -> fail "Expected rhs operand to be 3")
-  | _ -> fail "Expected top-level Add binary expression"
-
-let test_precedence () =
-  let expr = parse "2 * 3 + 4" in
-
-  match expr.node with
-  | Ast.Binary (Ast.Add, lhs, rhs) -> (
-      match rhs.node with
-      | Ast.Int 4L -> (
-          match lhs.node with
-          | Ast.Binary (Ast.Mul, l, r) -> (
-              match (l.node, r.node) with
-              | Ast.Int 2L, Ast.Int 3L -> ()
-              | _ -> fail "Expected lhs to be (2 * 3)")
-          | _ -> fail "Expected lhs to be a multiplication")
-      | _ -> fail "Expected rhs operand to be 4")
-  | _ -> fail "Expected top-level Add expression"
-
-let test_parentheses_override_precedence () =
-  let expr = parse "(2 + 3) * 4" in
-
-  match expr.node with
-  | Ast.Binary (Ast.Mul, lhs, rhs) -> (
-      match rhs.node with
-      | Ast.Int 4L -> (
-          match lhs.node with
-          | Ast.Binary (Ast.Add, l, r) -> (
-              match (l.node, r.node) with
-              | Ast.Int 2L, Ast.Int 3L -> ()
-              | _ -> fail "Expected (2 + 3) inside parentheses")
-          | _ -> fail "Expected lhs to be an addition")
-      | _ -> fail "Expected rhs operand to be 4")
-  | _ -> fail "Expected top-level multiplication"
-
-let test_parentheses_single_value () =
-  let expr = parse "(42)" in
-
-  match expr.node with
-  | Ast.Int n -> check int64 "value" 42L n
-  | _ -> fail "Expected Int inside parentheses"
-
-let test_nested_parentheses () =
-  let expr = parse "((1 + 2))" in
-
-  match expr.node with
-  | Ast.Binary (Ast.Add, lhs, rhs) -> (
-      match (lhs.node, rhs.node) with
-      | Ast.Int 1L, Ast.Int 2L -> ()
-      | _ -> fail "Expected (1 + 2)")
-  | _ -> fail "Expected addition expression"
-
-let test_unary_minus_basic () =
-  let expr = parse "-5" in
-
-  match expr.node with
-  | Ast.Unary (Ast.Negate, inner) -> (
-      match inner.node with
-      | Ast.Int 5L -> ()
-      | _ -> fail "Expected inner Int 5")
-  | _ -> fail "Expected UnaryMinus"
-
-let test_double_unary_minus () =
-  let expr = parse "--5" in
-
-  match expr.node with
-  | Ast.Unary (Ast.Negate, inner) -> (
-      match inner.node with
-      | Ast.Unary (Ast.Negate, inner2) -> (
-          match inner2.node with Ast.Int 5L -> () | _ -> fail "Expected Int 5")
-      | _ -> fail "Expected nested UnaryMinus")
-  | _ -> fail "Expected UnaryMinus"
-
-let test_unary_with_addition () =
-  let expr = parse "-5 + 3" in
-
-  match expr.node with
-  | Ast.Binary (Ast.Add, lhs, rhs) -> (
-      match (lhs.node, rhs.node) with
-      | Ast.Unary (Ast.Negate, inner), Ast.Int 3L -> (
-          match inner.node with Ast.Int 5L -> () | _ -> fail "Expected Int 5")
-      | _ -> fail "Expected (-5) + 3")
-  | _ -> fail "Expected Add expression"
-
-let test_unary_precedence () =
-  let expr = parse "-3 * 4" in
-
-  match expr.node with
-  | Ast.Binary (Ast.Mul, lhs, rhs) -> (
-      match (lhs.node, rhs.node) with
-      | Ast.Unary (Ast.Negate, inner), Ast.Int 4L -> (
-          match inner.node with Ast.Int 3L -> () | _ -> fail "Expected Int 3")
-      | _ -> fail "Expected (-3) * 4")
-  | _ -> fail "Expected multiplication"
-
-let test_unary_parentheses () =
-  let expr = parse "-(1 + 2)" in
-
-  match expr.node with
-  | Ast.Unary (Ast.Negate, inner) -> (
-      match inner.node with
-      | Ast.Binary (Ast.Add, l, r) -> (
-          match (l.node, r.node) with
-          | Ast.Int 1L, Ast.Int 2L -> ()
-          | _ -> fail "Expected (1 + 2)")
-      | _ -> fail "Expected addition inside unary")
-  | _ -> fail "Expected UnaryMinus"
-
-let test_multiple_unary () =
-  let expr = parse "-2 * -3" in
-
-  match expr.node with
-  | Ast.Binary (Ast.Mul, lhs, rhs) -> (
-      match (lhs.node, rhs.node) with
-      | Ast.Unary (Ast.Negate, l), Ast.Unary (Ast.Negate, r) -> (
-          match (l.node, r.node) with
-          | Ast.Int 2L, Ast.Int 3L -> ()
-          | _ -> fail "Expected Ints inside unary")
-      | _ -> fail "Expected unary operands")
-  | _ -> fail "Expected multiplication"
-
-(* The remaining tests compare against a compact prefix notation, which keeps
+(* Compare against a compact prefix notation, which keeps
    the shape of a tree readable: [1 - 2 + 3] is [(+ (- 1 2) 3)]. *)
 
 let rec show_type (annotation : Ast.type_expr) =
@@ -188,7 +28,7 @@ let rec show_type (annotation : Ast.type_expr) =
 
 let rec show (expr : Ast.expr) =
   match expr.node with
-  | Ast.Int n -> Int64.to_string n
+  | Ast.Int n -> Z.to_string n.value
   | Ast.Float f -> Printf.sprintf "%F" f
   | Ast.String text -> Token.string_literal text
   | Ast.Char character -> Token.char_literal character
@@ -1045,36 +885,24 @@ let test_update_locations () =
       check (pair int int) "the new value" (24, 25) (span value.location)
   | _ -> fail "expected an update of one field"
 
-(* In every base, only a prefix minus with just these digits for its
-   operand can make the magnitude fit. Errors point at the digits alone. *)
-let test_smallest_int digits largest () =
-  let signed = "-" ^ digits in
-  let expr = parse signed in
-  check string signed "-9223372036854775808" (show expr);
-  check (pair int int) "including the sign"
-    (0, String.length signed)
-    (span expr.location);
-  parses_as "(match n [-9223372036854775808 -> 1])"
-    ("match n with | - " ^ digits ^ " -> 1 end")
-    ();
-  let rejected before after =
-    fails_with
-      (Printf.sprintf
-         "1:%d: the integer `%s` is too large; the largest Int is %s"
-         (String.length before + 1)
-         digits largest)
-      (before ^ digits ^ after)
-      ()
-  in
-  rejected "main = " "";
-  rejected "main = match n with | " " -> 1 end";
-  rejected "main = 0-" "";
-  rejected "main = -(" ")";
-  rejected "main = -." "";
-  rejected "main = -" " ^ 0";
-  rejected "main = -" " ^. 0.0";
-  rejected "main = -" "()";
-  rejected "main = -" ".field"
+let test_wide_integer digits () =
+  let source = "match -" ^ digits ^ " with | - " ^ digits ^ " -> 1 end" in
+  match (parse source).node with
+  | Ast.Match
+      {
+        subject = { node = Unary (Negate, { node = Int n; _ }); _ };
+        branches = [ { pattern = { node = PatternInt p; location }; _ } ];
+        _;
+      } ->
+      check string "magnitude" "18446744073709551617" (Z.to_string n.value);
+      check string "base, zeros and separators" digits n.spelling;
+      check string "signed pattern" "-18446744073709551617"
+        (Z.to_string p.value);
+      check string "pattern spelling" ("-" ^ digits) p.spelling;
+      let start, stop = span location in
+      check string "pattern includes the sign" ("- " ^ digits)
+        (String.sub source start (stop - start))
+  | _ -> fail "expected unary negation and a signed integer pattern"
 
 let test_pattern_locations () =
   let expr = parse "match x with | Some(-1) -> 2 end" in
@@ -1168,8 +996,8 @@ let () =
     [
       ( "literals",
         [
-          test_case "single integer" `Quick test_basic;
-          test_case "0" `Quick test_zero;
+          test_case "single integer" `Quick (parses_as "42" "42");
+          test_case "0" `Quick (parses_as "0" "0");
           test_case "an Int in hexadecimal" `Quick
             (parses_as "(+ 31 65535)" "0x1F + 0xFF_FF");
           test_case "a minus in front of an Int in hexadecimal" `Quick
@@ -1179,66 +1007,54 @@ let () =
           test_case "binary and octal in an expression" `Quick
             (parses_as "(+ (- (^ 2 2)) 8)" "-0b10 ^ 2 + 0o1_0");
         ] );
-      ( "the smallest Int",
+      ( "large integers",
         [
           test_case "decimal" `Quick
-            (test_smallest_int "9223372036854775808" "9223372036854775807");
+            (test_wide_integer "0018_446_744_073_709_551_617");
           test_case "binary" `Quick
-            (test_smallest_int
-               ("0b1" ^ String.make 63 '0')
-               ("0b" ^ String.make 63 '1'));
+            (test_wide_integer ("0b1" ^ String.make 63 '0' ^ "1"));
           test_case "octal" `Quick
-            (test_smallest_int "0o1_000_000_000_000_000_000_000"
-               "0o777777777777777777777");
+            (test_wide_integer "0o2_000_000_000_000_000_000_001");
           test_case "hexadecimal" `Quick
-            (test_smallest_int "0x8000_0000_0000_0000" "0x7FFFFFFFFFFFFFFF");
+            (test_wide_integer "0x1_0000_0000_0000_0001");
           test_case "a comment, leading zeros and separators" `Quick
-            (parses_as "(+ -9223372036854775808 1)"
+            (parses_as "(+ (- 9223372036854775808) 1)"
                "- # sign\n  00_9_223_372_036_854_775_808 + 1");
           test_case "parentheses around the signed base" `Quick
-            (parses_as "(^ -9223372036854775808 0)" "(-9223372036854775808) ^ 0");
+            (parses_as "(^ (- 9223372036854775808) 0)"
+               "(-9223372036854775808) ^ 0");
+          test_case "a power binds tighter than the minus" `Quick
+            (parses_as "(- (^ 9223372036854775808 0))"
+               "-9223372036854775808 ^ 0");
           test_case "a second minus still negates" `Quick
-            (parses_as "(- -9223372036854775808)" "--9223372036854775808");
+            (parses_as "(- (- 9223372036854775808))" "--9223372036854775808");
           test_case "a minus after a comparison" `Quick
-            (parses_as "(< n -9223372036854775808)" "n<-0x8000000000000000");
-          test_case "a power suggests grouping the signed base" `Quick
-            (hints
-               "a power binds more tightly than `-`; write \
-                `(-0x8000_0000_0000_0000) ^ …` to use the smallest Int as the \
-                base"
-               "main = -0x8000_0000_0000_0000 ^ 0");
-          test_case "one below the minimum" `Quick
-            (fails_with
-               "1:9: the integer `9223372036854775809` is too large; the \
-                largest Int is 9223372036854775807"
-               "main = -9223372036854775809");
-          test_case "a larger magnitude in a negative pattern" `Quick
-            (fails_with
-               "1:24: the integer `0xFFFF_FFFF_FFFF_FFFF` is too large; the \
-                largest Int is 0x7FFFFFFFFFFFFFFF"
-               "main = match n with | -0xFFFF_FFFF_FFFF_FFFF -> 0 end");
+            (parses_as "(< n (- 9223372036854775808))" "n<-0x8000000000000000");
         ] );
-      ("binary operators", [ test_case "1 + 2" `Quick test_addition ]);
-      ( "associativity",
-        [ test_case "1 + 2 + 3 (lhs assoc)" `Quick test_left_associativity ] );
-      ( "precedence",
-        [ test_case "2 * 3 + 4 (precedence)" `Quick test_precedence ] );
-      ( "parentheses",
+      ( "integer expressions",
         [
+          test_case "addition" `Quick (parses_as "(+ 1 2)" "1 + 2");
+          test_case "left associative" `Quick
+            (parses_as "(+ (+ 1 2) 3)" "1 + 2 + 3");
+          test_case "precedence" `Quick (parses_as "(+ (* 2 3) 4)" "2 * 3 + 4");
           test_case "parentheses override precedence" `Quick
-            test_parentheses_override_precedence;
+            (parses_as "(* (+ 2 3) 4)" "(2 + 3) * 4");
           test_case "parentheses around single value" `Quick
-            test_parentheses_single_value;
-          test_case "nested parentheses" `Quick test_nested_parentheses;
+            (parses_as "42" "(42)");
+          test_case "nested parentheses" `Quick
+            (parses_as "(+ 1 2)" "((1 + 2))");
         ] );
       ( "unary minus",
         [
-          test_case "basic unary" `Quick test_unary_minus_basic;
-          test_case "double unary" `Quick test_double_unary_minus;
-          test_case "unary with addition" `Quick test_unary_with_addition;
-          test_case "unary precedence" `Quick test_unary_precedence;
-          test_case "unary parentheses" `Quick test_unary_parentheses;
-          test_case "multiple unary" `Quick test_multiple_unary;
+          test_case "basic unary" `Quick (parses_as "(- 5)" "-5");
+          test_case "double unary" `Quick (parses_as "(- (- 5))" "--5");
+          test_case "unary with addition" `Quick
+            (parses_as "(+ (- 5) 3)" "-5 + 3");
+          test_case "unary precedence" `Quick (parses_as "(* (- 3) 4)" "-3 * 4");
+          test_case "unary parentheses" `Quick
+            (parses_as "(- (+ 1 2))" "-(1 + 2)");
+          test_case "multiple unary" `Quick
+            (parses_as "(* (- 2) (- 3))" "-2 * -3");
         ] );
       ( "operator precedence",
         [
@@ -2562,16 +2378,16 @@ let () =
           test_case "a negative Int with a space after the sign" `Quick
             (parses_as "(match x [-1 -> 1])" "match x with | - 1 -> 1 end");
           test_case "an Int in hexadecimal" `Quick
-            (parses_as "(match x [65 -> 1] [65535 -> 2])"
+            (parses_as "(match x [0x41 -> 1] [0xFF_FF -> 2])"
                "match x with | 0x41 -> 1 | 0xFF_FF -> 2 end");
           test_case "a negative Int in hexadecimal" `Quick
-            (parses_as "(match x [-16 -> 1])" "match x with | -0x10 -> 1 end");
+            (parses_as "(match x [-0x10 -> 1])" "match x with | -0x10 -> 1 end");
           test_case "binary and octal in patterns" `Quick
-            (parses_as "(match x [10 -> 1] [-15 -> 2])"
+            (parses_as "(match x [0b1_010 -> 1] [-0o17 -> 2])"
                "match x with | 0b1_010 -> 1 | -0o17 -> 2 end");
           test_case "an Int in hexadecimal inside a constructor and a list"
             `Quick
-            (parses_as "(match x [Some([10, _]) -> 1])"
+            (parses_as "(match x [Some([0xA, _]) -> 1])"
                "match x with | Some([0xA, _]) -> 1 end");
           test_case "True and False" `Quick
             (parses_as "(match x [True -> 1] [False -> 2])"
@@ -3678,7 +3494,7 @@ let () =
             (hints
                "after `import Bitwise`, write `Bitwise.shift_right(n, ~by = \
                 count)` to keep the sign or `Bitwise.shift_right_logical(n, \
-                ~by = count)` to fill with zeros"
+                ~width = bits, ~by = count)` to fill with zeros"
                "main = flags >> 2");
           test_case "two comparisons with a space between them" `Quick
             (fails_with "1:12: expected an expression, but found `>`"

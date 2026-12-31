@@ -117,7 +117,6 @@ nanoseconds_per_millisecond = 1_000_000
 nanoseconds_per_day = milliseconds_per_day * nanoseconds_per_millisecond
 
 
-# Keep the day separate: a single count of Unix nanoseconds wouldn't fit.
 fun from_counts(~day : Int, ~nanoseconds : Int) : Result<Timestamp, Error> =
     let
         Ok(date) <-
@@ -259,7 +258,7 @@ fun before?(left : Timestamp, right : Timestamp) : Bool =
 ## Timestamp.from_unix_milliseconds(253_402_300_800_000) == Err(Timestamp.OutOfRange)
 ## ```
 fun from_unix_milliseconds(milliseconds : Int) : Result<Timestamp, Error> =
-    # Split before scaling, even for the smallest Int.
+    # Floor division keeps the time within the day, even before the epoch.
     let
         day = milliseconds div milliseconds_per_day
         within_day = milliseconds mod milliseconds_per_day

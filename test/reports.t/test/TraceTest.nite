@@ -1,4 +1,4 @@
-module TraceTest exposing (events, extra, text, shorter, binary, byte, longer, shared, Cached, cache, message, ok)
+module TraceTest exposing (events, extra, text, shorter, binary, byte, longer, shared, Cached, cache, large, powers, message, ok)
 
 import Test
 import Trace
@@ -42,6 +42,12 @@ fun cache() =
   let xs = List.range(~from = 1, ~through = 200) in
   Test.equal(Pair(Cached(size = Some(200), values = xs), 3),
     ~expected = Pair(Cached(size = None, values = xs), 4))
+
+fun large() =
+  let n = -10 ^ 10000 in
+  Test.equal([n - 1], ~expected = [n - 2])
+
+fun powers() = Test.equal(10 ^ 400, ~expected = 10 ^ 401)
 
 fun message() =
   Test.expect(False, ~message = String.repeat("a", ~times = 255) <> "🌙omitted")

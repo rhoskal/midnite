@@ -139,7 +139,7 @@ fun pending_caller(note, x) =
     Pair(pick(), x)
 
 
-# inc can fail before observe runs. Its answer must survive a wait in observe.
+# The answer from inc must survive a wait in observe.
 fun sample(n, observe) =
     let
         fun inc(x) =

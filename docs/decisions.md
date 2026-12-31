@@ -182,20 +182,18 @@ short-cutting equality on object identity makes `Box(nan) == Box(nan)` depend
 on whether the boxes were built once or twice. Deriving an *order* from
 constructor positions would make alphabetising a declaration change results.
 
-**Why checked 64-bit integers?** A fixed width suits the native target
-and keeps the same program meaningful on both backends. Code comes to rely
-on wrapping or arbitrary precision once either is offered. Stopping on
-overflow leaves both alternatives open for programs that succeed today.
-Bit shifts serve a different purpose: moving a bit *into* the sign position
-is useful, not overflow. Masking the count would make shifting by 64 silently
-do nothing.
+**Why arbitrary-precision integers?** A fixed width makes every intermediate
+product a possible failure, even if the final answer is small. Wrapping
+would give plausible wrong answers instead. Exact integers cost more for
+large values, but a native backend can keep small ones in a machine word
+and widen only when needed. On JavaScript, `number` would make
+`2 ^ 53 + 1 == 2 ^ 53` true. Using `bigint` even for small values avoids a
+choice of representation at every generic comparison and callback.
 
-JavaScript `number` makes `2 ^ 53 + 1 == 2 ^ 53` true. Stopping there would
-make `String.to_int` backend-dependent. Using `bigint` even for small values
-avoids a choice of representation at every generic comparison and callback.
-Truncation to 64 bits would silently introduce wrapping. The minimum integer
-also needs special care in source: its positive magnitude doesn't fit, but
-making `-` part of the token would change subtraction and power precedence.
+Width belongs at the boundary. Moving a bit left by 64 should multiply by
+`2 ^ 64`, not discard the bit or mask the count. Rotating a bit, on the
+other hand, needs a position to wrap at. A named width makes that choice
+visible at the call site.
 
 **Why scalar values?** Code units expose the backend: JavaScript orders
 `"\u{1F600}"` before `"\u{FF5E}"`, UTF-8 the other way round. Allowing half

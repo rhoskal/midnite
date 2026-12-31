@@ -206,7 +206,7 @@ let ordered (file : Type_checker.checked) decl =
   in
   let list f xs = String.concat ", " (List.map f xs) in
   let literal = function
-    | Int n -> Int64.to_string n
+    | Int n -> Z.to_string n
     | Float n -> string_of_float n
     | String s -> Printf.sprintf "%S" s
     | Char c -> Printf.sprintf "U+%04X" (Uchar.to_int c)

@@ -47,10 +47,12 @@ type type_expr_node =
 
 and type_expr = type_expr_node located
 
+type integer = { spelling : string; value : Z.t }
+
 type pattern_node =
   | PatternWildcard
   | PatternName of string located
-  | PatternInt of int64
+  | PatternInt of integer
   | PatternString of string
   | PatternChar of Uchar.t
   | PatternPrefix of string * pattern
@@ -66,7 +68,7 @@ and pattern_argument =
   | PatternField of string located * pattern
 
 type expr_node =
-  | Int of int64
+  | Int of integer
   | Float of float
   | String of string
   | Char of Uchar.t
@@ -406,7 +408,7 @@ let rec pattern_source (pattern : pattern) =
   match pattern.node with
   | PatternWildcard -> unused
   | PatternName name -> name.node
-  | PatternInt n -> Int64.to_string n
+  | PatternInt n -> n.spelling
   | PatternString text -> Token.string_literal text
   | PatternChar character -> Token.char_literal character
   | PatternPrefix (text, rest) ->

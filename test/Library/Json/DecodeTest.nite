@@ -8,6 +8,7 @@ module Library.Json.DecodeTest exposing
     , fuzz_int_round_trip
     , ignored_duplicates
     , invalid_optional_field
+    , large_integers
     , missing_id_comes_first
     , missing_optional_fields
     , nested_error
@@ -176,7 +177,7 @@ fun duplicate_before_reader() =
 
 fun first_bad_element() =
     let
-        reason = Decode.Expected("a signed 64-bit integer")
+        reason = Decode.Expected("an integer")
     in
     Decode.parse("[false,0]", numbers)
     |> Test.equal(~expected = Err(Decode.Element(0, reason)))
@@ -185,6 +186,17 @@ fun first_bad_element() =
 fun syntax_before_field_error() =
     read("{\"id\":null,\"other\":[0,]}")
     |> Test.equal(~expected = Err("1:23: expected a JSON value"))
+
+
+fun large_integers() =
+    let
+        values = [2 ^ 64 + 1, -(10 ^ 400) - 1]
+    in
+    List.map(values, Json.int)
+    |> Json.Array()
+    |> Json.to_string()
+    |> Decode.parse(fn (value) -> Decode.array(value, Decode.int))
+    |> Test.equal(~expected = Ok(values))
 
 
 fun fuzz_int_round_trip() =

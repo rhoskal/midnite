@@ -66,8 +66,19 @@ fun count() =
 
 
 fun zero_seed() =
-    Fuzz.check(Fuzz.int, fn (n) -> Test.equal(n, ~expected = 0), ~seed = 0, ~count = 1)
-    |> Test.equal(~expected = Test.Fail("use a nonzero seed"))
+    let
+        fun check(seed) =
+            Fuzz.check(
+                Fuzz.int,
+                fn (n) -> Test.equal(n, ~expected = 0),
+                ~seed,
+                ~count = 1
+            )
+            |> Test.equal(
+                ~expected = Test.Fail("use a seed with a nonzero low 64-bit word")
+            )
+    in
+    Table.each([0, 2 ^ 64, -2 ^ 100], check)
 
 
 fun empty_sample() =

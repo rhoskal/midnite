@@ -234,11 +234,19 @@ let growth generate () =
   check bool "emission allocation" true (y < 8. *. b);
   check bool "range count" true (z <= (4 * c) + 4)
 
+let wide_literal () =
+  let definition = make "fun many(n) = n + 0x1_0000_0000_0000_0001" in
+  check_raises "do not truncate the constant to 1"
+    (Failure "literal outside the native fixture's 64-bit range") (fun () ->
+      Out_channel.with_open_bin Filename.null (fun ch ->
+          Emit_calls.emit ch definition))
+
 let () =
   run "Native storage"
     [
       ( "inputs",
         [
+          test_case "unsupported literal" `Quick wide_literal;
           test_case "exact membership" `Quick examples;
           test_case "generated branches and recursion" `Quick generated;
           test_case "overlapping and exclusive lifetimes" `Quick reuse;

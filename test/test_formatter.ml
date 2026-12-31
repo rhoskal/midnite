@@ -412,13 +412,21 @@ fun run() =
 
 let syntax () =
   expect
-    {|numbers:List<Int>= [0xCA_FE,0b101,-9223372036854775808]
+    {|numbers:List<Int>= [0xCA_FE,0b101,-0x01_0000_0000_0000_0001]
+wide=match n with|- 018_446_744_073_709_551_617->True|_->False end
 fun f(n,~x)=let Some(y)<-a Pair(z,_)=b in call(n<-1,n>=-3,-1.0,-.1.0,~x,~y=y)
 fun g(x)=if not x then (1+2)*3 else if y then -2^3^4 else --5
 p=(make)(1).field |> ((step(~label="\u{41}")))
 q=Point(..p,x,y=(n))
 r=match a with|(("--"))<>flag::rest->flag|[M.P(x=first,y=_),-1]->first|_->'\n' end|}
-    {|numbers : List<Int> = [0xCA_FE, 0b101, -9223372036854775808]
+    {|numbers : List<Int> = [0xCA_FE, 0b101, -0x01_0000_0000_0000_0001]
+
+
+wide =
+    match n with
+    | -018_446_744_073_709_551_617 -> True
+    | _ -> False
+    end
 
 
 fun f(n, ~x) =

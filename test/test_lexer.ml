@@ -1147,28 +1147,15 @@ let test_underscores_in_fraction () =
     "`1.5_` is not a valid number: underscores can only go between digits"
     (error_message "1.5_")
 
-let test_integer_too_large () =
-  check (list string) "largest Int is fine" [ "Int" ]
-    (kinds "9223372036854775807");
-  check string "too large even with a minus"
-    "the integer `9223372036854775809` is too large; the largest Int is \
-     9223372036854775807"
-    (error_message "9223372036854775809");
-  check string "too large even as an unsigned number"
-    "the integer `18446744073709551616` is too large; the largest Int is \
-     9223372036854775807"
-    (error_message "18446744073709551616")
-
-let test_min_int_magnitude () =
+let test_integer_sign () =
   List.iter
     (fun digits ->
-      check (list string) "the sign stays separate"
-        [ "Minus"; "MinIntMagnitude" ]
+      check (list string) "the sign stays separate" [ "Minus"; "Int" ]
         (kinds ("-" ^ digits));
       check (list string) "the spelling is kept" [ "-"; digits ]
         (lexemes ("- " ^ digits));
       check (list string) "the lexer does not decide what a minus means"
-        [ "Int"; "Minus"; "MinIntMagnitude" ]
+        [ "Int"; "Minus"; "Int" ]
         (kinds ("0-" ^ digits)))
     [
       "9223372036854775808";
@@ -1176,6 +1163,7 @@ let test_min_int_magnitude () =
       "0b001" ^ String.make 63 '0';
       "0o01_000_000_000_000_000_000_000";
       "0x00_8000_0000_0000_0000";
+      "0x1_0000_0000_0000_0000_0001";
     ]
 
 (* The [Float]s that the tokens of [source] hold, which must all be
@@ -1328,28 +1316,27 @@ let test_float_out_of_range () =
     "a long zero is zero" [ 0.0 ]
     (floats ("0." ^ String.make 400 '0'))
 
-(* The [Int]s that the tokens of [source] hold, which must all be [Int]s. *)
+(* Compare exact magnitudes in decimal, whatever the source base. *)
 let ints source =
   List.map
     (fun (tok : Token.token) ->
       match tok.kind with
-      | Token.Int n -> n
+      | Token.Int n -> Z.to_string n
       | _ -> fail ("expected only Int tokens for: " ^ source))
     (tokens source)
 
 let test_hexadecimal_literals () =
-  check (list int64) "digits in either case"
-    [ 31L; 255L; 255L; 43981L ]
+  check (list string) "digits in either case"
+    [ "31"; "255"; "255"; "43981" ]
     (ints "0x1F 0xff 0xFF 0xaBcD");
-  check (list int64) "zeros in front" [ 0L; 255L ] (ints "0x0 0x00ff");
-  check (list int64) "underscores between digits" [ 65535L; 1193046L ]
+  check (list string) "zeros in front" [ "0"; "255" ] (ints "0x0 0x00ff");
+  check (list string) "underscores between digits" [ "65535"; "1193046" ]
     (ints "0xFF_FF 0x12_34_56");
-  check (list int64) "an `e` is a digit, not an exponent" [ 483L; 14L ]
+  check (list string) "an `e` is a digit, not an exponent" [ "483"; "14" ]
     (ints "0x1e3 0xe");
-  check (list int64) "the largest Int" [ Int64.max_int ]
-    (ints "0x7FFFFFFFFFFFFFFF");
-  check (list int64) "zeros in front do not make it too large" [ 1L ]
-    (ints "0x00000000000000001");
+  check (list string) "high bits are always positive"
+    [ "9223372036854775809"; "18446744073709551615"; "295147905179352825855" ]
+    (ints "0x8000000000000001 0xFFFF_FFFF_FFFF_FFFF 0xFFFF_FFFF_FFFF_FFFF_F");
   check (list string) "the lexeme is what is written" [ "0xFF_FF" ]
     (lexemes "0xFF_FF");
   check (list string) "a minus is a token of its own" [ "Minus"; "Int" ]
@@ -1361,8 +1348,8 @@ let test_hexadecimal_literals () =
     [ "Int"; "Dot"; "LowerIdent" ]
     (kinds "0x1F.x");
   check (list string) "two dots" [ "Int"; "DotDot"; "Int" ] (kinds "0x41..0x5A");
-  check (list int64) "a zero in front of a decimal number means nothing"
-    [ 10L; 7L ] (ints "010 007")
+  check (list string) "a zero in front of a decimal number means nothing"
+    [ "10"; "7" ] (ints "010 007")
 
 let test_hexadecimal_errors () =
   check string "an uppercase prefix"
@@ -1406,24 +1393,14 @@ let test_hexadecimal_errors () =
     (error_message "0x1.8p3");
   check (list string) "a point with no digit after it is a token of its own"
     [ "Int"; "Dot"; "UpperIdent" ]
-    (kinds "0x1.F");
-  check string "the high bit and another bit"
-    "the integer `0x8000000000000001` is too large; the largest Int is \
-     0x7FFFFFFFFFFFFFFF"
-    (error_message "0x8000000000000001");
-  check string "all bits set is not a spelling of -1"
-    "the integer `0xFFFF_FFFF_FFFF_FFFF` is too large; the largest Int is \
-     0x7FFFFFFFFFFFFFFF"
-    (error_message "0xFFFF_FFFF_FFFF_FFFF");
-  check string "more digits than an Int has"
-    "the integer `0xFFFF_FFFF_FFFF_FFFF_F` is too large; the largest Int is \
-     0x7FFFFFFFFFFFFFFF"
-    (error_message "0xFFFF_FFFF_FFFF_FFFF_F")
+    (kinds "0x1.F")
 
 let test_binary_and_octal_literals () =
-  check (list int64) "binary" [ 0L; 5L; 240L ] (ints "0b0 0b00101 0b1111_0000");
-  check (list int64) "octal" [ 0L; 15L; 493L ] (ints "0o0 0o017 0o7_55");
-  check (list int64) "only the prefix changes the base" [ 2L; 8L; 10L; 16L ]
+  check (list string) "binary" [ "0"; "5"; "240" ]
+    (ints "0b0 0b00101 0b1111_0000");
+  check (list string) "octal" [ "0"; "15"; "493" ] (ints "0o0 0o017 0o7_55");
+  check (list string) "only the prefix changes the base"
+    [ "2"; "8"; "10"; "16" ]
     (ints "0b10 0o10 010 0x10");
   check (list string) "the lexemes keep the prefixes and underscores"
     [ "0b11_00"; "0o7_55" ] (lexemes "0b11_00 0o7_55");
@@ -1488,23 +1465,17 @@ let test_binary_and_octal_errors () =
      point; a Float is written in decimal"
     (error_message "0o7.8")
 
-let test_binary_and_octal_limits () =
-  let limits prefix largest_digit length =
-    let largest = prefix ^ String.make length largest_digit in
-    check (list int64) largest [ Int64.max_int ] (ints largest);
-    check (list int64) "leading zeros do not count" [ 1L ]
-      (ints (prefix ^ String.make 64 '0' ^ "1"));
-    let too_large literal =
-      check string literal
-        (Printf.sprintf "the integer `%s` is too large; the largest Int is %s"
-           literal largest)
-        (error_message literal)
-    in
-    too_large (prefix ^ "1" ^ String.make (length - 1) '0' ^ "1");
-    too_large (largest ^ "_00")
-  in
-  limits "0b" '1' 63;
-  limits "0o" '7' 21
+let test_long_integers () =
+  let decimal = String.make 10000 '9' in
+  check (list string) "all decimal digits survive" [ decimal ] (ints decimal);
+  let wide = "79228162514264337593543950335" in
+  List.iter
+    (fun (prefix, digit, length) ->
+      let digits = prefix ^ String.make length digit in
+      check (list string) "all 96 bits" [ wide ] (ints digits);
+      check (list string) "leading zeros do not count" [ "1" ]
+        (ints (prefix ^ String.make 100 '0' ^ "1")))
+    [ ("0b", '1', 96); ("0o", '7', 32); ("0x", 'F', 24) ]
 
 let test_comments () =
   let toks =
@@ -1831,9 +1802,8 @@ let () =
             test_number_followed_by_letters;
           test_case "underscores in the fraction" `Quick
             test_underscores_in_fraction;
-          test_case "integer too large" `Quick test_integer_too_large;
-          test_case "the magnitude of the smallest Int" `Quick
-            test_min_int_magnitude;
+          test_case "an integer sign is a separate token" `Quick
+            test_integer_sign;
           test_case "an exponent in a Float" `Quick test_float_exponents;
           test_case "exponents that are not ones" `Quick
             test_float_exponent_errors;
@@ -1845,8 +1815,7 @@ let () =
             test_binary_and_octal_literals;
           test_case "malformed binary and octal literals" `Quick
             test_binary_and_octal_errors;
-          test_case "the limits of Int in binary and octal" `Quick
-            test_binary_and_octal_limits;
+          test_case "long integers in every base" `Quick test_long_integers;
         ] );
       ( "strings",
         [

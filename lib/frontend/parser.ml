@@ -194,24 +194,16 @@ let not_a_range =
    5)` for the numbers from 1 to 5"
 
 (* The next token, without consuming it. Invalid input found by the lexer is
-   reported as soon as the parser reaches it. So are a [.], a [..] and the
-   magnitude of the smallest [Int]: the code for the places they belong
-   reads the token directly instead of asking for it here. *)
+   reported as soon as the parser reaches it. So are a [.] and a [..]: the
+   code for the places they belong reads the token directly instead of asking
+   for it here. *)
 let peek parser =
   match parser.current.kind with
-  | Token.Error message | Token.MinIntMagnitude message ->
-      Diagnostics.fail parser.current.location message
+  | Token.Error message -> Diagnostics.fail parser.current.location message
   | Token.Dot ->
       Diagnostics.fail parser.current.location "unexpected character `.`"
   | Token.DotDot -> Diagnostics.fail parser.current.location not_a_range
   | _ -> parser.current
-
-(* Only after a prefix minus, in an expression or a pattern, can the
-   digits of 2^63 give an [Int]. *)
-let after_minus parser =
-  match parser.current.kind with
-  | MinIntMagnitude _ -> parser.current
-  | _ -> peek parser
 
 let advance parser =
   let tok = peek parser in
@@ -1005,8 +997,8 @@ let not_composed parser (left : Ast.expr) (first : Token.token)
           "after `import Bitwise`, write `Bitwise.shift_left(n, ~by = count)`"
         else
           "after `import Bitwise`, write `Bitwise.shift_right(n, ~by = count)` \
-           to keep the sign or `Bitwise.shift_right_logical(n, ~by = count)` \
-           to fill with zeros"
+           to keep the sign or `Bitwise.shift_right_logical(n, ~width = bits, \
+           ~by = count)` to fill with zeros"
     | _ ->
         Printf.sprintf
           "no operator makes one function of two: for `f %s g`, write `fn (x) \
@@ -1296,7 +1288,7 @@ and parse_infix parser (left : Ast.expr) min_power ~after_comparison =
       | Fn -> no_piped_fn parser left
       | Int _ | Float _ | String _ | Char _ | LowerIdent _ | UpperIdent _
       | LBracket | LParen | Minus | MinusDot | Not | If | Let | Match | Handle
-      | Tilde | MinIntMagnitude _ | Error _ ->
+      | Tilde | Error _ ->
           ()
       | _ ->
           Diagnostics.fail next.location ~hint:pipes_into_a_call
@@ -1405,7 +1397,7 @@ and parse_prefix parser : Ast.expr =
   match tok.kind with
   | Int n ->
       ignore (advance parser);
-      Ast.mk tok.location (Ast.Int n)
+      Ast.mk tok.location (Ast.Int { spelling = tok.lexeme; value = n })
   | Float f ->
       ignore (advance parser);
       Ast.mk tok.location (Ast.Float f)
@@ -1470,26 +1462,7 @@ and parse_prefix parser : Ast.expr =
       Ast.mk (Location.merge tok.location close.location) inner.node
   | Minus -> (
       ignore (advance parser);
-      let next = after_minus parser in
-      match next.kind with
-      | MinIntMagnitude message ->
-          read parser;
-          (* The digits must be the entire operand. A power, call or field
-             would take the positive number before the minus could. *)
-          (match parser.current.kind with
-          | Power ->
-              Diagnostics.fail next.location
-                ~hint:
-                  (Printf.sprintf
-                     "a power binds more tightly than `-`; write `(-%s) ^ …` \
-                      to use the smallest Int as the base"
-                     next.lexeme)
-                message
-          | PowerDot | LParen | Dot -> Diagnostics.fail next.location message
-          | _ -> ());
-          Ast.mk
-            (Location.merge tok.location next.location)
-            (Ast.Int Int64.min_int)
+      match (peek parser).kind with
       | Float _ ->
           (* Only the operator changes: [-1.5] means [-.1.5], but
              [-2.0 ^. 2.0] still negates the whole power. *)
@@ -2229,19 +2202,17 @@ and parse_pattern_operand parser : Ast.pattern =
   | Int n ->
       ignore (advance parser);
       no_ranges tok.lexeme "n";
-      Ast.mk tok.location (Ast.PatternInt n)
+      Ast.mk tok.location (Ast.PatternInt { spelling = tok.lexeme; value = n })
   | Minus -> (
       ignore (advance parser);
-      let number = after_minus parser in
+      let number = peek parser in
       let location = Location.merge tok.location number.location in
-      let negative n =
-        read parser;
-        no_ranges ("-" ^ number.lexeme) "n";
-        Ast.mk location (Ast.PatternInt n)
-      in
       match number.kind with
-      | Int n -> negative (Int64.neg n)
-      | MinIntMagnitude _ -> negative Int64.min_int
+      | Int n ->
+          read parser;
+          let spelling = "-" ^ number.lexeme in
+          no_ranges spelling "n";
+          Ast.mk location (Ast.PatternInt { spelling; value = Z.neg n })
       | Float _ -> no_floats location
       | _ ->
           Diagnostics.fail number.location

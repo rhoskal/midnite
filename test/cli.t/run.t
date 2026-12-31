@@ -94,8 +94,8 @@ away from zero.
   -2.6: round -3, floor -3, ceiling -2, truncate -2
   3.5
 
-A compiled module takes and gives back bigints. Check each operation at the
-limits, including the remainder when the quotient itself would overflow.
+A compiled module takes and gives back bigints, including values well
+outside the range of a machine word.
 
   $ node --input-type=module < integer_limits.mjs
   $ cat > exact.nite << EOF
@@ -104,30 +104,29 @@ limits, including the remainder when the quotient itself would overflow.
   $ midnite run exact.nite
   False
 
-An intermediate answer must fit, even if a later operation would undo the
-overflow. Only a branch that runs is checked.
+Intermediate results are exact too. The result of the unselected branch
+would be too large to store.
 
-  $ cat > overflow.nite << EOF
-  > main = 9223372036854775807 + 1 - 1
+  $ cat > exact.nite << EOF
+  > large = 2 ^ 100
+  > main = [9223372036854775807 + 1 - 1, large + 1 - large, if True then large else 2 ^ large]
   > EOF
-  $ midnite run overflow.nite
-  runtime error: integer overflow
-  midnite: the program exited with code 1
-  [123]
-  $ cat > overflow.nite << EOF
-  > main = if True then (-2) ^ 63 else -2 ^ 63
-  > EOF
-  $ midnite run overflow.nite
-  -9223372036854775808
+  $ midnite run exact.nite
+  [9223372036854775807, 1, 1267650600228229401496703205376]
 
 A binding evaluates its right side even if nothing uses the answer.
+Failure in the pure local call comes before the callback.
 
-  $ cat > overflow.nite << EOF
-  > fun seven(n) = let unused = 9223372036854775807 + n in 7
-  > main = seven(1)
+  $ cat > unused.nite << EOF
+  > fun seven(n, observe) =
+  >   let
+  >     fun check(x) = let assert x == 0 in x
+  >     unused = Pair(check(n), observe(n))
+  >   in 7
+  > main = seven(1, fn (n) -> let assert False in n)
   > EOF
-  $ midnite run overflow.nite
-  runtime error: integer overflow
+  $ midnite run unused.nite
+  runtime error: assertion failed at unused.nite:3:31: x == 0
   midnite: the program exited with code 1
   [123]
 
@@ -182,23 +181,23 @@ wake, skips the later `<-` and still waits for cleanup. Both failures count.
   midnite: the program exited with code 1
   [123]
 
-After resuming from a wait, the addition still fails before the division.
-Even that failure doesn't skip cleanup.
+A large value survives a wait. The addition finishes exactly before the
+first failing operation, and the failure doesn't skip cleanup.
 
-  $ cat > overflow.nite << EOF
+  $ cat > resumed.nite << EOF
   > import Task
   > fun one() = let Unit = Task.yield() in 1
-  > fun work() = 9223372036854775807 + one() - 1 div 0
+  > fun work() = let n = 2 ^ 100 + one() assert n == 2 ^ 100 in 1 div 0
   > fun release() = let bad = 1 mod 0 in Unit
   > main = Task.simulate(fn () -> Task.ensure(work, ~cleanup = release))
   > EOF
-  $ midnite run overflow.nite
-  runtime error: integer overflow; during cleanup: mod by zero
+  $ midnite run resumed.nite
+  runtime error: assertion failed at resumed.nite:3:45: n == 2 ^ 100; during cleanup: mod by zero
   midnite: the program exited with code 1
   [123]
 
 Int operations that have no answer stop the program, and so does converting a
-Float whose rounded value an Int cannot hold.
+non-finite Float to an Int.
 
   $ node --input-type=module -e '
   > import { quotient, remainder, power, nearest, down } from "./integers.mjs";
@@ -207,7 +206,7 @@ Float whose rounded value an Int cannot hold.
   >   () => remainder(1n, 0n),
   >   () => power(2n, -1n),
   >   () => nearest(0 / 0),
-  >   () => down(1e300),
+  >   () => down(Infinity),
   > ];
   > for (const attempt of attempts) {
   >   try { console.log(attempt()); } catch (error) { console.log(error.message); }
@@ -217,7 +216,7 @@ Float whose rounded value an Int cannot hold.
   mod by zero
   negative exponent
   cannot convert NaN to an Int
-  cannot convert 1e+300 to an Int
+  cannot convert Infinity to an Int
 
 A plain JavaScript callback sees the same calls as the handlers in
 Language.EvaluationTest. The caller doesn't supply any handlers itself.
@@ -254,16 +253,16 @@ Language.EvaluationTest. The caller doesn't supply any handlers itself.
   fallible_argument: 1, 3
   loop: 2, 3, 1, 2, 0, 1
 
-A pure local call can fail before the callback runs.
+A pure local call and a callback can both return large integers.
 
   $ node --input-type=module -e '
   > import { sample } from "./evaluation.mjs";
   > const observe = n => { console.log("observed", n); return n; };
-  > sample(41n, observe);
-  > try { sample(9223372036854775807n, observe); } catch (error) { console.log(error.message); }
+  > const answer = sample(2n ** 64n, observe);
+  > console.log(answer.$0, answer.$1);
   > '
-  observed 41n
-  integer overflow
+  observed 18446744073709551616n
+  18446744073709551617n 18446744073709551616n
 
 Even without a callback, which expression stops the program tells the order.
 
@@ -538,11 +537,11 @@ An ordinary timer handler can answer first.
   $ midnite run tasks/lifetime.nite
   Runs(window = Pair(Some([8, 1, 2, 7]), [8, 1, -1, 2, -2, 7, -8, -7]), interrupted = Pair(None, [8, 1, -1, 2]), serial = Pair([8, 1, 2, 7], [8, -8, 1, -1, 2, -2, 7, -7]), nested = Pair(None, [10, 2, 3, 4]), finishing = Pair(None, [5]), overridden = Pair(None, [10]), first = Err(1))
 
-Simulated deadlines can exceed the largest Int. Two delays a millisecond
-apart stay distinct and both extreme limits on a traversal work.
+Simulated deadlines can exceed 64 bits. Two delays a millisecond apart
+stay distinct and both extreme limits on a traversal work.
 
   $ midnite run tasks/limits.nite
-  Pair(Some(Unit), Pair(["9223372036854775807", "-9223372036854775808"], ["9223372036854775807", "-9223372036854775808"]))
+  Pair(Some(Unit), Pair(["1267650600228229401496703205376", "-1267650600228229401496703205377"], ["1267650600228229401496703205376", "-1267650600228229401496703205377"]))
 
 Resuming pending callers and cancelling nested groups work on Node's
 ordinary stack as well as on the large stack of `midnite run`.

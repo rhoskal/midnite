@@ -17,13 +17,13 @@ import Support.Table as Table
 import Test
 
 
-low = -9223372036854775808
+low = -2 ^ 100
 
 
-high = 9223372036854775807
+high = 2 ^ 100 + 1
 
 
-# A step below the first element would underflow at the lower limit.
+# Short ranges need not have small endpoints.
 fun range_limits() =
     [ List.range(~from = low, ~through = low)
     , List.range(~from = low, ~through = low + 1)

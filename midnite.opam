@@ -23,6 +23,7 @@ depends: [
   "lsp" {>= "1.28.1"}
   "uucp" {build & = "18.0.0"}
   "yojson"
+  "zarith"
   "odoc" {with-doc}
 ]
 build: [

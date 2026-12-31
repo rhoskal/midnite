@@ -2,7 +2,7 @@
 ##
 ## The arithmetic of a `Float` is in the operators with a dot: `+.`, `-.`,
 ## `*.`, `/.` and `^.`. Converting a `Float` to an `Int` stops the program
-## if it is infinite or not a number, or the answer does not fit an `Int`.
+## if it is infinite or not a number. Every finite `Float` can be rounded.
 module Float exposing
     ( ceiling
     , floor
@@ -27,6 +27,7 @@ foreign fun round(x : Float) : Int
 ## ```
 ## Float.floor(2.5) == 2
 ## Float.floor(-2.5) == -3
+## Float.floor(1.0e20) == 100000000000000000000
 ## ```
 foreign fun floor(x : Float) : Int
 

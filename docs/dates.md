@@ -108,10 +108,11 @@ rather than promising to read ISO 8601 in general:
   nine fractional digits and `Z`. Parsing that text gives the original
   value; formatting arbitrary input needn't give the original text.
 
-**Why split the value?** One signed 64-bit count of Unix nanoseconds reaches
-only from 1677 to 2262. Microseconds would fit the full calendar range,
-but merge `.000000001` and `.000000002` or require rejecting them. Splitting
-at midnight kept both distinct with ordinary checked `Int` arithmetic.
+**Why split the value?** When `Int` was a signed 64-bit count, Unix
+nanoseconds reached only from 1677 to 2262. Microseconds would have covered
+the calendar range, but merged `.000000001` and `.000000002` or required
+rejecting them. Splitting at midnight kept both distinct. A single `Int`
+can now hold the full count too.
 `Timestamp.to_unix_milliseconds` gave `Err(Timestamp.InexactMilliseconds)`
 for either value. Storage precision says nothing about clock accuracy.
 
@@ -178,8 +179,8 @@ handler.
 
 Split `ms` using `ms div 86_400_000` and `ms mod 86_400_000` **before**
 scaling. At −1 these give day −1 and millisecond 86,399,999. Reconstructing
-the remainder as `ms - day * 86_400_000` actually overflowed at the smallest
-`Int` before a range error could be returned.
+the remainder as `ms - day * 86_400_000` used to overflow for the smallest
+signed 64-bit input before a range error could be returned.
 
 ## Waiting and measuring elapsed time
 
@@ -205,9 +206,9 @@ the existing operation. Keep the `Int` in [`Task`](../stdlib/Task.nite)
 until designing that migration:
 
 - An `Int` of milliseconds covers the
-  [existing delays](../test/cli.t/tasks/limits.nite). Multiplying arbitrary
-  seconds by 1000 can overflow. A finer unit loses range. Rounding a positive
-  fraction down to zero can prevent a job from starting: `Task.simulate`
+  [existing delays](../test/cli.t/tasks/limits.nite). A finer unit no longer
+  loses range, but converting back to milliseconds needs care. Rounding a
+  positive fraction down to zero can prevent a job from starting: `Task.simulate`
   gave `None` for a zero timeout on a job returning `123` and `Some(123)`
   at one millisecond.
 - A wall clock can go backwards. The runner uses a monotonic timer for

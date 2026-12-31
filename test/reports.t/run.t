@@ -31,6 +31,11 @@ The failure message is clipped between characters, outside its quotes.
   difference at Pair argument 2
   expected: 4
   actual:   3
+  difference at list index 0
+  expected: -…0000000000000002
+  actual:   -…0000000000000001
+  expected: …0000000000000000 (larger)
+  actual:   …0000000000000000 (smaller)
   left:  <Trace.Token>
   right: <Trace.Token>
   difference at list index 9999 → field payload → Some argument 1
@@ -50,7 +55,7 @@ NaN is not equal to itself.
   src/Trace.nite:5:4: error: this example stops the program: division by zero
   $ tail -4 report
   1 test passed
-  10 tests failed
+  12 tests failed
   1 documentation example passed
   4 documentation examples failed
 
@@ -59,6 +64,10 @@ The limit is for diagnostics, not values printed by a program.
   $ echo 'main = [String.repeat("x", ~times = 10000)]' > long.nite
   $ midnite run long.nite > printed
   $ test "$(wc -c < printed)" -eq 10005
+  $ echo 'main = -10 ^ 10000 - 1' > long.nite
+  $ midnite run long.nite > printed
+  $ test "$(wc -c < printed)" -eq 10003
+  $ grep -Eq '^-10+1$' printed
 
 Even an exit status of zero doesn't mean cases passed. Try no report, an
 incomplete failure report, a duplicate index and a truncated last record.

@@ -9,7 +9,7 @@ into a type of your own, use `Json.Decode`.
 This API may change. The parser builds a list of all the characters
 and a tree of the whole document. Limit the size of untrusted inputs.
 
-- `Decimal`: A valid JSON number, even if it won't fit in an `Int` or a `Float`. Two numbers are equal only if they have the same spelling.
+- `Decimal`: A valid JSON number, even if no `Float` can represent it exactly. Two numbers are equal only if they have the same spelling.
 - `Error`: Where and why parsing failed. Lines and columns count from one. A column counts source characters, not bytes. CR, LF and CRLF each start one new line.
 - `Value`: A JSON value. An object keeps its members in order, including repeated names. Both order and repetition count for equality.
 - `describe`: The line, column and explanation. A caller can put a file name in front.
@@ -26,7 +26,7 @@ type Decimal
 implement Eq for Decimal
 ```
 
-A valid JSON number, even if it won't fit in an `Int` or a `Float`.
+A valid JSON number, even if no `Float` can represent it exactly.
 Two numbers are equal only if they have the same spelling.
 
 ```

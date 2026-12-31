@@ -17,7 +17,7 @@ let compare_name a b =
 type 'a typed = { node : 'a; typ : Core.ty; location : Location.t }
 
 type literal =
-  | Int of int64
+  | Int of Z.t
   | Float of float
   | Char of Uchar.t
   | String of string
@@ -67,7 +67,7 @@ let rec pattern core (p : Ast.pattern) =
   match p.node with
   | PatternWildcard -> Wildcard
   | PatternName token -> Name (Core.binding core token)
-  | PatternInt n -> Constant (Int n)
+  | PatternInt n -> Constant (Int n.value)
   | PatternString s -> Constant (String s)
   | PatternChar c -> Constant (Char c)
   | PatternPrefix (s, rest) -> Prefix (s, pattern core rest)
@@ -194,7 +194,7 @@ let lower core decl =
     let emit op = finish (typed expr op) in
     let literal x = emit (Atom (Literal x)) in
     match expr.node with
-    | Int n -> literal (Int n)
+    | Int n -> literal (Int n.value)
     | Float n -> literal (Float n)
     | String s -> literal (String s)
     | Char c -> literal (Char c)

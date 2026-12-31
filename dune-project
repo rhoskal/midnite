@@ -35,7 +35,8 @@
   (jsonrpc (>= 1.28.1))
   (lsp (>= 1.28.1))
   (uucp (and :build (= 18.0.0)))
-  yojson)
+  yojson
+  zarith)
 
  (tags
   ("compiler" "language" "elm" "elixir" "ocaml" "functional" "type-system")))

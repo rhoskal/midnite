@@ -1,6 +1,4 @@
 type helper =
-  | In_range
-  | Checked
   | Div
   | Mod
   | Pow
@@ -65,7 +63,7 @@ type helper =
 
 let all =
   [
-    In_range; Checked; Div; Mod; Pow; Shift_count; To_int; Round; Float_to_string;
+    Div; Mod; Pow; Shift_count; To_int; Round; Float_to_string;
     Equal_scalar; Equal_bytes; Equal_list; Equal_tail;
     Empty; Cons; List; Append; Bytes;
     Length; Offset; Show; Difference; Take; Drop; Split; Unescape; Space; Trim_start; Trim_end;
@@ -80,8 +78,6 @@ let all =
 
 let name helper =
   match helper with
-  | In_range -> "$in_range"
-  | Checked -> "$checked"
   | Div -> "$div"
   | Mod -> "$mod"
   | Pow -> "$pow"
@@ -146,8 +142,6 @@ let name helper =
 
 let requires helper =
   match helper with
-  | Checked | To_int | Is_int -> [ In_range ]
-  | Div | Pow -> [ Checked ]
   | Round -> [ To_int ]
   | List -> [ Empty; Cons ]
   | Append -> [ Cons ]
@@ -167,29 +161,15 @@ let requires helper =
   | Listen -> [ Host_request; List; Step ]
   | Env_get | File_kind | File_read | File_write | File_create | File_publish ->
       [ Host_request ]
-  | Host_request | Now | In_range | Mod | Shift_count | Float_to_string
-  | Equal_scalar | Equal_bytes | Equal_list | Equal_tail | Empty | Cons | Bytes
-  | Length | Offset | Unescape | Space | Case_map | Is_float | Compare | Perform
-  | Step | Relation | Together | Race | Pause | Delay | Line_reader ->
+  | Host_request | Now | Div | Mod | Pow | Shift_count | To_int | Is_int
+  | Float_to_string | Equal_scalar | Equal_bytes | Equal_list | Equal_tail
+  | Empty | Cons | Bytes | Length | Offset | Unescape | Space | Case_map
+  | Is_float | Compare | Perform | Step | Relation | Together | Race | Pause
+  | Delay | Line_reader ->
       []
 
 let source helper =
   match helper with
-  | In_range ->
-      (* JavaScript compares a [number] with a [bigint] without rounding the
-         bound. In particular the largest [Int] as a [number] is too big. *)
-      {|function $in_range(value) {
-  return -9223372036854775808n <= value && value <= 9223372036854775807n;
-}
-|}
-  | Checked ->
-      {|function $checked(value) {
-  if (!$in_range(value)) {
-    throw new Error("integer overflow");
-  }
-  return value;
-}
-|}
   | Div ->
       (* A [bigint] division rounds towards zero. For a negative quotient
          with a fraction, rounding down takes one more step. *)
@@ -199,12 +179,12 @@ let source helper =
   }
   const quotient = a / b;
   const down = (a < 0n) !== (b < 0n) && a % b !== 0n;
-  return $checked(down ? quotient - 1n : quotient);
+  return down ? quotient - 1n : quotient;
 }
 |}
   | Mod ->
-      (* The remainder always fits, even when the quotient does not. Adjust
-         JavaScript's remainder, which takes the sign of [a], to that of [b]. *)
+      (* Adjust JavaScript's remainder, which takes the sign of [a], to that
+         of [b]. *)
       {|function $mod(a, b) {
   if (b === 0n) {
     throw new Error("mod by zero");
@@ -217,39 +197,26 @@ let source helper =
 }
 |}
   | Pow ->
-      (* Do not build an unbounded power before checking it. Only square a
-         factor that will be needed: [base ^ 1] fits even if its square does
-         not. *)
+      (* Keep the exponent a [bigint], even for a huge power of -1. *)
       {|function $pow(base, exponent) {
   if (exponent < 0n) {
     throw new Error("negative exponent");
   }
-  let result = 1n;
-  while (exponent > 0n) {
-    if (exponent % 2n === 1n) {
-      result = $checked(result * base);
-    }
-    exponent /= 2n;
-    if (exponent > 0n) {
-      base = $checked(base * base);
-    }
-  }
-  return result;
+  return base ** exponent;
 }
 |}
   | Shift_count ->
-      (* Check before shifting: a negative count reverses a JavaScript shift,
-         and a large left shift would try to build a huge [bigint]. *)
+      (* A negative count would reverse a JavaScript shift. *)
       {|function $shift_count(count) {
-  if (count < 0n || count > 63n) {
-    throw new Error("shift count must be between 0 and 63");
+  if (count < 0n) {
+    throw new Error("shift count or bit width cannot be negative");
   }
   return count;
 }
 |}
   | To_int ->
       {|function $int(value) {
-  if (!Number.isInteger(value) || !$in_range(value)) {
+  if (!Number.isInteger(value)) {
     throw new Error("cannot convert " + value + " to an Int");
   }
   return BigInt(value);
@@ -367,6 +334,7 @@ let source helper =
   }
 
   static pack(octets, size) {
+    if (size > Number.MAX_SAFE_INTEGER) throw new Error("too many bytes");
     const data = new Uint8Array(Number(size));
     for (let i = 0; i < data.length; i++, octets = octets.$1) {
       data[i] = Number(octets.$0);
@@ -388,6 +356,7 @@ let source helper =
     let size = 0;
     for (let rest = parts; rest.$ === "::"; rest = rest.$1) {
       size += rest.$0.length;
+      if (!Number.isSafeInteger(size)) throw new Error("too many bytes");
     }
     if (size === 0) return $bytes.#empty;
     // Reuse a single part only if it won't keep a larger buffer alive.
@@ -528,8 +497,12 @@ function $show(value, type, types, limit = Infinity) {
       return text !== null && write(text);
     }
     if (typeof type === "string") {
-      // Don't even escape an entire string that cannot fit.
+      // Don't format an entire string or integer that cannot fit.
       if (type === "String" && value.length > limit) return false;
+      if (type === "Int" && limit !== Infinity) {
+        const bound = 10n ** BigInt(limit);
+        if (value >= bound || value <= -bound) return false;
+      }
       return write($literal(value, type));
     }
     if (type[0] === "List") {
@@ -575,9 +548,12 @@ function $difference(left, right, type, types) {
   const second = small(right, type);
   if (first !== null && second !== null) return [first, second];
 
-  function brief(value, type) {
-    const text = small(value, type);
+  function brief(value, type, text = small(value, type)) {
     if (text !== null) return text;
+    if (type === "Int") {
+      const tail = value % (10n ** 16n);
+      return (value < 0n ? "-…" : "…") + String(tail < 0n ? -tail : tail).padStart(16, "0");
+    }
     if (type === "String") return $excerpt(value, 0, 48n);
     if (type === "Bytes") return $byte_text(value);
     if (type[0] === "List") return "[…]";
@@ -608,7 +584,14 @@ function $difference(left, right, type, types) {
       const x = small(a, type);
       const y = small(b, type);
       if (x !== null && y !== null) return [x, y];
-      // Only strings can have large literals. Count characters, not UTF-16 units.
+      if (type === "Int") {
+        const one = brief(a, type, x), two = brief(b, type, y);
+        if (one !== two) return [one, two];
+        // Powers of ten, for example, can share the whole visible suffix.
+        const smaller = one + " (smaller)", larger = one + " (larger)";
+        return a < b ? [smaller, larger] : [larger, smaller];
+      }
+      // Count characters, not UTF-16 units.
       let index = 0, offset = 0;
       for (const char of a) {
         if (!b.startsWith(char, offset)) break;
@@ -649,7 +632,7 @@ function $difference(left, right, type, types) {
     return null;
   }
   const found = find(left, right, type, 0);
-  if (!found) return [brief(left, type), brief(right, type)];
+  if (!found) return [brief(left, type, first), brief(right, type, second)];
   if (path.length) found.push(path.reverse().join(" → "));
   return found;
 }
@@ -787,10 +770,10 @@ function $to_lower(text) {
 |}
         Case_tables.lower Case_tables.cased Case_tables.case_ignorable
   | Is_int ->
-      (* [BigInt] takes white space and prefixes. Check decimal digits only,
-         at most 19 apart from leading zeros, before asking it to read them. *)
+      (* [BigInt] takes white space and prefixes. Check the decimal spelling
+         before asking it to read the digits, once. *)
       {|function $is_int(text) {
-  return /^-?0*[0-9]{1,19}$/.test(text) && $in_range(BigInt(text));
+  return /^-?[0-9]+$/.test(text);
 }
 |}
   | Is_float ->

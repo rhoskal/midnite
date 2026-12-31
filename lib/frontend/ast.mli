@@ -88,12 +88,17 @@ type type_expr_node =
 
 and type_expr = type_expr_node located
 
+type integer = { spelling : string; value : Z.t }
+(** The original digits, including any prefix and separators, and the exact
+    integer they denote. A minus belongs to both only in a pattern. In an
+    expression it is a separate [Unary] operator. *)
+
 (** What a branch of a [match] takes apart, or a binding of a [let] block that
     has a pattern on its left. *)
 type pattern_node =
   | PatternWildcard  (** [_]: matches anything and names nothing. *)
   | PatternName of string located  (** A name: matches anything and names it. *)
-  | PatternInt of int64  (** An [Int] literal, such as [0] or [-1]. *)
+  | PatternInt of integer  (** An [Int] literal, such as [0] or [-1]. *)
   | PatternString of string
       (** A [String] literal, given as the text it stands for. *)
   | PatternChar of Uchar.t
@@ -129,9 +134,7 @@ and pattern_argument =
 
 (** Represents the structure of expressions before location annotation. *)
 type expr_node =
-  | Int of int64
-      (** An integer literal. Only the smallest [Int] includes its minus sign;
-          every other negation is a [Unary] node. *)
+  | Int of integer  (** An integer literal, without a sign. *)
   | Float of float
   | String of string
       (** A string literal, given as the text it stands for, in UTF-8. *)

@@ -43,8 +43,8 @@ fun int_spellings() =
         , Pair("2.5", None)
         , Pair("1e3", None)
         , Pair("1E+3", None)
-        , Pair("9223372036854775808", None)
-        , Pair("-9223372036854775809", None)
+        , Pair("9223372036854775808", Some(9223372036854775808))
+        , Pair("-9223372036854775809", Some(-9223372036854775809))
         ],
         String.to_int
     )
@@ -93,7 +93,18 @@ fun non_numbers() =
 
 fun int_round_trip() =
     Table.each(
-        [0, 1, -1, 42, -1000000, 9007199254740993, -9007199254740993, high, low],
+        [ 0
+        , 1
+        , -1
+        , 42
+        , -1000000
+        , 9007199254740993
+        , -9007199254740993
+        , high
+        , low
+        , 2 ^ 199
+        , -10 ^ 400
+        ],
         fn (n) -> Test.equal(String.to_int(Int.to_string(n)), ~expected = Some(n))
     )
 
@@ -120,7 +131,7 @@ fun leading_zeros() =
     , String.to_int("-" <> zeros <> "9223372036854775808")
     , String.to_int("1" <> zeros)
     ]
-    |> Test.equal(~expected = [Some(high), Some(low), None])
+    |> Test.equal(~expected = [Some(high), Some(low), Some(10 ^ 10_000)])
 
 
 fun character_lengths() =
@@ -138,6 +149,7 @@ fun character_indices() =
         , Pair(-1, None)
         , Pair(low, None)
         , Pair(high, None)
+        , Pair(2 ^ 100 + 1, None)
         ],
         fn (index) -> String.at("a😀b", ~index)
     )
@@ -145,20 +157,21 @@ fun character_indices() =
 
 fun character_limits() =
     Table.examples(
-        [Pair(low, None), Pair(high, None), Pair(Char.to_int('😀'), Some('😀'))],
+        [Pair(low, None), Pair(2 ^ 100 + 65, None), Pair(Char.to_int('😀'), Some('😀'))],
         Int.to_char
     )
 
 
 fun extreme_counts() =
-    [ String.take("a😀", ~count = high)
-    , String.drop("a😀", ~count = high)
+    [ String.take("a😀", ~count = 2 ^ 100)
+    , String.drop("a😀", ~count = 2 ^ 100 + 1)
     , String.take("a😀", ~count = low)
     , String.drop("a😀", ~count = low)
     , String.pad_start("a", ~width = low, ~fill = '.')
     , String.pad_end("b", ~width = low, ~fill = '.')
+    , String.repeat("", ~times = 2 ^ 100)
     ]
-    |> Test.equal(~expected = ["a😀", "", "", "a😀", "a", "b"])
+    |> Test.equal(~expected = ["a😀", "", "", "a😀", "a", "b", ""])
 
 
 fun search() =

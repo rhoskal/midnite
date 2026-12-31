@@ -1,5 +1,6 @@
 Run sum_to at -O0 with sibling-call elimination disabled, then at -O2.
-Check each build against the expected answers and exit codes.
+These experimental C drivers only support int64_t. Check that neither
+build silently wraps at the fixture's boundary.
 
   $ fixture=sum_to
   $ both() {
@@ -21,20 +22,20 @@ On the last turn, adding one either just fits or overflows.
   ./sum_to: 9223372036854775807
   ./sum_to_opt: 9223372036854775807
   $ both 3 9223372036854775802
-  ./sum_to: runtime error: integer overflow
+  ./sum_to: native fixture: result outside int64_t
   exit 1
-  ./sum_to_opt: runtime error: integer overflow
+  ./sum_to_opt: native fixture: result outside int64_t
   exit 1
 
-The smallest integer is a valid answer. Subtracting one from it isn't.
+The driver accepts INT64_MIN but cannot represent one less.
 
   $ both 0 -9223372036854775808
   ./sum_to: -9223372036854775808
   ./sum_to_opt: -9223372036854775808
   $ both -9223372036854775808 0
-  ./sum_to: runtime error: integer overflow
+  ./sum_to: native fixture: result outside int64_t
   exit 1
-  ./sum_to_opt: runtime error: integer overflow
+  ./sum_to_opt: native fixture: result outside int64_t
   exit 1
 
 plain calls a general function value twice, passing a plain callback.
@@ -64,9 +65,9 @@ each suspended caller. Overflow in inc must prevent observe from running.
   Pair(9223372036854775807, -7)
   Pair(42, 43)
   $ both overflow
-  ./sample: runtime error: integer overflow
+  ./sample: native fixture: result outside int64_t
   exit 1
-  ./sample_opt: runtime error: integer overflow
+  ./sample_opt: native fixture: result outside int64_t
   exit 1
 
 In piped_values the first wait has two unfinished callers. The selected
