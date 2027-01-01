@@ -105,10 +105,10 @@ val run_node :
     written, or [node] itself not being there. *)
 
 val run_checks :
-  Backend.Codegen.checks list ->
+  Javascript.Codegen.checks list ->
   (In_channel.t -> 'a) ->
   (int * 'a, string) result
 (** [run_checks batches read] runs [batches] in one Node.js process without
     arguments or grants. [read] consumes the reports of
-    {!Backend.Codegen.sequence} on a pipe through end of file. Returns the exit
-    code and the result of [read]. *)
+    {!Javascript.Codegen.sequence} on a pipe through end of file. Returns the
+    exit code and the result of [read]. *)

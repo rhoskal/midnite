@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
-import { serving } from "../../lib/backend/serving.mjs";
-import { http1 } from "../../lib/backend/http1.mjs";
+import { serving } from "../../lib/backend/javascript/serving.mjs";
+import { http1 } from "../../lib/backend/javascript/http1.mjs";
 
 // A controlled transport: stopping admission, releasing a write and
 // acknowledging listener closure are deliberately three different events.

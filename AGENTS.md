@@ -31,7 +31,9 @@ If a different design would serve the language better, raise the trade-off.
 
 - `bin/` — commands. `lib/host/` — host file access.
 - `lib/frontend/` — lexer, parser and module loading. `lib/semantics/` —
-  inference and checking. `lib/backend/` — JavaScript generation.
+  inference, checking and typed Core.
+- `lib/lowering/` — program assembly, control flow, evaluation order and
+  liveness. `lib/backend/javascript/` — JavaScript generation and runtime.
 - `lib/editor/` — protocol-independent editor queries.
   `lib/language_server/` — LSP sessions and protocol translation.
 - `lib/docs/` — reference generation. `stdlib/` — Midnite sources embedded

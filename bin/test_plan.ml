@@ -1,6 +1,6 @@
 open Frontend
 open Semantics
-open Backend
+open Javascript
 
 let ( let* ) = Result.bind
 let standard = Standard_library.modules

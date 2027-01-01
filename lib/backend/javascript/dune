@@ -18,7 +18,8 @@
    "let source = {js|%{read:serving.mjs}\n%{read:http1.mjs}|js}\n")))
 
 (library
- (name backend)
+ (name javascript)
+ (private_modules case_tables http_host)
  (modules
   (:standard \ make_case_tables))
  (libraries common frontend semantics lowering))

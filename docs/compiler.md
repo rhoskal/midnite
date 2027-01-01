@@ -363,7 +363,7 @@ negative base first. Even a half power isn't interchangeable with a square
 root on negative zero or negative infinity. Squaring and taking the
 reciprocal each need just one binary64 operation.
 
-For the general case the [JavaScript runtime](../lib/backend/runtime.ml) and
+For the general case the [JavaScript runtime](../lib/backend/javascript/runtime.ml) and
 [native reference](../test/native/power.h) use integer arithmetic:
 
 1. For finite positive `x` other than one, `|ln x|` is at least `2^-53`
@@ -443,7 +443,7 @@ in job and handler queues before assuming reference counting suffices.
 Separate **who answers**, **what has to survive a wait** and **who runs
 next**. An operation can answer immediately. A pure `Task.simulate` can
 run jobs that wait. See [invocation requirements](effects.md#handlers-jobs-and-lifetimes)
-and today's [`Perform`, `Step` and `Scheduler`](../lib/backend/runtime.mli).
+and today's [`Perform`, `Step` and `Scheduler`](../lib/backend/javascript/runtime.mli).
 
 - A closure keeps lexical values but uses [handlers at the call](language.md#handlers).
   An answer runs under the answering handler's parent. A stateful handler
@@ -468,8 +468,8 @@ with [OCaml's managed stacks](https://arxiv.org/abs/2104.00250).
 A standalone program still needs an authority to grant access. Decide how
 it receives grants before porting [the managed host](../bin/request_host.ml);
 [requiring an operation isn't permission](decisions.md#managed-programs).
-Keep [server policy](../stdlib/Http.Server.nite), [exchange ownership](../lib/backend/serving.mjs)
-and [HTTP framing](../lib/backend/http1.mjs) separate. The [slot tests](../test/http.t/slots.mjs)
+Keep [server policy](../stdlib/Http.Server.nite), [exchange ownership](../lib/backend/javascript/serving.mjs)
+and [HTTP framing](../lib/backend/javascript/http1.mjs) separate. The [slot tests](../test/http.t/slots.mjs)
 ask when a slot can be reused, not which socket library to use. Resource
 release mustn't depend on garbage collection.
 

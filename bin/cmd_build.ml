@@ -5,7 +5,7 @@ let run file output : (unit, string) result =
      ES module of every file beside the file. With one, the entry is written
      there under the name given, and the other modules from its directory. *)
   let emit (context : Semantics.Type_checker.context) =
-    Backend.Codegen.generate_program ~entry_in_place:(Option.is_none output)
+    Javascript.Codegen.generate_program ~entry_in_place:(Option.is_none output)
       context.program
   in
   let refuses (entry : Frontend.Loader.file) =
@@ -17,7 +17,7 @@ let run file output : (unit, string) result =
   in
   match Cli.compile ~refuses ~emit file with
   | Error message -> Error message
-  | Ok (compiled : Backend.Codegen.compiled) -> (
+  | Ok (compiled : Javascript.Codegen.compiled) -> (
       let target =
         match output with
         | Some target -> target

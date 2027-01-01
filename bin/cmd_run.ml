@@ -8,7 +8,7 @@ let run file read write env listen args : (unit, string) result =
   let emit (context : Semantics.Type_checker.context) =
     let program = context.program in
     let* compiled, runner =
-      Backend.Codegen.generate_run ~entry:entry_file program
+      Javascript.Codegen.generate_run ~entry:entry_file program
     in
     let required =
       match program.action with Some action -> action.requires | None -> []
@@ -41,7 +41,7 @@ let run file read write env listen args : (unit, string) result =
       match status with
       | 0 -> Ok ()
       | 130 -> exit 130
-      | status when status = Backend.Codegen.application_failure ->
+      | status when status = Javascript.Codegen.application_failure ->
           (* The application has reported its own failure. Returning an
              [Error] would add a message and give Cmdliner's status 123. *)
           exit 1

@@ -276,7 +276,7 @@ let runner_file = "midnite-runner.mjs"
 let error_file = "midnite-errors.txt"
 
 let with_node ?(listens = false) ~defer_errors ~argv
-    (program : Backend.Codegen.runnable) launch =
+    (program : Javascript.Codegen.runnable) launch =
   match
     let directory = Filename.temp_dir "midnite-" "" in
     let files =
@@ -339,10 +339,10 @@ let run_node ?(allow_read = []) ?(allow_write = []) ?(allow_env = [])
     ?allow_listen ?(argv = []) ~runner files =
   let listens = Option.is_some allow_listen in
   let launcher =
-    if listens then Backend.Codegen.server_launcher
-    else Backend.Codegen.launcher
+    if listens then Javascript.Codegen.server_launcher
+    else Javascript.Codegen.launcher
   in
-  let program : Backend.Codegen.runnable =
+  let program : Javascript.Codegen.runnable =
     { launcher; worker = runner; files }
   in
   Result.map fst
@@ -366,7 +366,7 @@ let run_node ?(allow_read = []) ?(allow_write = []) ?(allow_env = [])
 (* Drain reports while the worker is running so that a completed suite can
    be reported before a long-running one finishes. No host channel here. *)
 let run_checks batches read =
-  let program = Backend.Codegen.sequence batches in
+  let program = Javascript.Codegen.sequence batches in
   (* If a reader of verbose progress closes its pipe, let the write fail
      and unwind first. Reap the child and remove the files before SIGPIPE. *)
   let closed = ref false in

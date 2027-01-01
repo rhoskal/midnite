@@ -6,7 +6,7 @@
   frontend
   formatter
   semantics
-  backend
+  javascript
   docs
   host
   language_server
