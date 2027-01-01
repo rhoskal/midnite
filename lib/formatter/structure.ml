@@ -32,6 +32,7 @@ let docs =
         parts = List.map doc_part d.parts;
         stability = Option.map name d.stability;
         since = Option.map name d.since;
+        deprecated = Option.map name d.deprecated;
       })
 
 let qualified q = { qualifier = name q.qualifier; name = name q.name }

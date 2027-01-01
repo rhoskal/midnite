@@ -582,6 +582,29 @@ let test_doc_tags () =
         (Common.Location.to_string since.location)
   | _ -> fail "expected both tags"
 
+let test_doc_deprecation () =
+  let doc =
+    only_doc
+      "## One.\n\
+       ## ```text\n\
+       ## @deprecated is literal here\n\
+       ## ```\n\
+       ## @deprecated 1.10.0  Use `two` instead.\n\
+       ## @since 1.9.0\n\
+       ## @stability stable\n\
+       one = 1"
+  in
+  check string "a notice is not part of the body"
+    "One.\n```text\n@deprecated is literal here\n```" (Doc_comment.text doc);
+  check string "summary" "One." (Doc_comment.summary doc);
+  match (doc.stability, doc.deprecated) with
+  | Some { node = Stable; _ }, Some { node = { version; message }; location } ->
+      check string "the first version to discourage use" "1.10.0" version;
+      check string "migration advice" "Use `two` instead." message;
+      check string "the original tag" "test.nite:5:4"
+        (Common.Location.to_string location)
+  | _ -> fail "a stable API can also be deprecated"
+
 (* The examples of the doc comment of the only declaration of [source], each
    as its lines. *)
 let examples_of source =
@@ -6167,6 +6190,8 @@ let () =
           test_case "where it is" `Quick test_doc_locations;
           test_case "its text and its summary" `Quick test_doc_text;
           test_case "its tags are not part of the text" `Quick test_doc_tags;
+          test_case "deprecation is independent of stability" `Quick
+            test_doc_deprecation;
         ] );
       ( "what a doc comment holds",
         [
@@ -6592,11 +6617,41 @@ let () =
           test_case "unknown stability" `Quick
             (fails_with "2:15: `@stability` needs `stable` or `experimental`"
                "## One.\n## @stability beta\none = 1");
+          test_case "a missing deprecation version" `Quick
+            (fails_with "2:4: `@deprecated` needs a version number"
+               "## One.\n## @deprecated\none = 1");
+          test_case "a malformed deprecation version" `Quick
+            (fails_with "2:16: `@deprecated` needs a version number"
+               "## One.\n## @deprecated 1.02.0 Use two.\none = 1");
+          test_case "a deprecation needs advice" `Quick
+            (hints "say what to use instead or why there is no replacement"
+               "## One.\n## @deprecated 1.1.0\none = 1");
+          test_case "a repeated deprecation points back to the first" `Quick
+            (hints
+               ~related:("test.nite:2:4", "the first `@deprecated` is here")
+               "keep just one of them"
+               "## One.\n\
+                ## @deprecated 1.1.0 Use two.\n\
+                ## @deprecated 1.2.0 Use three.\n\
+                one = 1");
+          test_case "deprecation cannot precede introduction" `Quick
+            (hints
+               ~related:("test.nite:3:4", "this is when the name was introduced")
+               "give the same version as `@since` or a later one"
+               "## One.\n\
+                ## @deprecated 1.9.0 Use two.\n\
+                ## @since 1.10.0\n\
+                one = 1");
+          test_case "migration advice is Markdown" `Quick
+            (fails_with
+               "2:26: the type `List<a>` in this doc comment is not between \
+                backticks"
+               "## One.\n## @deprecated 1.0.0 Use List<a>.\none = 1");
           test_case "a hint for unknown tags" `Quick
             (hints
-               "use `@stability` or `@since`; put backticks around a name that \
-                is part of the text"
-               "## One.\n## @deprecated use two\none = 1");
+               "use `@stability`, `@since` or `@deprecated`; put backticks \
+                around a name that is part of the text"
+               "## One.\n## @see two\none = 1");
           test_case "an unknown tag after a code block" `Quick
             (fails_with "5:4: `@see_also2` is not a doc comment tag"
                "## One.\n\

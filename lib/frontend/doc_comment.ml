@@ -30,19 +30,22 @@ let is_digit c = '0' <= c && c <= '9'
 let starts_tag text =
   String.length text >= 2 && text.[0] = '@' && is_lower text.[1]
 
-(* The tag name and its argument have separate locations. Everything before
-   the argument is ASCII, so the same offset works for columns and bytes. *)
-let tag (line : string Ast.located) =
+(* Take a tag name or version, both ASCII. If nothing follows it, point a
+   missing-argument diagnostic at the word that needs the argument. *)
+let first_word (line : string Ast.located) =
   let text = line.node and at = line.location in
   let length = String.length text in
   let rec past index accepts =
     if index < length && accepts text.[index] then past (index + 1) accepts
     else index
   in
-  let stop = past 1 (fun c -> is_lower c || is_digit c || c = '_') in
-  let name = String.sub text 0 stop in
-  let here = { at with span = { at.span with stop = at.span.start + stop } } in
-  let start = past stop (fun c -> c = ' ' || c = '\t') in
+  let blank c = c = ' ' || c = '\t' in
+  let stop = past 0 (fun c -> not (blank c)) in
+  let here =
+    if stop = 0 then at
+    else { at with span = { at.span with stop = at.span.start + stop } }
+  in
+  let start = past stop blank in
   let argument =
     if start = length then here
     else
@@ -52,7 +55,8 @@ let tag (line : string Ast.located) =
         position = { at.position with column = at.position.column + start };
       }
   in
-  (name, here, String.sub text start (length - start), argument)
+  ( Ast.mk here (String.sub text 0 stop),
+    Ast.mk argument (String.sub text start (length - start)) )
 
 let version text =
   let number s =
@@ -62,55 +66,28 @@ let version text =
   | [ major; minor; patch ] -> number major && number minor && number patch
   | _ -> false
 
-let rec tags stability since = function
-  | [] -> (stability, since)
-  | { Ast.node = ""; _ } :: rest -> tags stability since rest
-  | (line : string Ast.located) :: rest -> (
-      if not (starts_tag line.node) then
-        Diagnostics.fail line.location
-          ~hint:"move the tags below all the text and examples"
-          "only tags can follow the first tag of a doc comment";
-      let name, here, value, argument = tag line in
-      let once = function
-        | None -> ()
-        | Some (first : _ Ast.located) ->
-            Diagnostics.fail here
-              ~related:
-                [
-                  Diagnostics.related first.location
-                    ("the first `" ^ name ^ "` is here");
-                ]
-              ~hint:"keep just one of them"
-              ("this doc comment has two `" ^ name ^ "` tags")
-      in
-      match name with
-      | "@stability" ->
-          once stability;
-          let status =
-            match value with
-            | "stable" -> Ast.Stable
-            | "experimental" -> Experimental
-            | _ ->
-                Diagnostics.fail argument
-                  ~hint:"write `@stability stable` or `@stability experimental`"
-                  "`@stability` needs `stable` or `experimental`"
-          in
-          tags (Some (Ast.mk line.location status)) since rest
-      | "@since" ->
-          once since;
-          if not (version value) then
-            Diagnostics.fail argument
-              ~hint:
-                "write three numbers separated by dots, without leading zeros, \
-                 as in `@since 0.1.0`"
-              "`@since` needs a version number";
-          tags stability (Some (Ast.mk line.location value)) rest
-      | _ ->
-          Diagnostics.fail here
-            ~hint:
-              "use `@stability` or `@since`; put backticks around a name that \
-               is part of the text"
-            ("`" ^ name ^ "` is not a doc comment tag"))
+(* Version components have no leading zeros and needn't fit a machine int. *)
+let compare_versions a b =
+  let number x y =
+    match Int.compare (String.length x) (String.length y) with
+    | 0 -> String.compare x y
+    | order -> order
+  in
+  List.compare number (String.split_on_char '.' a) (String.split_on_char '.' b)
+
+let check_history (doc : Ast.doc) =
+  match (doc.since, doc.deprecated) with
+  | Some first, Some notice
+    when compare_versions notice.node.version first.node < 0 ->
+      Diagnostics.fail notice.location
+        ~related:
+          [
+            Diagnostics.related first.location
+              "this is when the name was introduced";
+          ]
+        ~hint:"give the same version as `@since` or a later one"
+        "a name can't be deprecated before it was introduced"
+  | _ -> doc
 
 (* The runs of backticks in [lines], in order: the line each is on, by its
    place in the list, where it starts in that line and how long it is. *)
@@ -250,43 +227,115 @@ let bare_type (lines : string Ast.located list) =
   in
   first 0 lines
 
+let check_prose lines =
+  Option.iter
+    (fun (ty : string Ast.located) ->
+      Diagnostics.fail ty.location
+        ~hint:
+          "Markdown takes a `<` and what follows it for HTML, which a page of \
+           the reference leaves out; put backticks around the type"
+        (Printf.sprintf
+           "the type `%s` in this doc comment is not between backticks" ty.node))
+    (bare_type lines)
+
+let add_tag (doc : Ast.doc) (line : string Ast.located) =
+  if line.node = "" then doc
+  else begin
+    if not (starts_tag line.node) then
+      Diagnostics.fail line.location
+        ~hint:"move the tags below all the text and examples"
+        "only tags can follow the first tag of a doc comment";
+    let name, argument = first_word line in
+    let once = function
+      | None -> ()
+      | Some (first : _ Ast.located) ->
+          Diagnostics.fail name.location
+            ~related:
+              [
+                Diagnostics.related first.location
+                  ("the first `" ^ name.node ^ "` is here");
+              ]
+            ~hint:"keep just one of them"
+            ("this doc comment has two `" ^ name.node ^ "` tags")
+    in
+    match name.node with
+    | "@stability" ->
+        once doc.stability;
+        let status =
+          match argument.node with
+          | "stable" -> Ast.Stable
+          | "experimental" -> Experimental
+          | _ ->
+              Diagnostics.fail argument.location
+                ~hint:"write `@stability stable` or `@stability experimental`"
+                "`@stability` needs `stable` or `experimental`"
+        in
+        { doc with stability = Some (Ast.mk line.location status) }
+    | "@since" ->
+        once doc.since;
+        if not (version argument.node) then
+          Diagnostics.fail argument.location
+            ~hint:
+              "write three numbers separated by dots, without leading zeros, \
+               as in `@since 0.1.0`"
+            "`@since` needs a version number";
+        { doc with since = Some (Ast.mk line.location argument.node) }
+    | "@deprecated" ->
+        once doc.deprecated;
+        let release, message = first_word argument in
+        if not (version release.node) then
+          Diagnostics.fail release.location
+            ~hint:
+              "write the version first, as in `@deprecated 1.2.0 Use \
+               Scale.double instead.`"
+            "`@deprecated` needs a version number";
+        if message.node = "" then
+          Diagnostics.fail name.location
+            ~hint:"say what to use instead or why there is no replacement"
+            "`@deprecated` needs a message after the version";
+        check_prose [ message ];
+        let notice =
+          Ast.mk line.location
+            { Ast.version = release.node; message = message.node }
+        in
+        { doc with deprecated = Some notice }
+    | _ ->
+        Diagnostics.fail name.location
+          ~hint:
+            "use `@stability`, `@since` or `@deprecated`; put backticks around \
+             a name that is part of the text"
+          ("`" ^ name.node ^ "` is not a doc comment tag")
+  end
+
 let parse ~location lines : Ast.doc =
   (* [prose] holds the lines since the last code block, last one first. *)
   let flush prose parts =
     match List.rev prose with
     | [] -> parts
     | lines ->
-        Option.iter
-          (fun (ty : string Ast.located) ->
-            Diagnostics.fail ty.location
-              ~hint:
-                "Markdown takes a `<` and what follows it for HTML, which a \
-                 page of the reference leaves out; put backticks around the \
-                 type"
-              (Printf.sprintf
-                 "the type `%s` in this doc comment is not between backticks"
-                 ty.node))
-          (bare_type lines);
+        check_prose lines;
         Ast.Prose lines :: parts
   in
+  let body prose parts =
+    {
+      Ast.parts = List.rev (flush prose parts);
+      stability = None;
+      since = None;
+      deprecated = None;
+      location;
+    }
+  in
   let rec outside prose parts = function
-    | [] ->
-        {
-          Ast.parts = List.rev (flush prose parts);
-          stability = None;
-          since = None;
-          location;
-        }
+    | [] -> body prose parts
     | (line : string Ast.located) :: _ as tail when starts_tag line.node ->
         let prose = List.drop_while (fun l -> l.Ast.node = "") prose in
-        let parts = List.rev (flush prose parts) in
-        let stability, since = tags None None tail in
-        if parts = [] then
+        let doc = List.fold_left add_tag (body prose parts) tail in
+        if doc.parts = [] then
           Diagnostics.fail line.location
             ~hint:
               "start with a sentence that sums up what the comment documents"
             "a doc comment needs text before its tags";
-        { parts; stability; since; location }
+        check_history doc
     | line :: rest -> (
         match fence_of line.node with
         | Some opened -> inside line opened [] (flush prose parts) rest

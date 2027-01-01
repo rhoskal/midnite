@@ -37,12 +37,13 @@ nothing, and a doc comment is not for the end of a line of code.
   midnite: could not compile documented/trailing.nite
   [123]
 
-The version and stability at the end of a doc comment don't change the
-signature either.
+Tags don't change the signature or prevent calls to a deprecated function.
 
   $ midnite check documented/tagged.nite
   fun twice(n : Int) : Int
   main : Int
+  $ midnite run documented/tagged.nite
+  4
 
 `midnite docs` writes the reference of a module from its doc comments: a page
 for the module, one for each module of the program that it reaches, and an

@@ -14,6 +14,11 @@ type 'a located = { location : Location.t; node : 'a }
 (** The intended stability of a documented API. *)
 type stability = Stable | Experimental
 
+type deprecation = {
+  version : string;  (** First version that discourages this name. *)
+  message : string;  (** What to use instead, or why there is no replacement. *)
+}
+
 type doc_code =
   | Examples  (** An unlabelled block of executable examples. *)
   | Display of string  (** A display-only block, with its label as written. *)
@@ -35,6 +40,7 @@ type doc = {
   parts : doc_part list;  (** The body, without the tags at its end. *)
   stability : stability located option;
   since : string located option;  (** First version with this name. *)
+  deprecated : deprecation located option;  (** Independent of stability. *)
   location : Location.t;  (** From the first [#] through the last line. *)
 }
 (** A doc comment stands directly above what it documents. Its tags describe

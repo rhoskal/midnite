@@ -292,7 +292,8 @@ let test_library_metadata () =
   List.iter
     (fun (page : Reference.page) ->
       match page.doc with
-      | None | Some { stability = None; since = None; _ } -> ()
+      | None | Some { stability = None; since = None; deprecated = None; _ } ->
+          ()
       | Some _ ->
           require page.name page.doc;
           List.iter
@@ -569,6 +570,37 @@ three = 3|}
   has "neither tag" html "<p>Three.</p>\n</section>";
   has_not "no raw tags in HTML" html "@stability";
   has_not "no raw tags in Markdown" markdown "@since"
+
+let test_deprecated_docs () =
+  let source =
+    {|module Scale exposing (twice, double)
+
+## Multiply by two.
+## ```
+## Scale.twice(4) == 8
+## ```
+## @deprecated 1.2.0 Use `Scale.double` instead.
+fun twice(n) = double(n)
+
+fun double(n : Int) = n + n|}
+  in
+  let pages = pages [ ("Scale.nite", source) ] in
+  let page = List.hd pages in
+  let markdown = Markdown.page page in
+  has "a plain summary" markdown "- `twice`: Multiply by two.\n";
+  has "a notice before the body and one runnable block" markdown
+    "**Deprecated since 1.2.0** — Use `Scale.double` instead.\n\n\
+     Multiply by two.\n\n\
+     **Example**\n\n\
+     ```midnite\n\
+     Scale.twice(4) == 8\n\
+     ```\n";
+  has_not "no raw tag" markdown "@deprecated";
+  let html = Html.page ~title:"Modules" pages page in
+  has "the replacement is a link" html
+    "<p><strong>Deprecated since 1.2.0</strong> — Use <a \
+     href=\"#double\"><code>Scale.double</code></a> instead.</p>\n\
+     <p>Multiply by two.</p>"
 
 (* The reference of the library is in [docs/library], as Markdown. A rule
    there compares a page with what the doc comments give, and this sees to it
@@ -873,6 +905,7 @@ let test_examples_come_back () =
          ## T.sizes == [Some(T.Big(1))]\n\
          ## T.sizes /= []\n\
          ## ```\n\
+         ## @deprecated 1.2.0 Supply sizes directly.\n\
          sizes = [Some(Big(1))]" );
     ]
   in
@@ -1336,6 +1369,8 @@ let () =
           test_case "the text is as it was written" `Quick
             test_markdown_keeps_the_text;
           test_case "API metadata and example blocks" `Quick test_tagged_docs;
+          test_case "deprecation and migration advice" `Quick
+            test_deprecated_docs;
           test_case "the reference of the library has every page" `Quick
             test_library_reference_is_there;
         ] );

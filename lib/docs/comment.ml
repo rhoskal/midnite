@@ -11,21 +11,27 @@ let metadata ~strong (doc : Ast.doc) =
   let fields =
     [ Option.map stability doc.stability; Option.map since doc.since ]
   in
-  match List.filter_map Fun.id fields with
-  | [] -> None
-  | labels -> Some (String.concat " · " labels)
+  let footer =
+    match List.filter_map Fun.id fields with
+    | [] -> None
+    | labels -> Some (String.concat " · " labels)
+  in
+  let notice (tag : Ast.deprecation Ast.located) =
+    strong ("Deprecated since " ^ tag.node.version) ^ " — " ^ tag.node.message
+  in
+  (Option.map notice doc.deprecated, footer)
 
 let plain_text doc =
-  let body = Doc_comment.text doc in
-  match metadata ~strong:Fun.id doc with
-  | None -> body
-  | Some footer -> body ^ "\n\n" ^ footer
+  let notice, footer = metadata ~strong:Fun.id doc in
+  [ notice; Some (Doc_comment.text doc); footer ]
+  |> List.filter_map Fun.id |> String.concat "\n\n"
 
 let markdown ?example_language doc =
-  let footer = metadata ~strong:(fun text -> "**" ^ text ^ "**") doc in
+  let notice, footer = metadata ~strong:(fun text -> "**" ^ text ^ "**") doc in
+  let tagged = Option.is_some notice || Option.is_some footer in
   (* Leave the author's layout alone in untagged comments. An editor can
      still request a language for the examples in those comments. *)
-  if footer = None && example_language = None then Doc_comment.text doc
+  if (not tagged) && example_language = None then Doc_comment.text doc
   else
     let language = Option.value ~default:"midnite" example_language in
     let buffer = Buffer.create 256 in
@@ -39,6 +45,11 @@ let markdown ?example_language doc =
       line text
     in
     let written (l : string Ast.located) = line l.node in
+    Option.iter
+      (fun text ->
+        line text;
+        line "")
+      notice;
     List.iter
       (function
         | Ast.Prose lines -> List.iter written lines
@@ -46,7 +57,7 @@ let markdown ?example_language doc =
             (match kind with
             | Display _ -> written fence
             | Examples ->
-                if Option.is_some footer then begin
+                if tagged then begin
                   paragraph (String.make indentation ' ' ^ "**Example**");
                   line ""
                 end;

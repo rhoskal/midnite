@@ -2,6 +2,7 @@
 ##
 ## @stability stable
 ## @since 0.1.0
+## @deprecated 0.2.0 Write `n * 2` instead.
 fun twice(n) = n * 2
 
 main = twice(2)

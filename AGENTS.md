@@ -64,7 +64,8 @@ Run `midnite test --examples --library` when changing them.
 
 Give each public standard library module and declaration its own `@stability`
 and `@since`. Choose stability deliberately. Record the first release with
-that name, not the last release to change it.
+that name, not the last release to change it. For `@deprecated`, say when
+deprecation began and how to migrate. Keep the old examples running.
 
 Read and edit library APIs, `##` docs and runnable examples in `stdlib/*.nite`.
 Skip `docs/library/*.md` unless checking generated output. Keep the pages

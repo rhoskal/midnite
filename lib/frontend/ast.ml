@@ -2,6 +2,7 @@ open Common
 
 type 'a located = { location : Location.t; node : 'a }
 type stability = Stable | Experimental
+type deprecation = { version : string; message : string }
 type doc_code = Examples | Display of string
 
 type doc_part =
@@ -18,6 +19,7 @@ type doc = {
   parts : doc_part list;
   stability : stability located option;
   since : string located option;
+  deprecated : deprecation located option;
   location : Location.t;
 }
 

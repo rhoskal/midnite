@@ -51,6 +51,14 @@ let completion ~client document =
   let doc =
     documentation (Lsp.Capabilities.completion_documentation_format client)
   in
+  let deprecation =
+    match Lsp.Capabilities.completion_tag_support client with
+    | Some tags when List.mem CompletionItemTag.Deprecated tags ->
+        (Some [ CompletionItemTag.Deprecated ], None)
+    | _ when Lsp.Capabilities.completion_deprecated_support client ->
+        (None, Some true)
+    | _ -> (None, None)
+  in
   let kind : Assist.kind -> CompletionItemKind.t = function
     | Module -> Module
     | Type -> Class
@@ -66,8 +74,13 @@ let completion ~client document =
     let range = Range.create ~start ~end_ in
     let item (i : Assist.item) =
       let textEdit = `TextEdit (TextEdit.create ~range ~newText:i.insert) in
+      let tags, deprecated =
+        match i.doc with
+        | Some { deprecated = Some _; _ } -> deprecation
+        | _ -> (None, None)
+      in
       CompletionItem.create ~label:i.name ~kind:(kind i.kind) ?detail:i.detail
-        ?documentation:(Option.map doc i.doc) ~textEdit ()
+        ?documentation:(Option.map doc i.doc) ?tags ?deprecated ~textEdit ()
     in
     Some (`List (List.map item items))
 

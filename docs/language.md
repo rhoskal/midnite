@@ -2280,22 +2280,55 @@ last lines must contain text. Put applied types like `List<a>` in backticks
 so the angle brackets won't be read as HTML. Close all fenced blocks
 before the end of the comment.
 
-### Stability and version
+### Stability and API history
 
-Two optional tags can follow the text and examples, once each, in either
+These optional tags can follow the text and examples, once each, in any
 order. Put each on its own line, directly after `## `.
 
 - `@stability stable` means the author intends to keep the API compatible.
   `@stability experimental` means it may change or disappear. Omitting
   `@stability` makes no compatibility promise.
 - `@since 1.1.0` names the first version of the library that provides this
-  name, not the last version to change it. Write three decimal numbers
-  without leading zeros.
+  name, not the last version to change it.
+- `@deprecated` gives the version when deprecation began, not a removal
+  date. Follow the version on the same line with advice for callers. Name
+  the replacement or explain why there isn't one.
+
+Write versions as three decimal numbers without leading zeros. The version
+in `@deprecated` can't be earlier than `@since`.
 
 A declaration doesn't inherit tags from its module. In
 [the example above](#files-and-modules), `Geometry.Shape` is stable and
 dates from 1.0.0. Its `area` function is experimental and first appeared
-in 1.1.0. Tags inform readers; they don't change how a program runs.
+in 1.1.0.
+
+A stable function can also be deprecated. Here, existing callers can still
+rely on `Scale.twice`, but new code should use `Scale.double`. The tags
+don't change how a program runs.
+
+````midnite
+module Scale exposing
+    ( double
+    , twice
+    )
+
+
+fun double(n : Int) =
+    n + n
+
+
+## Multiply `n` by two.
+##
+## ```
+## Scale.twice(4) == 8
+## ```
+##
+## @stability stable
+## @since 1.0.0
+## @deprecated 1.2.0 Use `Scale.double` instead.
+fun twice(n : Int) =
+    double(n)
+````
 
 Outside a fenced block, a line starting with `@` and a lowercase letter
 starts a tag. To write a literal name like `@since` at the start of a line,
@@ -2309,9 +2342,9 @@ relative to the opening fence. Blank lines are ignored outside multiline
 strings. Label the block `midnite`, `text` or another language to show
 code without checking it.
 
-For a comment with stability or version information, the reference and
-Markdown editor views put **Example** above each unlabelled block. Don't
-write the heading or add a language label yourself.
+For a comment with tags, the reference and Markdown editor views put
+**Example** above each unlabelled block. Don't write the heading or add a
+language label yourself.
 
 Write an example as a **client** of the module. It sees the default imports
 and the module itself under its full name, not the module's own imports or
@@ -2337,8 +2370,8 @@ Pages sit beside the index (`Geometry.Shape.html`, not a subdirectory).
 Names can't collide with `index` or each other ignoring case. Pages show
 public declarations in header order with their signatures and docs. HTML
 links recognised names in backticks and omits raw HTML. `--format markdown`
-writes `.md` files. Both formats show stability and version after the body,
-not in the summary.
+writes `.md` files. Both formats show deprecation advice before the body
+and show `@stability` and `@since` after it. The summary stays free of tags.
 
 ## Running the examples
 
