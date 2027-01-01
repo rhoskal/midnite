@@ -1,7 +1,9 @@
-## Lines of text on the console.
+## Read and write lines of UTF-8 text on the console.
 ##
 ## Write `import Console` to use this module. `midnite run` supplies the
 ## operations to a command-line program. A `handle` can answer them instead.
+##
+## @since 0.1.0
 module Console exposing
     ( Error(..)
     , Read(..)
@@ -25,6 +27,9 @@ import Unit exposing (Unit)
 ## ```
 ## Console.OutputClosed /= Console.WriteFailed
 ## ```
+##
+## @stability stable
+## @since 0.1.0
 type Error =
     | EndOfInput
     | InvalidUtf8
@@ -43,17 +48,26 @@ type Error =
 ##   | Console.read_line() -> Ok("Ada")
 ##   end == Ok("Ada")
 ## ```
+##
+## @stability stable
+## @since 0.1.0
 effect Read =
-    ## The next line of UTF-8 text without its `\n` or `\r\n`.
+    ## Read the next line of UTF-8 text without its final `\n` or `\r\n`.
     ##
-    ## A blank line gives `Ok("")`. A last line needs no newline. Once no
-    ## text remains the answer is `Err(Console.EndOfInput)`.
+    ## A blank line gives `Ok("")`. The last line needs no newline. Once
+    ## no text remains, the result is `Err(Console.EndOfInput)`.
+    ##
+    ## A lone `\r` and a byte order mark are part of the text. An invalid
+    ## line gives `Err(Console.InvalidUtf8)` and leaves the next line unread.
     ##
     ## ```
     ## handle Console.read_line() with
     ##   | Console.read_line() -> Err(Console.EndOfInput)
     ##   end /= Ok("")
     ## ```
+    ##
+    ## @stability stable
+    ## @since 0.1.0
     fun read_line() : Result<String, Error>
 end
 
@@ -67,13 +81,22 @@ end
 ##   | Console.write_line(text) -> Pair(Ok(Unit), text :: lines)
 ##   end == Pair(Ok(Unit), ["hi"])
 ## ```
+##
+## @stability stable
+## @since 0.1.0
 effect Write =
-    ## Write `text` followed by a newline, or give the reason the write failed.
+    ## Write `text` followed by a newline to standard output.
+    ##
+    ## Concurrent writes don't interleave. A failed write may already have
+    ## written part of the line.
     ##
     ## ```
     ## handle Console.write_line("hi") with
     ##   | Console.write_line(_) -> Err(Console.OutputClosed)
     ##   end == Err(Console.OutputClosed)
     ## ```
+    ##
+    ## @stability stable
+    ## @since 0.1.0
     fun write_line(text : String) : Result<Unit, Error>
 end

@@ -1,10 +1,14 @@
-## Directories and UTF-8 text files.
+## Inspect paths, list directories and read or write UTF-8 text files.
 ##
-## Write `import File` to use this module. `midnite run` grants no file
-## access by default. Use `--allow-read=PATH` and `--allow-write=PATH`
-## separately, once for each file or directory tree. Relative paths start
-## in the working directory of the command. A `handle` can answer the
-## operations instead, without a grant.
+## Write `import File`. `midnite run` grants no file access by default.
+## Use `--allow-read=PATH` and `--allow-write=PATH` separately, once for
+## each file or directory tree. Relative paths start in the command's
+## working directory. A `handle` can answer the operations without a grant.
+##
+## Use `File.write` to allow replacement, `File.create` to require a new
+## name, or `File.publish` to keep a new file hidden until it's complete.
+##
+## @since 0.1.0
 module File exposing
     ( Create(..)
     , CreateError(..)
@@ -23,7 +27,7 @@ import Result exposing (Result)
 import Unit exposing (Unit)
 
 
-## Why an operation failed, with the path as given to it.
+## Why a file operation failed, with the path as supplied by the caller.
 ##
 ## `Denied` includes a missing grant, a refusal by the operating system
 ## and a path the host will not open, such as a symbolic link. Only a
@@ -36,6 +40,9 @@ import Unit exposing (Unit)
 ## ```
 ## File.Denied("notes") /= File.Missing("notes")
 ## ```
+##
+## @stability stable
+## @since 0.1.0
 type Error =
     | Denied(String)
     | Missing(String)
@@ -49,12 +56,15 @@ type Error =
 ## The path in an error, exactly as supplied to the operation.
 ##
 ## Nothing is escaped. Choose how to display the path before adding the
-## explanation from `describe`.
+## explanation from `File.describe`.
 ##
 ## ```
 ## File.error_path(File.Missing("./notes")) == "./notes"
 ## File.error_path(File.Denied("a\nb")) == "a\nb"
 ## ```
+##
+## @stability stable
+## @since 0.1.0
 fun error_path(error : Error) : String =
     match error with
     | Denied(path) -> path
@@ -70,7 +80,7 @@ fun error_path(error : Error) : String =
 ## A short explanation of an error, without the path.
 ##
 ## Use this text for display. To decide how to recover, match on the
-## `Error` instead.
+## `File.Error` instead.
 ##
 ## ```
 ## File.describe(File.Denied("notes")) == "permission denied"
@@ -81,6 +91,9 @@ fun error_path(error : Error) : String =
 ## File.describe(File.ReadFailed("notes")) == "read failed"
 ## File.describe(File.WriteFailed("notes")) == "write failed"
 ## ```
+##
+## @stability stable
+## @since 0.1.0
 fun describe(error : Error) : String =
     match error with
     | Denied(_) -> "permission denied"
@@ -93,7 +106,7 @@ fun describe(error : Error) : String =
     end
 
 
-## Why `create` or `publish` failed, with the path as given to it.
+## Why `File.create` or `File.publish` failed, with the requested path.
 ##
 ## `AlreadyExists` means a file already had that name. `CannotCreate` holds
 ## the usual `Error`, for instance `IsDirectory` for a directory or `Denied`
@@ -103,16 +116,25 @@ fun describe(error : Error) : String =
 ## ```
 ## File.AlreadyExists("notes") /= File.CannotCreate(File.Denied("notes"))
 ## ```
+##
+## @stability stable
+## @since 0.1.0
 type CreateError =
     | AlreadyExists(String)
     | CannotCreate(Error)
 
 
-## A regular file or a directory. A regular file can contain binary data.
+## A regular file or a directory.
+##
+## A regular file can contain binary data. Its kind doesn't tell you
+## whether `File.read` can decode it as UTF-8.
 ##
 ## ```
 ## File.Regular /= File.Directory
 ## ```
+##
+## @stability stable
+## @since 0.1.0
 type Kind =
     | Regular
     | Directory
@@ -128,25 +150,35 @@ type Kind =
 ##   | File.kind(path) -> Err(File.Missing(path))
 ##   end == Err(File.Missing("notes"))
 ## ```
+##
+## @stability stable
+## @since 0.1.0
 effect Inspect =
     ## Whether `path` names a regular file or a directory.
     ##
     ## A trailing `/` requires a directory. If the name belongs to a regular
-    ## file instead, the result is `Err(NotDirectory(path))`.
+    ## file instead, the result is `Err(File.NotDirectory(path))`.
     ##
-    ## Even `Ok` doesn't tell you whether `read` or `list` will succeed. The
-    ## path can change, and the host may allow inspection but refuse a read.
+    ## Even `Ok` doesn't guarantee that `File.read` or `File.list` will
+    ## succeed. The path can change, and the host may allow inspection
+    ## but refuse a read.
     ##
     ## ```
     ## handle File.kind("image.png") with
     ##   | File.kind(_) -> Ok(File.Regular)
     ##   end == Ok(File.Regular)
     ## ```
+    ##
+    ## @stability stable
+    ## @since 0.1.0
     fun kind(path : String) : Result<Kind, Error>
 end
 
 
-## List a directory and read files, independently of writing.
+## List directories and read files without writing to them.
+##
+## `midnite run` needs `--allow-read` for the path. A handler for
+## `File.Read` answers both `File.list` and `File.read`.
 ##
 ## ```
 ## handle File.read("notes") with
@@ -154,11 +186,15 @@ end
 ##   | File.read(path) -> Err(File.Missing(path))
 ##   end == Err(File.Missing("notes"))
 ## ```
+##
+## @stability stable
+## @since 0.1.0
 effect Read =
     ## The names in `directory`, in no particular order.
     ##
     ## These are names, not paths. The list includes directories and hidden
-    ## names, but not `.` or `..`. It does not list subdirectories in turn.
+    ## names, but not `.` or `..`. The call doesn't descend into subdirectories.
+    ## A name that isn't UTF-8 gives `Err(File.InvalidUtf8(directory))`.
     ##
     ## ```
     ## handle File.list("src") with
@@ -166,11 +202,15 @@ effect Read =
     ##   | File.read(path) -> Err(File.Denied(path))
     ##   end == Ok(["Main.nite"])
     ## ```
+    ##
+    ## @stability stable
+    ## @since 0.1.0
     fun list(directory : String) : Result<List<String>, Error>
 
     ## The contents of the file at `path` as UTF-8 text.
     ##
     ## Nothing is removed, not even a byte order mark or a final newline.
+    ## Invalid UTF-8 gives `Err(File.InvalidUtf8(path))`.
     ##
     ## ```
     ## handle File.read("notes") with
@@ -178,29 +218,41 @@ effect Read =
     ##   | File.read(_) -> Ok("one\ntwo\n")
     ##   end == Ok("one\ntwo\n")
     ## ```
+    ##
+    ## @stability stable
+    ## @since 0.1.0
     fun read(path : String) : Result<String, Error>
 end
 
 
-## Write files, independently of reading.
+## Write files, replacing existing contents if necessary.
+##
+## `midnite run` needs `--allow-write` but not `--allow-read` for the
+## destination. `File.Create` and `File.Publish` are separate effects.
 ##
 ## ```
 ## handle File.write("notes", ~contents = "new") with
 ##   | File.write(path, _) -> Err(File.Denied(path))
 ##   end == Err(File.Denied("notes"))
 ## ```
+##
+## @stability stable
+## @since 0.1.0
 effect Write =
-    ## Replace the contents of the file at `path` with `contents` as UTF-8.
+    ## Create or overwrite the file at `path` with `contents` as UTF-8.
     ##
-    ## Create the file if it is missing. Its directory must already exist.
-    ## No newline is added. A failed write may have changed the file.
-    ## Use `create` or `publish` instead to leave an existing file untouched.
+    ## The directory must already exist. No newline is added. A failed
+    ## write may have changed the file. Use `File.create` or `File.publish`
+    ## instead to leave an existing file untouched.
     ##
     ## ```
     ## handle File.write("notes", ~contents = "new") with saved = ""
     ##   | File.write(_, text) -> Pair(Ok(Unit), text)
     ##   end == Pair(Ok(Unit), "new")
     ## ```
+    ##
+    ## @stability stable
+    ## @since 0.1.0
     fun write(path : String, ~contents : String) : Result<Unit, Error>
 end
 
@@ -215,26 +267,33 @@ end
 ##   | File.create(path, _) -> Err(File.AlreadyExists(path))
 ##   end == Err(File.AlreadyExists("notes"))
 ## ```
+##
+## @stability stable
+## @since 0.1.0
 effect Create =
-    ## Write `contents` as UTF-8 to a new file at `path`, without adding a newline.
+    ## Write `contents` as UTF-8 to a new file at `path`.
     ##
-    ## Its directory must already exist. If two creators compete for the same
-    ## name, only one can take it. There is no need to check first.
+    ## The directory must already exist. No newline is added. If another
+    ## writer takes the name first, the result is `Err(File.AlreadyExists(path))`.
+    ## There is no need to check first.
     ##
     ## The file can be seen before the write finishes. Failure or cancellation
-    ## may leave an empty or partly written file. Use `publish` instead if
-    ## readers must only see the complete file.
+    ## may leave an empty or partly written file. Use `File.publish` instead
+    ## if readers must only see the complete file.
     ##
     ## ```
     ## handle File.create("notes", ~contents = "first") with saved = None
     ##   | File.create(_, text) -> Pair(Ok(Unit), Some(text))
     ##   end == Pair(Ok(Unit), Some("first"))
     ## ```
+    ##
+    ## @stability stable
+    ## @since 0.1.0
     fun create(path : String, ~contents : String) : Result<Unit, CreateError>
 end
 
 
-## Make a complete new file appear all at once, without replacing a file.
+## Publish complete files without replacing existing ones.
 ##
 ## `midnite run` needs `--allow-write` but not `--allow-read` for the
 ## destination. A handler for `Write` or `Create` does not answer `Publish`.
@@ -244,15 +303,18 @@ end
 ##   | File.publish(path, _) -> Err(File.AlreadyExists(path))
 ##   end == Err(File.AlreadyExists("notes"))
 ## ```
+##
+## @stability stable
+## @since 0.1.0
 effect Publish =
     ## Write `contents` privately, then give the complete file the name `path`.
     ##
-    ## The directory must already exist. As with `create`, the text is UTF-8
-    ## with no added newline. If another writer takes the name first, the
-    ## result is `Err(AlreadyExists(path))`.
+    ## The directory must already exist. As with `File.create`, the text
+    ## is UTF-8 with no added newline. If another writer takes the name
+    ## first, the result is `Err(File.AlreadyExists(path))`.
     ##
     ## If the host or file system cannot publish this way, the result is
-    ## `Err(CannotCreate(WriteFailed(path)))`, not a less safe write.
+    ## `Err(File.CannotCreate(File.WriteFailed(path)))`, not a less safe write.
     ## Cancellation does not undo publication. Success does not guarantee
     ## that the file will survive a system crash.
     ##
@@ -261,5 +323,8 @@ effect Publish =
     ##   | File.publish(_, text) -> Pair(Ok(Unit), Some(text))
     ##   end == Pair(Ok(Unit), Some("first"))
     ## ```
+    ##
+    ## @stability stable
+    ## @since 0.1.0
     fun publish(path : String, ~contents : String) : Result<Unit, CreateError>
 end

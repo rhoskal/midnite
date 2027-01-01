@@ -4,13 +4,13 @@
 - [Bytes](Bytes.md): Immutable byte sequences and UTF-8 conversions.
 - [Char](Char.md): Convert and classify individual Unicode characters.
 - [Checked](Checked.md): Decimal and integer arithmetic with failures as values.
-- [Cli](Cli.md): Programs for the command line.
+- [Cli](Cli.md): Define a command-line program, read its arguments and report its exit status.
 - [Clock](Clock.md): Read the wall clock.
-- [Console](Console.md): Lines of text on the console.
+- [Console](Console.md): Read and write lines of UTF-8 text on the console.
 - [Date](Date.md): Calendar dates without a time of day or a time zone.
 - [Dec](Dec.md): Fixed-point decimal numbers with 18 places after the point.
 - [Env](Env.md): Read individual environment variables.
-- [File](File.md): Directories and UTF-8 text files.
+- [File](File.md): Inspect paths, list directories and read or write UTF-8 text files.
 - [Float](Float.md): Binary64 arithmetic, mathematical functions and conversions.
 - [Function](Function.md): Functions to pass to other functions.
 - [Http](Http.md): Requests and responses as values (experimental).
@@ -26,7 +26,7 @@
 - [Result](Result.md): The outcome of an operation that can fail.
 - [Set](Set.md): Distinct elements, in ascending order.
 - [String](String.md): Search, split and transform text, or read it as a number.
-- [Task](Task.md): Run jobs together and wait for them to finish.
+- [Task](Task.md): Run jobs concurrently, wait for results and handle cancellation.
 - [Test](Test.md): Check conditions and compare test results with expected values.
 - [Time](Time.md): Time of day without a date or a time zone.
 - [TimeZone](TimeZone.md): Convert between instants and local calendar readings in a named zone.

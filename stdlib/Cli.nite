@@ -1,8 +1,10 @@
-## Programs for the command line.
+## Define a command-line program, read its arguments and report its exit status.
 ##
-## `main = Cli.program(start)` leaves the call of `start` to `midnite run`.
-## Importing the module does not make that call. Write `import Cli` to use
-## this module.
+## Write `import Cli` and `main = Cli.program(start)`. Only `midnite run`
+## on that entry point calls `start` automatically. To test the program
+## under your own handlers, use `Cli.run`.
+##
+## @since 0.1.0
 module Cli exposing
     ( Arguments(..)
     , Exit(..)
@@ -14,41 +16,55 @@ module Cli exposing
 import List
 
 
-## A program that keeps its action until it is run.
+## A command-line action packaged for later execution.
 ##
-## The type of the action says what running it needs. For example, a
-## `Cli.Program<() -> Cli.Exit>` needs no operations.
+## The action's type says which effects it needs. For example, a
+## `Cli.Program<() -> Cli.Exit>` needs no handlers.
 ##
 ## ```
 ## let app : Cli.Program<() -> Cli.Exit> = Cli.program(fn () -> Cli.Success) in Cli.run(app) == Cli.Success
 ## ```
+##
+## @stability stable
+## @since 0.1.0
 type Program<action> = Program(action)
 
 
-## What the command should report when it finishes.
+## The outcome a command reports when it finishes.
 ##
-## `Cli.Success` says nothing and gives status 0. `Cli.Failure(message)`
-## writes the message and a newline to standard error and gives status 1.
-## Only the exit of a program does this: a `main` of type `Cli.Exit` is
-## printed like any other value.
+## For `Cli.Success`, `midnite run` exits with status 0. For
+## `Cli.Failure(message)`, it writes the message and a newline to
+## standard error and exits with status 1.
+##
+## This only applies to the result of a `Cli.Program`. A `main` of type
+## `Cli.Exit` is printed like any other value.
 ##
 ## ```
 ## Cli.Failure("stale") /= Cli.Success
 ## ```
+##
+## @stability stable
+## @since 0.1.0
 type Exit =
     | Success
     | Failure(String)
 
 
-## Read the arguments given to a command. A handler can supply them when
-## testing the command with `Cli.run`.
+## Read the arguments passed to a command.
+##
+## A handler can supply them when testing the command with `Cli.run`.
 ##
 ## ```
 ## handle Cli.arguments() with | Cli.arguments() -> [] end == []
 ## ```
+##
+## @stability stable
+## @since 0.1.0
 effect Arguments =
-    ## The command's arguments in order, without the source file or options
-    ## of `midnite run`. Use `--` before arguments that begin with `-`:
+    ## The command's arguments in order, or `[]` if none were passed.
+    ##
+    ## The source file and options of `midnite run` aren't included. Use
+    ## `--` to pass options through to the program. For example,
     ## `midnite run greet.nite -- --name Ada` gives `["--name", "Ada"]`.
     ##
     ## ```
@@ -56,27 +72,39 @@ effect Arguments =
     ##   | Cli.arguments() -> ["--name", "Ada"]
     ##   end == ["--name", "Ada"]
     ## ```
+    ##
+    ## @stability stable
+    ## @since 0.1.0
     fun arguments() : List<String>
 end
 
 
 ## Make a program without calling `start`.
 ##
+## With `main = Cli.program(start)`, `midnite run` calls `start` once
+## after initialisation. Importing the module doesn't run the command.
+##
 ## ```
 ## Cli.program(fn () -> Cli.Failure("stale")) |> Cli.run() == Cli.Failure("stale")
 ## ```
+##
+## @stability stable
+## @since 0.1.0
 fun program(start : () uses e -> Exit) : Program<() uses e -> Exit> =
     Program(start)
 
 
-## Call the action with the caller's handlers and return its exit as data.
+## Call the action with the caller's handlers and return its `Cli.Exit`.
 ##
-## This is an ordinary call: a test can supply handlers and check the exit
-## without ending the test or printing a message.
+## Each call runs the action again. A test can supply handlers and check
+## the exit without terminating the process or printing a failure message.
 ##
 ## ```
 ## let app = Cli.program(fn () -> Cli.Success) in [Cli.run(app), Cli.run(app)] == [Cli.Success, Cli.Success]
 ## ```
+##
+## @stability stable
+## @since 0.1.0
 fun run(app : Program<() uses e -> Exit>) uses e : Exit =
     let
         Program(start) = app
