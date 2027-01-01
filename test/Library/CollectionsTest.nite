@@ -102,10 +102,10 @@ fun update_missing() =
     Test.equal(update("b"), ~expected = Pair([Pair("a", 7)], [0]))
 
 
-nan = 0.0 /. 0.0
+nan = 0.0f64 / 0.0f64
 
 
-samples = [Pair(nan, "x"), Pair(1.0, "a"), Pair(nan, "y"), Pair(-1.0, "b")]
+samples = [Pair(nan, "x"), Pair(1.0f64, "a"), Pair(nan, "y"), Pair(-1.0f64, "b")]
 
 
 fun nan_last_and_stable() =
@@ -125,7 +125,7 @@ fun absent_key() =
         table = Map.from_list(samples)
     in
     Table.each(
-        [-2.0, 0.0],
+        [-2.0f64, 0.0f64],
         fn (missing) ->
             Map.get(table, ~key = missing)
             |> Test.equal(~expected = None)
@@ -136,7 +136,7 @@ fun empty_map() =
     let
         empty : Map.Map<Float, String> = Map.empty()
     in
-    Map.get(empty, ~key = 0.0)
+    Map.get(empty, ~key = 0.0f64)
     |> Test.equal(~expected = None)
 
 
@@ -146,8 +146,8 @@ fun values_in_key_order() =
 
 
 fun keys() =
-    Set.from_list([nan, -0.0, 0.0, nan])
-    |> Set.insert(~element = 2.0)
+    Set.from_list([nan, -0.0f64, 0.0f64, nan])
+    |> Set.insert(~element = 2.0f64)
 
 
 fun signed_zero_and_nan() =
@@ -172,7 +172,7 @@ fun non_reflexive_set() =
 fun remove_nan() =
     Set.remove(keys(), ~element = nan)
     |> Set.to_list()
-    |> Test.equal(~expected = [0.0, 2.0])
+    |> Test.equal(~expected = [0.0f64, 2.0f64])
 
 
 # Enough ties to test stability and overwrites. The lists are short enough

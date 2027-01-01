@@ -9,11 +9,12 @@ into a type of your own, use `Json.Decode`.
 This API may change. The parser builds a list of all the characters
 and a tree of the whole document. Limit the size of untrusted inputs.
 
-- `Decimal`: A valid JSON number, even if it won't fit in an `Int` or a `Float`. Two numbers are equal only if they have the same spelling.
+- `Decimal`: A valid JSON number, even if it won't fit in an `Int`, `Dec` or `Float`. Two numbers are equal only if they have the same spelling.
 - `Error`: Where and why parsing failed. Lines and columns count from one. A column counts source characters, not bytes. CR, LF and CRLF each start one new line.
 - `Value`: A JSON value. An object keeps its members in order, including repeated names. Both order and repetition count for equality.
+- `dec`: Make a JSON number with the exact value, using `Dec.to_string` for its spelling. To keep the original spelling instead, keep the parsed number.
 - `describe`: The line, column and explanation. A caller can put a file name in front.
-- `int`: Make a JSON number from an `Int`. For other spellings use `parse`.
+- `int`: Make a JSON number from an `Int`.
 - `parse`: Read exactly one JSON value, with at most 256 nested arrays and objects. Only space, tab, CR and LF count as white space. A surrogate escape must be part of a pair representing one Unicode character.
 - `pretty`: Multiline JSON. Indent by `indent` spaces per level, leaving empty containers on one line. Zero or negative widths add no spaces.
 - `spelling`: The original number, including the sign, trailing zeros and exponent.
@@ -26,7 +27,7 @@ type Decimal
 implement Eq for Decimal
 ```
 
-A valid JSON number, even if it won't fit in an `Int` or a `Float`.
+A valid JSON number, even if it won't fit in an `Int`, `Dec` or `Float`.
 Two numbers are equal only if they have the same spelling.
 
 ```
@@ -71,6 +72,19 @@ Json.parse("{\"a\":true,\"a\":null}") ==
   Ok(Json.Object([Pair("a", Json.Boolean(True)), Pair("a", Json.Null)]))
 ```
 
+## `dec`
+
+```midnite
+fun dec(n : Dec) : Value
+```
+
+Make a JSON number with the exact value, using `Dec.to_string` for its
+spelling. To keep the original spelling instead, keep the parsed number.
+
+```
+Json.to_string(Json.dec(Int.to_dec(42))) == "42.0"
+```
+
 ## `describe`
 
 ```midnite
@@ -90,7 +104,7 @@ Json.parse("{}\n[]") |> Result.map_error(Json.describe) ==
 fun int(n : Int) : Value
 ```
 
-Make a JSON number from an `Int`. For other spellings use `parse`.
+Make a JSON number from an `Int`.
 
 ```
 Json.parse("-42") == Ok(Json.int(-42))

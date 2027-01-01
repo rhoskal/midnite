@@ -4,6 +4,7 @@ module Live exposing
     ( main
     )
 
+import Checked
 import Cli
 import Console
 import Env
@@ -96,6 +97,16 @@ fun respond(request : Http.Request) =
             fn () -> Http.ok(Int.to_string(1 div 0)),
             ~cleanup = fn () -> note("failed")
         )
+    | ["price", raw] ->
+        match String.to_dec(raw) with
+        | None -> Http.Response(..Http.ok("invalid"), status = Http.BadRequest)
+        | Some(price) ->
+            match Checked.multiply(price, 3) with
+            | Ok(total) -> Http.ok(Dec.to_string(total))
+            | Err(_) ->
+                Http.Response(..Http.ok("overflow"), status = Http.UnprocessableContent)
+            end
+        end
     | ["env"] ->
         match Env.get("MIDNITE_LISTEN_TEST") with
         | Err(Env.Denied(_)) -> Http.ok("denied")

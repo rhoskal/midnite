@@ -1,4 +1,4 @@
-## An `Int` as a value of another type: a `Float`, a `String` or a `Char`.
+## An `Int` as a `Dec`, a `Float`, a `String` or a `Char`.
 ##
 ## The arithmetic of an `Int` is in the operators: `+`, `-`, `*`, `div`,
 ## `mod` and `^`. An `Int` is a signed 64-bit integer. An operation whose
@@ -6,6 +6,7 @@
 ## an `Int`, write `import Bitwise`.
 module Int exposing
     ( to_char
+    , to_dec
     , to_float
     , to_string
     )
@@ -13,11 +14,19 @@ module Int exposing
 import Option exposing (Option(..))
 
 
+## The same whole number as a `Dec`. Every `Int` fits exactly.
+##
+## ```
+## Int.to_dec(9007199254740993) |> Dec.to_string() == "9007199254740993.0"
+## ```
+foreign fun to_dec(n : Int) : Dec
+
+
 ## The nearest `Float`. A large `Int` can lose some of its last digits.
 ##
 ## ```
-## Int.to_float(3) == 3.0
-## Int.to_float(7) /. 2.0 == 3.5
+## Int.to_float(3) == 3.0f64
+## Int.to_float(7) / 2.0f64 == 3.5f64
 ## ```
 foreign fun to_float(n : Int) : Float
 

@@ -83,7 +83,8 @@ let resolve t ~path ~offset =
           let resolve (occurrence : Analysis.occurrence) =
             {
               occurrence;
-              target = Hashtbl.find_opt c.targets occurrence.definition;
+              target =
+                Option.bind occurrence.definition (Hashtbl.find_opt c.targets);
             }
           in
           `Resolved
@@ -197,7 +198,9 @@ let run ~library ~files ~client ~cancelled (job : job) =
             let occurrences = Analysis.occurrences snapshot in
             let locate = Documents.location ~source:snapshot.source in
             let targets = Hashtbl.create 64 in
-            List.map (fun (o : Analysis.occurrence) -> o.definition) occurrences
+            List.filter_map
+              (fun (o : Analysis.occurrence) -> o.definition)
+              occurrences
             |> List.sort_uniq compare
             |> List.iter (fun at ->
                 Option.iter (Hashtbl.add targets at) (locate at));

@@ -6,6 +6,7 @@ type variable = string option * int
 
 type ty =
   | Int
+  | Dec
   | Float
   | String
   | Char
@@ -98,7 +99,7 @@ let provider file name = Names.find file.providers name
 
 let type_of file (expr : Ast.expr) =
   match expr.node with
-  | Int _ -> Int
+  | Dec _ -> Dec
   | Float _ -> Float
   | String _ -> String
   | Char _ -> Char
@@ -106,6 +107,17 @@ let type_of file (expr : Ast.expr) =
   | Constructor name | QualifiedConstructor { name; _ } ->
       (constructor file name).typ
   | _ -> Expressions.find file.types expr
+
+type number = Integer of int64 | Decimal of Decimal.t | Real of float
+
+let number file (expr : Ast.expr) =
+  match (expr.node, type_of file expr) with
+  | Int n, Int -> Integer n
+  | Int n, Dec -> Decimal (Decimal.of_int n)
+  | Int n, Float -> Real (Int64.to_float n)
+  | Dec n, Dec -> Decimal n
+  | Float f, Float -> Real f
+  | _ -> invalid_arg "Core: unresolved numeric literal"
 
 let invocation binding = if binding.has_plain_entry then plain else general
 
@@ -160,7 +172,7 @@ let field p label index = Queue.add (label, index) p.fields
 
 let record p (expr : Ast.expr) ty =
   match expr.node with
-  | Int _ | Float _ | String _ | Char _ | Var _ | QualifiedVar _ | Constructor _
+  | Dec _ | Float _ | String _ | Char _ | Var _ | QualifiedVar _ | Constructor _
   | QualifiedConstructor _ ->
       ()
   | _ -> Queue.add (expr, ty) p.expressions
@@ -197,7 +209,7 @@ let freeze ~owner ~known_as =
     Dynarray.add_last types ty;
     index
   in
-  let int = add Int and float = add Float in
+  let int = add Int and dec = add Dec and float = add Float in
   let string = add String and char = add Char and bytes = add Bytes in
   let intern shape =
     match Shapes.find_opt shapes shape with
@@ -219,6 +231,7 @@ let freeze ~owner ~known_as =
     let rec index ty =
       match Types.resolve ty with
       | Int -> int
+      | Dec -> dec
       | Float -> float
       | String -> string
       | Char -> char

@@ -15,6 +15,7 @@ module String exposing
     , split
     , starts_with?
     , take
+    , to_dec
     , to_float
     , to_int
     , to_list
@@ -220,13 +221,30 @@ foreign fun int?(text : String) : Bool
 foreign fun as_int(text : String) : Int
 
 
+## Read an exact `Dec`, or `None` if the text is not a number, the value
+## is out of range or it would need rounding. Write an optional `-`, digits,
+## an optional point followed by digits, and an optional exponent (`e` or
+## `E`, an optional sign and digits).
+##
+## ```
+## String.to_dec("19.90") == String.to_dec("19.9")
+## String.to_dec("1E+3") == Some(Int.to_dec(1000))
+## String.to_dec("1.0e-19") == None
+## ```
+fun to_dec(text : String) : Option<Dec> =
+    read_dec(text, Some, ~invalid = None)
+
+
+foreign fun read_dec(text : String, decoded : (Dec) -> a, ~invalid : a) : a
+
+
 ## The `Float` nearest to the number that the text writes, or `None` when
 ## it writes none: what an `Int` is written as, then a point with digits
 ## after it or none, then an exponent or none.
 ##
 ## ```
-## String.to_float("2.5") == Some(2.5)
-## String.to_float("1e3") == Some(1000.0)
+## String.to_float("2.5") == Some(2.5f64)
+## String.to_float("1e3") == Some(1000.0f64)
 ## String.to_float("two") == None
 ## ```
 fun to_float(text : String) : Option<Float> =

@@ -10,6 +10,7 @@ module Json exposing
     ( Decimal
     , Error(..)
     , Value(..)
+    , dec
     , describe
     , int
     , parse
@@ -19,6 +20,7 @@ module Json exposing
     )
 
 import Char
+import Dec
 import Int
 import List
 import Option exposing (Option(..))
@@ -43,7 +45,7 @@ type Value =
     | Object(List<Pair<String, Value>>)
 
 
-## A valid JSON number, even if it won't fit in an `Int` or a `Float`.
+## A valid JSON number, even if it won't fit in an `Int`, `Dec` or `Float`.
 ## Two numbers are equal only if they have the same spelling.
 ##
 ## ```
@@ -71,7 +73,7 @@ fun spelling(decimal : Decimal) : String =
     raw
 
 
-## Make a JSON number from an `Int`. For other spellings use `parse`.
+## Make a JSON number from an `Int`.
 ##
 ## ```
 ## Json.parse("-42") == Ok(Json.int(-42))
@@ -79,6 +81,16 @@ fun spelling(decimal : Decimal) : String =
 ## ```
 fun int(n : Int) : Value =
     Number(Decimal(Int.to_string(n)))
+
+
+## Make a JSON number with the exact value, using `Dec.to_string` for its
+## spelling. To keep the original spelling instead, keep the parsed number.
+##
+## ```
+## Json.to_string(Json.dec(Int.to_dec(42))) == "42.0"
+## ```
+fun dec(n : Dec) : Value =
+    Number(Decimal(Dec.to_string(n)))
 
 
 ## Where and why parsing failed. Lines and columns count from one.

@@ -277,7 +277,7 @@ and a literal in quotes where a number is needed is told to lose them.
    1 | main = Float.round("2.5")
      |                    ^^^^^
   
-  hint: a Float is written without quotes: `2.5`
+  hint: a Float is written without quotes and with `f64`: `2.5f64`
   
   midnite: could not compile in_quotes.nite
   [123]

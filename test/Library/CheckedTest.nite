@@ -1,0 +1,97 @@
+module Library.CheckedTest exposing
+    ( division
+    , integer_limits
+    , mixed_steps
+    , powers
+    )
+
+import Checked
+import Test
+
+
+low = -9223372036854775808
+
+
+high = 9223372036854775807
+
+
+fun integer_limits() =
+    Test.equal(
+        [ Checked.add_int(high, low)
+        , Checked.add_int(high, 1)
+        , Checked.subtract_int(low, 1)
+        , Checked.subtract_int(-1, low)
+        , Checked.negate_int(low)
+        , Checked.multiply_int(low, -1)
+        , Checked.multiply_int(high, high)
+        , Checked.multiply_int(low div 2, 2)
+        ],
+        ~expected =
+            [ Ok(-1)
+            , Err(Checked.Overflow)
+            , Err(Checked.Overflow)
+            , Ok(high)
+            , Err(Checked.Overflow)
+            , Err(Checked.Overflow)
+            , Err(Checked.Overflow)
+            , Ok(low)
+            ]
+    )
+
+
+fun division() =
+    Test.equal(
+        [ Checked.divide_int(-7, 2)
+        , Checked.remainder_int(-7, 2)
+        , Checked.divide_int(7, -2)
+        , Checked.remainder_int(7, -2)
+        , Checked.divide_int(low, -1)
+        , Checked.remainder_int(low, -1)
+        , Checked.divide_int(low, 0)
+        , Checked.remainder_int(low, 0)
+        ],
+        ~expected =
+            [ Ok(-4)
+            , Ok(1)
+            , Ok(-4)
+            , Ok(-1)
+            , Err(Checked.Overflow)
+            , Ok(0)
+            , Err(Checked.DivisionByZero)
+            , Err(Checked.DivisionByZero)
+            ]
+    )
+
+
+fun powers() =
+    Test.equal(
+        [ Checked.power_int(0, ~exponent = 0)
+        , Checked.power_int(low, ~exponent = 1)
+        , Checked.power_int(-2, ~exponent = 63)
+        , Checked.power_int(2, ~exponent = 63)
+        , Checked.power_int(2, ~exponent = high)
+        , Checked.power_int(1, ~exponent = low)
+        ],
+        ~expected =
+            [ Ok(1)
+            , Ok(low)
+            , Ok(low)
+            , Err(Checked.Overflow)
+            , Err(Checked.Overflow)
+            , Err(Checked.NegativeExponent)
+            ]
+    )
+
+
+fun mixed_steps() =
+    let
+        fun total(items, per_box, price) =
+            let
+                Ok(count) <- Checked.multiply_int(items, per_box)
+            in
+            Checked.multiply(price, Int.to_dec(count))
+    in
+    Test.equal(
+        [total(2, 3, 1.25), total(high, 2, 0.0), total(high, 1, 100.0)],
+        ~expected = [Ok(7.50), Err(Checked.Overflow), Err(Checked.Overflow)]
+    )

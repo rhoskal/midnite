@@ -6,7 +6,7 @@ type Report = Report(UserId.UserId, List<Shape>, List<String>, Float, Bool)
 
 owner = UserId.from_int(7)
 
-shapes = [Circle(1.0), Rectangle(2.0, 3.0)]
+shapes = [Circle(1.0f64), Rectangle(2.0f64, 3.0f64)]
 
 drawing = Drawing.by(owner, shapes)
 
@@ -21,6 +21,6 @@ main =
     owner,
     Drawing.of_shapes(drawing),
     names(shapes),
-    Drawing.total_area(drawing) +. area(Shape.Circle(0.0)),
+    Drawing.total_area(drawing) + area(Shape.Circle(0.0f64)),
     owner == UserId.from_int(7)
   )

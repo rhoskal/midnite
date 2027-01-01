@@ -3,17 +3,19 @@
 - [Bitwise](Bitwise.md): Operations on the 64 bits of an `Int`.
 - [Bytes](Bytes.md): Immutable binary data. Each byte is an `Int` from 0 through 255.
 - [Char](Char.md): The number and the `String` of a `Char`, and what kind of character it is.
+- [Checked](Checked.md): Decimal and integer arithmetic with failures as values.
 - [Cli](Cli.md): Programs for the command line.
 - [Clock](Clock.md): Read the wall clock.
 - [Console](Console.md): Lines of text on the console.
 - [Date](Date.md): Calendar dates without a time of day or a time zone.
+- [Dec](Dec.md): Fixed-point decimal numbers with 18 places after the point.
 - [Env](Env.md): Read individual environment variables.
 - [File](File.md): Directories and UTF-8 text files.
-- [Float](Float.md): A `Float` as a value of another type: an `Int` or a `String`.
+- [Float](Float.md): Approximate binary64 numbers. Write `f64` on a literal, as in `1.34f64`.
 - [Function](Function.md): Functions to pass to other functions.
 - [Http](Http.md): Requests and responses as values (experimental).
 - [Http.Server](Http.Server.md): Serve an application under `midnite run` (experimental).
-- [Int](Int.md): An `Int` as a value of another type: a `Float`, a `String` or a `Char`.
+- [Int](Int.md): An `Int` as a `Dec`, a `Float`, a `String` or a `Char`.
 - [Json](Json.md): Read and write JSON without rounding numbers or merging object members (experimental).
 - [Json.Decode](Json.Decode.md): Read JSON into application types with ordinary functions (experimental).
 - [List](List.md): Lists: what is in one, and the lists that are made of one.

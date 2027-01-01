@@ -400,7 +400,7 @@ fun run() =
 let syntax () =
   expect
     {|numbers:List<Int>= [0xCA_FE,0b101,-9223372036854775808]
-fun f(n,~x)=let Some(y)<-a Pair(z,_)=b in call(n<-1,n>=-3,-1.0,-.1.0,~x,~y=y)
+fun f(n,~x)=let Some(y)<-a Pair(z,_)=b in call(n<-1,n>=-3,-1.0,-1.0f64,~x,~y=y)
 fun g(x)=if not x then (1+2)*3 else if y then -2^3^4 else --5
 p=(make)(1).field |> ((step(~label="\u{41}")))
 q=Point(..p,x,y=(n))
@@ -413,7 +413,7 @@ fun f(n, ~x) =
         Some(y) <- a
         Pair(z, _) = b
     in
-    call(n < -1, n >= -3, -1.0, -.1.0, ~x, ~y = y)
+    call(n < -1, n >= -3, -1.0, -1.0f64, ~x, ~y = y)
 
 
 fun g(x) =

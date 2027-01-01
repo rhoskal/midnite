@@ -12,9 +12,13 @@ type token_kind =
       (** The digits of 2^63 in any base. Only a prefix minus can make them an
           [Int]. The payload is the error to report otherwise, with the largest
           [Int] in that base. *)
+  | Dec of Decimal.t
+      (** An exact decimal literal, such as [3.14] or [1.5e-3]. *)
+  | MinDecMagnitude of string
+      (** Like [MinIntMagnitude], for the smallest [Dec]. *)
   | Float of float
-      (** A float literal such as [3.14] or, with an exponent, [1.5e-3]. The
-          payload is a number, and never an infinite one. *)
+      (** A float literal such as [3.14f64] or, with an exponent, [1.5e-3f64].
+          The payload is a number, and never an infinite one. *)
   | String of string
       (** A string literal such as ["hello"]. The payload is the text it stands
           for, as UTF-8, with every escape replaced by its character. *)
@@ -56,12 +60,8 @@ type token_kind =
   | Plus
   | Minus
   | Times
-  | PlusDot  (** [+.] *)
-  | MinusDot  (** [-.] *)
-  | TimesDot  (** [*.] *)
-  | DivDot  (** [/.] *)
+  | Slash  (** [/] *)
   | Power  (** [^] *)
-  | PowerDot  (** [^.] *)
   | ColonColon  (** [::], which puts an element in front of a list *)
   | PlusPlus  (** [++], which appends two lists *)
   | LessGreater  (** [<>], which joins two strings *)

@@ -62,7 +62,7 @@ try {
     open(list, lists + '\nprobe = 1 + "bad"\n');
     const error = await publication();
     assert.equal(error.uri, list);
-    assert.match(error.diagnostics[0].message, /needs an Int/);
+    assert.match(error.diagnostics[0].message, /needs two numbers/);
     assert.deepEqual(error.diagnostics[0].range, range(lists.split("\n").length, 12, 17));
     change(list, 1, lists);
     assert.deepEqual(await publication(), { uri: list, version: 1, diagnostics: [] });

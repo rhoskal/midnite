@@ -86,6 +86,11 @@
     (run ./emit.exe %{dep:../Language/Evaluation.nite} loop)
     (run ./emit.exe --chains 64)))))
 
+(rule
+ (target dec)
+ (action
+  (run %{cc} -std=c11 -O2 %{dep:dec.c} -o %{target})))
+
 ; Use the project's C compiler, but don't rely on it to turn recursion into a loop.
 
 (rule

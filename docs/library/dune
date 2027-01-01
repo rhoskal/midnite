@@ -35,6 +35,11 @@
 (rule
  (alias runtest)
  (action
+  (diff Checked.md generated/Checked.md)))
+
+(rule
+ (alias runtest)
+ (action
   (diff Cli.md generated/Cli.md)))
 
 (rule
@@ -51,6 +56,11 @@
  (alias runtest)
  (action
   (diff Date.md generated/Date.md)))
+
+(rule
+ (alias runtest)
+ (action
+  (diff Dec.md generated/Dec.md)))
 
 (rule
  (alias runtest)

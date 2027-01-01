@@ -17,6 +17,7 @@ Lengths and positions count characters, not bytes.
 - `split`: The parts of the text between the places where `separator` is found, from the left. There is one part more than the times it is found, so the list is never empty, and `""` is found before every character and at the end.
 - `starts_with?`: Whether the text begins with `prefix`.
 - `take`: The first `count` characters, or the whole text when it has no more.
+- `to_dec`: Read an exact `Dec`, or `None` if the text is not a number, the value is out of range or it would need rounding. Write an optional `-`, digits, an optional point followed by digits, and an optional exponent (`e` or `E`, an optional sign and digits).
 - `to_float`: The `Float` nearest to the number that the text writes, or `None` when it writes none: what an `Int` is written as, then a point with digits after it or none, then an exponent or none.
 - `to_int`: The `Int` that the text writes, or `None` if the number does not fit or the text is not a number. A `-` or none, then one decimal digit or more, and nothing else.
 - `to_list`: The characters, in order.
@@ -187,6 +188,23 @@ String.take("hi", ~count = 5) == "hi"
 String.take("hello", ~count = 0) == ""
 ```
 
+## `to_dec`
+
+```midnite
+fun to_dec(text : String) : Option<Dec>
+```
+
+Read an exact `Dec`, or `None` if the text is not a number, the value
+is out of range or it would need rounding. Write an optional `-`, digits,
+an optional point followed by digits, and an optional exponent (`e` or
+`E`, an optional sign and digits).
+
+```
+String.to_dec("19.90") == String.to_dec("19.9")
+String.to_dec("1E+3") == Some(Int.to_dec(1000))
+String.to_dec("1.0e-19") == None
+```
+
 ## `to_float`
 
 ```midnite
@@ -198,8 +216,8 @@ it writes none: what an `Int` is written as, then a point with digits
 after it or none, then an exponent or none.
 
 ```
-String.to_float("2.5") == Some(2.5)
-String.to_float("1e3") == Some(1000.0)
+String.to_float("2.5") == Some(2.5f64)
+String.to_float("1e3") == Some(1000.0f64)
 String.to_float("two") == None
 ```
 

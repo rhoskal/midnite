@@ -20,7 +20,7 @@ end
 
 A type with one order.
 
-`Int`, `Float`, `Char` and `String` have built-in orders. For a type
+`Int`, `Dec`, `Float`, `Char` and `String` have built-in orders. For a type
 `T`, write `implement Comparable for T = compare` in its own module
 and give `compare` the type `(T, T) -> Order.Order`.
 
@@ -50,8 +50,8 @@ count as one key in a map or one element in a set.
 
 ```
 Order.compare("ab", "a") == Order.Greater
-Order.compare(0.0 /. 0.0, 0.0 /. 0.0) == Order.Equal
-Order.compare(1.0, 0.0 /. 0.0) == Order.Less
+Order.compare(0.0f64 / 0, 0.0f64 / 0) == Order.Equal
+Order.compare(1.0f64, 0.0f64 / 0) == Order.Less
 ```
 
 ## `Order`

@@ -68,7 +68,7 @@ The prefix is lowercase, and the digits have to belong to its base.
   > half = 0x1.8
   > EOF
   $ midnite check bases.nite
-  bases.nite:1:8: error: `0x1.8` is not a valid number: a hexadecimal number is an Int and has no point; a Float is written in decimal
+  bases.nite:1:8: error: `0x1.8` is not a valid number: a hexadecimal number has no point; write fractional numbers in decimal
   
    1 | half = 0x1.8
      |        ^^^^^
@@ -127,7 +127,7 @@ around the whole number put the minus inside a power.
   > main = -(-9223372036854775808)
   > EOF
   $ midnite run minimum.nite
-  runtime error: integer overflow
+  runtime error: integer overflow at minimum.nite:1:8
   midnite: the program exited with code 1
   [123]
 
@@ -177,7 +177,7 @@ number as it does.
   > main = 1e3
   > EOF
   $ midnite run exponent.nite
-  exponent.nite:1:8: error: `1e3` is not a valid number: a Float keeps its point, with a digit on each side of it; write `1.0e3`
+  exponent.nite:1:8: error: `1e3` is not a valid number: a number with an exponent needs a point, with a digit on each side of it; write `1.0e3`
   
    1 | main = 1e3
      |        ^^^
@@ -185,13 +185,13 @@ number as it does.
   midnite: could not compile exponent.nite
   [123]
   $ cat > exponent.nite << EOF
-  > large = 1E+21
+  > large = 1E+21f64
   > EOF
   $ midnite check exponent.nite
-  exponent.nite:1:9: error: `1E+21` is not a valid number: a Float keeps its point, with a digit on each side of it; write `1.0e21`
+  exponent.nite:1:9: error: `1E+21f64` is not a valid number: a number with an exponent needs a point, with a digit on each side of it; write `1.0e21f64`
   
-   1 | large = 1E+21
-     |         ^^^^^
+   1 | large = 1E+21f64
+     |         ^^^^^^^^
   
   midnite: could not compile exponent.nite
   [123]
@@ -211,24 +211,24 @@ A literal writes a number that a Float holds: none beyond the largest, and
 none but zero that would be read as zero.
 
   $ cat > exponent.nite << EOF
-  > main = 1.0e400
+  > main = 1.0e400f64
   > EOF
   $ midnite run exponent.nite
-  exponent.nite:1:8: error: the Float `1.0e400` is too large; the largest Float is 1.7976931348623157e308
+  exponent.nite:1:8: error: the Float `1.0e400f64` is too large; the largest Float is 1.7976931348623157e308f64
   
-   1 | main = 1.0e400
-     |        ^^^^^^^
+   1 | main = 1.0e400f64
+     |        ^^^^^^^^^^
   
   midnite: could not compile exponent.nite
   [123]
   $ cat > exponent.nite << EOF
-  > main = -1.0e-400
+  > main = -1.0e-400f64
   > EOF
   $ midnite run exponent.nite
-  exponent.nite:1:9: error: the Float `1.0e-400` is too small to tell from zero; the smallest Float above zero is 5.0e-324
+  exponent.nite:1:9: error: the Float `1.0e-400f64` is too small to tell from zero; the smallest Float above zero is 5.0e-324f64
   
-   1 | main = -1.0e-400
-     |         ^^^^^^^^
+   1 | main = -1.0e-400f64
+     |         ^^^^^^^^^^^
   
   midnite: could not compile exponent.nite
   [123]
@@ -346,8 +346,8 @@ Without the names it is an error.
   $ midnite run unnamed.nite
   unnamed.nite:3:14: error: the data of `Point` is given by name
   
-   3 | main = Point(0.0, 0.0)
-     |              ^^^
+   3 | main = Point(0.0f64, 0.0f64)
+     |              ^^^^^^
   
   hint: write `Point(x = …, y = …)`
   

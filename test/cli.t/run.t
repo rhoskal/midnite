@@ -111,7 +111,7 @@ overflow. Only a branch that runs is checked.
   > main = 9223372036854775807 + 1 - 1
   > EOF
   $ midnite run overflow.nite
-  runtime error: integer overflow
+  runtime error: integer overflow at overflow.nite:1:8
   midnite: the program exited with code 1
   [123]
   $ cat > overflow.nite << EOF
@@ -127,7 +127,7 @@ A binding evaluates its right side even if nothing uses the answer.
   > main = seven(1)
   > EOF
   $ midnite run overflow.nite
-  runtime error: integer overflow
+  runtime error: integer overflow at overflow.nite:1:29
   midnite: the program exited with code 1
   [123]
 
@@ -142,7 +142,7 @@ Even that failure doesn't skip cleanup.
   > main = Task.simulate(fn () -> Task.ensure(work, ~cleanup = release))
   > EOF
   $ midnite run overflow.nite
-  runtime error: integer overflow; during cleanup: mod by zero
+  runtime error: integer overflow at overflow.nite:3:14; during cleanup: mod by zero at overflow.nite:4:27
   midnite: the program exited with code 1
   [123]
 
@@ -221,7 +221,7 @@ Even without a callback, which expression stops the program tells the order.
   > main = (1 div 0) |> add(2 ^ -1)()
   > EOF
   $ midnite run stop.nite
-  runtime error: negative exponent
+  runtime error: negative exponent at stop.nite:2:25
   midnite: the program exited with code 1
   [123]
   $ cat > stop.nite << EOF
@@ -229,7 +229,7 @@ Even without a callback, which expression stops the program tells the order.
   > main = let input = 1 div 0 in input |> add(2 ^ -1)()
   > EOF
   $ midnite run stop.nite
-  runtime error: division by zero
+  runtime error: division by zero at stop.nite:2:20
   midnite: the program exited with code 1
   [123]
 
@@ -519,7 +519,7 @@ read, and the command drains cleanup on a terminal interrupt.
   $ cat out.txt
   released
   $ cat err.txt
-  runtime error: division by zero
+  runtime error: division by zero at tasks/defect.nite:9:11
   midnite: the program exited with code 1
   $ node tasks/io.mjs
 
@@ -533,7 +533,7 @@ When a defect stops the group, do not hide a second defect in cleanup.
   > main = Task.simulate(fn () -> Task.both(fail, other))
   > EOF
   $ midnite run failures.nite
-  runtime error: job 1: division by zero; job 2: mod by zero
+  runtime error: job 1: division by zero at failures.nite:2:41; job 2: mod by zero at failures.nite:3:27
   midnite: the program exited with code 1
   [123]
 
@@ -548,7 +548,7 @@ peer must not reach `mod` while the failing job is cleaning up.
   > main = Task.simulate(fn () -> Task.both(inner, peer))
   > EOF
   $ midnite run cleanup.nite
-  runtime error: division by zero
+  runtime error: division by zero at cleanup.nite:2:35
   midnite: the program exited with code 1
   [123]
 

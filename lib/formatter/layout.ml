@@ -339,9 +339,9 @@ let precedence = function
   | Eq | NotEq | Lt | LtEq | Gt | GtEq -> 3
   | Cons | Append -> 4
   | Concat -> 5
-  | Add | Sub | AddFloat | SubFloat -> 6
-  | Mul | Div | Mod | MulFloat | DivFloat -> 7
-  | Pow | PowFloat -> 8
+  | Add | Sub -> 6
+  | Mul | Div | Mod | Quotient -> 7
+  | Pow -> 8
 
 let frame c opening condition closing =
   let opening = take c opening in
@@ -355,7 +355,7 @@ let arms c head print branches =
 let rec expr c (e : expr) =
   parentheses c e.location (fun () ->
       match e.node with
-      | Int _ -> number c
+      | Int _ | Dec _ -> number c
       | Float _ | Char _ | String _ | Var _ | Constructor _ -> next c
       | QualifiedVar q | QualifiedConstructor q -> qualified c q
       | List items -> brackets c (expr c) items

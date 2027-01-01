@@ -131,10 +131,12 @@ The reference of the standard library comes out of the compiler.
   Bitwise.md
   Bytes.md
   Char.md
+  Checked.md
   Cli.md
   Clock.md
   Console.md
   Date.md
+  Dec.md
   Env.md
   File.md
   Float.md
@@ -294,7 +296,7 @@ The library reference as HTML, too.
   $ midnite docs --library -o reference/library
   Documented the standard library in reference/library
   $ grep -c '<section' reference/library/List.html
-  25
+  27
 
 A script exposes nothing, so it has no reference. The command wants a file or
 the library, and a place to write to.
@@ -332,10 +334,10 @@ reference. `midnite test` runs them, and no other command reads one.
   $ midnite check documented/Rounding.nite
   fun nearest(degrees : Float, ~step : Int) : Int
   $ midnite docs documented/Rounding.nite -o reference/rounding
-  documented/Rounding.nite:8:27: error: the argument `step` of `Rounding.nearest` is passed by name
+  documented/Rounding.nite:8:30: error: the argument `step` of `Rounding.nearest` is passed by name
   
-   8 | ## Rounding.nearest(23.0, 5) == 25
-     |                           ^
+   8 | ## Rounding.nearest(23.0f64, 5) == 25
+     |                              ^
   
   hint: write `~step = …`
   
@@ -478,7 +480,7 @@ An empty project isn't a passing test run. The library is selected alone.
 The examples of the standard library hold.
 
   $ midnite test --library
-  The 418 examples of the standard library are `True`
+  The 463 examples of the standard library are `True`
 
 Every page is written beside the index, so no module can have its name.
 

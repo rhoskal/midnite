@@ -85,6 +85,6 @@ fun custom_constraint() =
 # Sharing byte storage must not shortcut equality of the enclosing value.
 fun shared_record() =
     let
-        value = Pair(Bytes.empty(), 0.0 /. 0.0)
+        value = Pair(Bytes.empty(), 0.0f64 / 0.0f64)
     in
     Test.equal(value == value, ~expected = False)

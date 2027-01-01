@@ -1,0 +1,249 @@
+module Library.DecTest exposing
+    ( decimal_keys
+    , exact_int
+    , exact_json
+    , exact_text
+    , exponent_limits
+    , invalid_json
+    , invalid_text
+    , invoice
+    , monthly_interest
+    , overflow_is_local
+    , posting
+    , power_order
+    , rounding_modes
+    , thirds
+    )
+
+import Checked
+import Json
+import Json.Decode as Decode
+import Map
+import Support.Table as Table
+import Test
+
+
+fun written(text) =
+    String.to_dec(text)
+    |> Option.map(Dec.to_string)
+
+
+fun exact_text() =
+    Table.examples(
+        [ Pair("-0.00", Some("0.0"))
+        , Pair("0019.90", Some("19.9"))
+        , Pair("1.0e-18", Some("0.000000000000000001"))
+        , Pair("-000.005E+3", Some("-5.0"))
+        , Pair("1.2345678901234567891e1", Some("12.345678901234567891"))
+        , Pair(
+              "9007199254740993.000000000000000001",
+              Some("9007199254740993.000000000000000001")
+          )
+        ],
+        written
+    )
+
+
+fun invalid_text() =
+    Table.each(
+        [ ""
+        , "+1"
+        , "1_000"
+        , " 1"
+        , "1\n"
+        , "1."
+        , ".1"
+        , "NaN"
+        , "-"
+        , "1e-"
+        , "1.0e-19"
+        , "1.0000000000000000001"
+        , "1e21"
+        ],
+        fn (text) -> Test.equal(String.to_dec(text), ~expected = None)
+    )
+
+
+fun exponent_limits() =
+    let
+        nines = String.repeat("9", ~times = 10000)
+        zeros = String.repeat("0", ~times = 10000)
+    in
+    Table.examples(
+        [ Pair("1e" <> nines, None)
+        , Pair("-1e-" <> nines, None)
+        , Pair("1e-" <> zeros <> "1", Some("0.1"))
+        , Pair("1" <> zeros <> "e-10000", Some("1.0"))
+        ],
+        written
+    )
+
+
+fun exact_int() =
+    Table.examples(
+        [ Pair(-9223372036854775808.0, Some(-9223372036854775808))
+        , Pair(9223372036854775807.0, Some(9223372036854775807))
+        , Pair(-9223372036854775809.0, None)
+        , Pair(9223372036854775808.0, None)
+        , Pair(9007199254740993.000000000000000001, None)
+        , Pair(-1.0e-18, None)
+        ],
+        Dec.to_int
+    )
+
+
+fun exact_json() =
+    let
+        text = "-170141183460469231731.687303715884105728"
+    in
+    Decode.parse(text, Decode.dec)
+    |> Result.map(Json.dec)
+    |> Result.map(Json.to_string)
+    |> Test.equal(~expected = Ok(text))
+
+
+fun invalid_json() =
+    Table.each(
+        ["1e-19", "1e400", "\"12.34\"", "170141183460469231731.687303715884105728"],
+        fn (text) ->
+            Decode.parse(text, Decode.dec)
+            |> Test.equal(~expected = Decode.expected("an exact Dec"))
+    )
+
+
+fun decimal_keys() =
+    let
+        fun keys() =
+            let
+                Some(a) <- String.to_dec("19.90")
+                Some(b) <- String.to_dec("19.9")
+                Some(c) <- String.to_dec("19.900000000000000001")
+                values = Map.from_list([Pair(a, 1), Pair(c, 2), Pair(b, 3)])
+            in
+            Some(Pair([a] == [b] and b < c, Map.values(values)))
+    in
+    Test.equal(keys(), ~expected = Some(Pair(True, [3, 2])))
+
+
+fun thirds() =
+    let
+        fun calculate() =
+            let
+                Ok(third) <- Checked.divide(Int.to_dec(1), Int.to_dec(3))
+            in
+            Checked.multiply(third, Int.to_dec(3000000000))
+    in
+    calculate()
+    |> Result.map(Dec.to_string)
+    |> Test.equal(~expected = Ok("999999999.999999999"))
+
+
+fun power_order() =
+    let
+        fun compound(rate) =
+            let
+                fun daily(remaining, amount) =
+                    if remaining == 0 then
+                        Ok(amount)
+                    else
+                        let
+                            Ok(next) <- Checked.multiply(amount, rate)
+                        in
+                        daily(remaining - 1, next)
+
+                Ok(power) <- Checked.power(rate, ~exponent = 10950)
+                Ok(repeated) <- daily(10950, Int.to_dec(1))
+            in
+            Ok(Pair(Dec.to_string(power), Dec.to_string(repeated)))
+    in
+    String.to_dec("1.000136986301369863")
+    |> Option.map(compound)
+    |> Test.equal(
+        ~expected = Some(Ok(Pair("4.481228688524513964", "4.481228688524514565")))
+    )
+
+
+fun posting() =
+    let
+        fun cents(n) =
+            Dec.round(n, ~places = 2, ~mode = Dec.TiesToEven)
+    in
+    Test.equal(
+        [cents(3.09 / 1.20), cents(3.09 * (1 / 1.20)), cents(1.010000000000000001 / 2)],
+        ~expected = [2.58, 2.57, 0.50]
+    )
+
+
+fun monthly_interest() =
+    let
+        fun cents(n) =
+            Dec.round(n, ~places = 2, ~mode = Dec.TiesToEven)
+
+        fun year(post) =
+            let
+                fun month(balance, _) =
+                    post(balance * 1.0125)
+            in
+            List.fold(List.range(~from = 1, ~through = 12), month, ~initial = 1000.0)
+            |> cents()
+    in
+    Test.equal(Pair(year(cents), year(fn (n) -> n)), ~expected = Pair(1160.76, 1160.75))
+
+
+fun rounding_modes() =
+    let
+        fun both(n) =
+            let
+                fun cents(mode) =
+                    Dec.round(n, ~places = 2, ~mode)
+                    |> Dec.to_string()
+            in
+            Pair(cents(Dec.TiesToEven), cents(Dec.TiesAwayFromZero))
+    in
+    String.to_dec("-0.005")
+    |> Option.map(both)
+    |> Test.equal(~expected = Some(Pair("0.0", "-0.01")))
+
+
+fun overflow_is_local() =
+    let
+        fun row(price) =
+            let
+                Ok(items) <- Checked.multiply(price, Int.to_dec(2))
+            in
+            Checked.subtract(items, price)
+
+        fun import_rows(large) =
+            List.map([large, Int.to_dec(7)], row)
+    in
+    String.to_dec("100000000000000000000")
+    |> Option.map(import_rows)
+    |> Test.equal(~expected = Some([Err(Checked.Overflow), Ok(Int.to_dec(7))]))
+
+
+fun invoice() =
+    let
+        fun total(price, after_discount, with_tax) =
+            let
+                Ok(items) <- Checked.multiply(price, Int.to_dec(3))
+                Ok(discounted) <- Checked.multiply(items, after_discount)
+                Ok(gross) <- Checked.multiply(discounted, with_tax)
+            in
+            Checked.round(gross, ~places = 2, ~mode = Dec.TiesToEven)
+
+        fun split(amount) =
+            let
+                Some(cents) <- Dec.to_int(amount * 100)
+            in
+            Some(Pair(cents div 7, cents mod 7))
+
+        fun read(value) =
+            Decode.array(value, Decode.dec)
+    in
+    match Decode.parse("[1.025, 0.90, 1.0825]", read) with
+    | Ok([price, discount, tax]) ->
+        total(price, discount, tax)
+        |> Result.map(split)
+        |> Test.equal(~expected = Ok(Some(Pair(42, 6))))
+    | _ -> Test.Fail("expected three decimal amounts")
+    end

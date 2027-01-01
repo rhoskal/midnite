@@ -1,0 +1,155 @@
+module Language.NumbersTest exposing
+    ( arithmetic
+    , boundaries
+    , compound
+    , context
+    , floats
+    , measurements
+    , suspended
+    , suspended_checked
+    )
+
+import Checked
+import Function
+import Task
+import Test
+
+
+fun arithmetic() =
+    Test.equal(
+        [ 0.1 + 0.2
+        , 1.0 / 3 * 3
+        , 1.0 * 3 / 3
+        , 1.0 / 3 * 3_000_000_000
+        , 1.0e-18 * 0.5
+        , -3.0e-18 * 0.5
+        , 1.0e-10 * 1.0e-10
+        , 100.0 * 2.0
+        , 2.0 ^ -3
+        , -2.0 ^ 2
+        , 0.0 ^ 0
+        ],
+        ~expected =
+            [ 0.3
+            , 0.999999999999999999
+            , 1.0
+            , 999999999.999999999
+            , 0.0
+            , -0.000000000000000002
+            , 0.0
+            , 200.0
+            , 0.125
+            , -4.0
+            , 1.0
+            ]
+    )
+
+
+fun boundaries() =
+    let
+        low = -170141183460469231731.687303715884105728
+        high = 170141183460469231731.687303715884105727
+    in
+    Test.equal(
+        [low + high, low / low, high ^ 1, high - 1.0e-18, -high - 1.0e-18],
+        ~expected = [-1.0e-18, 1.0, high, 170141183460469231731.687303715884105726, low]
+    )
+
+
+fun compound() =
+    Test.equal(
+        [1.000136986301369863 ^ 10_950, 2.815616770601183486 ^ 45],
+        ~expected = [4.481228688524513964, 170141183460469231650.593193101096056239]
+    )
+
+
+fun context() =
+    let
+        large = List.sum([2 ^ 53, 1])
+        price = 19.99
+        count = 3
+        items = price * Int.to_dec(count)
+        scaled : Dec = 4_000_000_000 * 4_000_000_000
+        half = 1 / 2
+    in
+    Test.equal(
+        [ large > 2 ^ 53
+        , items == 59.97
+        , items == Function.identity(3) * price
+        , items == price * 0x03
+        , scaled == 16000000000000000000.0
+        , half == 0.5
+        , [1, 2, 3.0] == [1.0, 2.0, 3.0]
+        ],
+        ~expected = [True, True, True, True, True, True, True]
+    )
+
+
+fun floats() =
+    Test.equal(
+        [ 0.1f64 + 0.2f64 /= 0.3f64
+        , 1f64 / -0.0f64 < 0
+        , 2f64 ^ -3 == 0.125f64
+        , (-1f64) ^ 9007199254740993 == -1
+        , 1f64 / ((-0f64) ^ 9007199254740993) < 0
+        , Float.to_string(-0f64) == "-0.0"
+        , Float.power(4f64, ~exponent = 0.5f64) == 2
+        ],
+        ~expected = [True, True, True, True, True, True, True]
+    )
+
+
+fun measurements() =
+    List.fold(
+        [1.0e-200f64, 0f64],
+        fn (average, sample) -> average + (sample - average) / 2,
+        ~initial = 0
+    )
+    |> Test.equal(~expected = 2.5e-201f64)
+
+
+effect Read =
+    fun take() : Dec
+end
+
+
+fun suspended() =
+    let
+        fun apply(f) =
+            f() / f() * f()
+
+        fun run() =
+            handle apply(take) with next = 1.0
+            | take() ->
+                let
+                    Unit = Task.yield()
+                in
+                Pair(next, next + 1)
+            end
+    in
+    Test.equal(Task.simulate(run), ~expected = Pair(1.5, 4.0))
+
+
+fun suspended_checked() =
+    let
+        fun total() =
+            let
+                Ok(product) <- Checked.multiply(take(), take())
+            in
+            Checked.add(product, take())
+
+        fun run() =
+            handle total() with count = 0
+            | take() ->
+                let
+                    Unit = Task.yield()
+                    n =
+                        if count == 0 then
+                            100000000000000000000.0
+                        else
+                            2.0
+                in
+                Pair(n, count + 1)
+            end
+    in
+    Test.equal(Task.simulate(run), ~expected = Pair(Err(Checked.Overflow), 2))

@@ -1,0 +1,107 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import * as dec from "./decimal.mjs";
+
+// The exported value is the signed count of ticks, not a JS number.
+const unit = 10n ** 18n;
+const low = -(2n ** 127n);
+const high = -low - 1n;
+const smallest = "-170141183460469231731.687303715884105728";
+const largest = "170141183460469231731.687303715884105727";
+assert.equal(dec.write(low), smallest);
+assert.equal(dec.write(high), largest);
+assert.throws(() => dec.intermediate(high), /decimal overflow/);
+assert.throws(() => dec.argument(high), /decimal overflow/);
+assert.deepEqual(dec.read(smallest), { $: "Some", $0: low });
+assert.deepEqual(dec.read(largest), { $: "Some", $0: high });
+assert.deepEqual(dec.read("-170141183460469231731.687303715884105729"), { $: "None" });
+assert.deepEqual(dec.read("170141183460469231731.687303715884105728"), { $: "None" });
+for (const n of [-(2n ** 63n), 0n, 2n ** 53n + 1n, 2n ** 63n - 1n]) {
+  assert.equal(dec.from_int(n), n * unit);
+}
+
+// Exact model: compare the distances to the two neighbouring ticks, in
+// units of 1/d of a tick. Only the chosen tick has to fit. No JS floats.
+function nearest(n, d, tiesAway = false) {
+  if (d === 0n) return "DivisionByZero";
+  if (d < 0n) return nearest(-n, -d, tiesAway);
+  const below = n >= 0n ? n / d : (n - d + 1n) / d;
+  const above = below + 1n;
+  const down = n - below * d, up = above * d - n;
+  if (down !== up) return down < up ? below : above;
+  if (tiesAway) return n < 0n ? below : above;
+  return below % 2n === 0n ? below : above;
+}
+
+const inputs = [], answers = [];
+function check(op, a, b, expected) {
+  if (typeof expected === "bigint" && (expected < low || expected > high)) expected = "Overflow";
+  const input = `${op} ${a} ${b}`;
+  const result = typeof expected === "bigint"
+    ? { $: "Ok", $0: expected }
+    : { $: "Err", $0: { $: expected } };
+  assert.deepEqual(dec[op](a, b), result, input);
+  const run = () => dec[`op_${op}`](a, b);
+  if (expected === "Overflow") assert.throws(run, /decimal overflow/, input);
+  else if (expected === "DivisionByZero") assert.throws(run, /division by zero/, input);
+  else if (expected === "InvalidPlaces") assert.throws(run, /decimal places/, input);
+  else assert.equal(run(), expected, input);
+  inputs.push(input);
+  answers.push(String(expected));
+}
+
+const values = [low, low + 1n, -2n * unit, -unit, -unit / 2n, -3n, -1n, 0n,
+  1n, 3n, unit / 2n, unit, unit + 1n, 2n * unit, 100n * unit, high - 1n, high];
+for (const a of values) {
+  assert.deepEqual(dec.read(dec.write(a)), { $: "Some", $0: a });
+  check("negate", a, 0n, -a);
+  for (const b of values) {
+    check("add", a, b, a + b);
+    check("subtract", a, b, a - b);
+    check("multiply", a, b, nearest(a * b, unit));
+    check("divide", a, b, nearest(a * unit, b));
+  }
+  for (let places = 0n; places <= 18n; places++) {
+    const step = 10n ** (18n - places);
+    check("round", a, places, nearest(a, step) * step);
+    check("round_away", a, places, nearest(a, step, true) * step);
+  }
+  check("power", a, 0n, unit);
+  check("power", a, 1n, a); // No unused final square.
+  check("power", a, -1n, nearest(unit * unit, a));
+}
+
+for (const places of [-(2n ** 63n), -1n, 19n, 2n ** 63n - 1n]) {
+  check("round", unit, places, "InvalidPlaces");
+  check("round_away", unit, places, "InvalidPlaces");
+}
+
+// Golden results from exact fractions rounded at each step, not from the
+// power function under test. In particular the second exact power would
+// overflow if evaluated first and rounded just once.
+check("power", 1000136986301369863n, 10950n, 4481228688524513964n);
+check("power", 2815616770601183486n, 45n, 170141183460469231650593193101096056239n);
+check("power", 1100000000000000000n, -8n, 466507380209733414n);
+check("power", -2n * unit, -3n, -unit / 8n);
+check("power", -unit, -(2n ** 63n), unit);
+check("power", 0n, -2n, "DivisionByZero");
+check("power", 2n * unit, 2n ** 63n - 1n, "Overflow");
+check("power", 10n ** 8n, -2n, 10n ** 38n); // Reciprocal before squaring.
+
+// An underflow is a value; using it as a divisor is a separate failure.
+check("multiply", 10n ** 8n, 10n ** 8n, 0n);
+check("divide", unit, 0n, "DivisionByZero");
+
+// Removing tax directly or via a rounded reciprocal, then posting cents.
+check("divide", 3090000000000000000n, 1200000000000000000n, 2575000000000000000n);
+check("round", 2575000000000000000n, 2n, 2580000000000000000n);
+check("divide", unit, 1200000000000000000n, 833333333333333333n);
+check("multiply", 3090000000000000000n, 833333333333333333n, 2574999999999999999n);
+check("round", 2574999999999999999n, 2n, 2570000000000000000n);
+check("divide", 1010000000000000001n, 2n * unit, 505000000000000000n);
+check("round", 505000000000000000n, 2n, 500000000000000000n);
+
+const native = execFileSync("../native/dec", { input: inputs.join("\n"), encoding: "utf8" });
+const lines = native.trimEnd().split("\n");
+assert.equal(lines.length, answers.length);
+lines.forEach((line, i) => assert.equal(line, answers[i], inputs[i]));

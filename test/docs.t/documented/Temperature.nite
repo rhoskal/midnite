@@ -9,22 +9,22 @@ type Temperature =
   | Fahrenheit(Float)
 
 ## Where water freezes.
-freezing = Celsius(0.0)
+freezing = Celsius(0.0f64)
 
 ## The same temperature in degrees Celsius.
 ##
 ## ```
-## Temperature.to_celsius(Temperature.Fahrenheit(212.0)) == Temperature.Celsius(100.0)
+## Temperature.to_celsius(Temperature.Fahrenheit(212.0f64)) == Temperature.Celsius(100.0f64)
 ## Temperature.to_celsius(Temperature.freezing) == Temperature.freezing
 ## ```
 fun to_celsius(temperature) =
   match temperature with
   | Celsius(_) -> temperature
   # Nine degrees Fahrenheit are five degrees Celsius.
-  | Fahrenheit(degrees) -> Celsius(scale(degrees -. 32.0))
+  | Fahrenheit(degrees) -> Celsius(scale(degrees - 32.0f64))
   end
 
 ### A banner is a plain comment, however many hashes it has. ###
 
 ## Private, and documented all the same.
-fun scale(degrees) = degrees *. 5.0 /. 9.0
+fun scale(degrees) = degrees * 5.0f64 / 9.0f64

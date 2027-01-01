@@ -9,7 +9,8 @@
 ## first to last. `List.find` and `List.any?` stop at the first `True`,
 ## and `List.all?` at the first `False`.
 module List exposing
-    ( all?
+    ( Summable(..)
+    , all?
     , any?
     , at
     , contains?
@@ -283,6 +284,48 @@ fun fold(list : List<a>, f : (b, a) uses e -> b, ~initial : b) uses e : b =
     | [] -> initial
     | head :: tail -> fold(tail, f, ~initial = f(initial, head))
     end
+
+
+## A type whose values can be totalled. `Int`, `Dec` and `Float` each
+## start with their own zero and add from left to right.
+##
+## ```
+## (let
+##    fun twice(n : a) : a where a : List.Summable = List.sum([n, n])
+##  in twice(1.25)) == 2.5
+## ```
+constraint Summable<a> =
+    ## The total of the elements. Every intermediate `Int` or `Dec` must
+    ## fit, even if the final total would be in range.
+    ##
+    ## ```
+    ## List.sum([2 ^ 53, 1]) > 2 ^ 53
+    ## List.sum([0.1, 0.2]) == 0.3
+    ## List.sum([]) == 0.0f64
+    ## ```
+    fun sum(list : List<a>) : a
+end
+
+
+implement Summable for Int = sum_ints
+
+
+implement Summable for Dec = sum_decimals
+
+
+implement Summable for Float = sum_floats
+
+
+fun sum_ints(list : List<Int>) : Int =
+    fold(list, fn (total, n) -> total + n, ~initial = 0)
+
+
+fun sum_decimals(list : List<Dec>) : Dec =
+    fold(list, fn (total, n) -> total + n, ~initial = 0.0)
+
+
+fun sum_floats(list : List<Float>) : Float =
+    fold(list, fn (total, n) -> total + n, ~initial = 0f64)
 
 
 ## The elements in ascending order. Elements that tie keep their order.

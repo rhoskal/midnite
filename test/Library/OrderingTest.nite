@@ -119,7 +119,7 @@ fun character_order() =
 
 
 fun equal_floats() =
-    relations(1.5, 1.5)
+    relations(1.5f64, 1.5f64)
     |> Test.equal(~expected = equal_to)
 
 
@@ -264,7 +264,7 @@ fun compare(x, y) =
         Order.compare(x.sensor, y.sensor)
 
 
-nan = 0.0 /. 0.0
+nan = 0.0f64 / 0.0f64
 
 
 one = Reading(sensor = 1, value = nan)
@@ -273,7 +273,7 @@ one = Reading(sensor = 1, value = nan)
 two = Reading(sensor = 2, value = nan)
 
 
-finite = Reading(sensor = 1, value = 3.0)
+finite = Reading(sensor = 1, value = 3.0f64)
 
 
 fun unordered_nan() =
@@ -281,7 +281,7 @@ fun unordered_nan() =
         unordered =
             Relations(equal = False, lt = False, le = False, gt = False, ge = False)
     in
-    [relations(nan, nan), relations(nan, 1.0)]
+    [relations(nan, nan), relations(nan, 1.0f64)]
     |> Test.equal(~expected = [unordered, unordered])
 
 
@@ -361,7 +361,7 @@ fun operand_order() =
     let
         calls =
             handle take() > take() with count = 0
-            | take() -> Pair(Reading(sensor = count, value = 1.0), count + 1)
+            | take() -> Pair(Reading(sensor = count, value = 1.0f64), count + 1)
             end
     in
     Test.equal(calls, ~expected = Pair(False, 2))

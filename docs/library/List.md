@@ -11,6 +11,8 @@ A function applied to the elements is called once per element, from
 first to last. `List.find` and `List.any?` stop at the first `True`,
 and `List.all?` at the first `False`.
 
+- `Summable`: A type whose values can be totalled. `Int`, `Dec` and `Float` each start with their own zero and add from left to right.
+- `sum`: The total of the elements. Every intermediate `Int` or `Dec` must fit, even if the final total would be in range.
 - `all?`: Whether `f` is `True` for every element of the list.
 - `any?`: Whether `f` is `True` for an element of the list.
 - `at`: The element at a position, counted from 0, or `None` when the list has no such position.
@@ -36,6 +38,41 @@ and `List.all?` at the first `False`.
 - `to_string`: The `String` of the characters of a list, in order.
 - `unzip`: The first parts of the pairs and their second parts, as a pair of lists, each in the same order.
 - `zip`: The first elements of the two lists as a pair, then the second ones, and so on to the end of the shorter list.
+
+## `Summable`
+
+```midnite
+constraint Summable<a> =
+  fun sum(list : List<a>) : a
+end
+implement Summable for Int
+implement Summable for Dec
+implement Summable for Float
+```
+
+A type whose values can be totalled. `Int`, `Dec` and `Float` each
+start with their own zero and add from left to right.
+
+```
+(let
+   fun twice(n : a) : a where a : List.Summable = List.sum([n, n])
+ in twice(1.25)) == 2.5
+```
+
+## `sum`
+
+```midnite
+fun sum(list : List<a>) : a where a : Summable
+```
+
+The total of the elements. Every intermediate `Int` or `Dec` must
+fit, even if the final total would be in range.
+
+```
+List.sum([2 ^ 53, 1]) > 2 ^ 53
+List.sum([0.1, 0.2]) == 0.3
+List.sum([]) == 0.0f64
+```
 
 ## `all?`
 

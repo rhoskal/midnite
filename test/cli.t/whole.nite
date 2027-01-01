@@ -1,1 +1,1 @@
-main : Float = 8.0 /. 4.0
+main : Float = 8.0f64 / 4.0f64

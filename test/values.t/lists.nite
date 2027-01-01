@@ -20,7 +20,7 @@ fun describe(n : Int, x : Float) : String =
 main =
   Summary(
     push(append([2, 3], [4] ++ []), 1),
-    [[1.0, 2.5], []],
-    [describe(first([], 7), 2.0), describe(-1, 0.1 +. 0.2)],
+    [[1.0f64, 2.5f64], []],
+    [describe(first([], 7), 2.0f64), describe(-1, 0.1f64 + 0.2f64)],
     same([[1], [2, 3]], [[1], [2, 3]]) and not same(["a"], ["a", "b"])
   )

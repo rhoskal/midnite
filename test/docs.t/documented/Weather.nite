@@ -15,6 +15,6 @@ fun at(temperature) = Weather(Temperature.to_celsius(temperature))
 ## Whether it is neither cold nor hot: from 10 to 25 degrees Celsius.
 fun mild?(weather) =
   match weather with
-  | Weather(Celsius(degrees)) -> 10.0 <= degrees and degrees <= 25.0
+  | Weather(Celsius(degrees)) -> 10.0f64 <= degrees and degrees <= 25.0f64
   | Weather(Fahrenheit(_)) -> False
   end

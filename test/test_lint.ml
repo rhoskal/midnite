@@ -127,7 +127,7 @@ main = 0|});
                {|type Box = Box(value : Int)
 fun read(b, value) = b.value
 fun fixed(count) = String.take("abc", ~count = 1)
-fun one(round) = Float.round(1.0)
+fun one(round) = Float.round(1.0f64)
 main = 0|});
           test_case "puns, pipelines, forwarding and captures" `Quick
             (findings []

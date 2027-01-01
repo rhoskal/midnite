@@ -164,7 +164,8 @@ let at ~filename source offset =
           | { kind = Bar; _ } :: _ -> `Pattern
           | {
               kind =
-                RParen | RBracket | Int _ | Float _ | Char _ | String _ | End;
+                ( RParen | RBracket | Int _ | Dec _ | Float _ | Char _
+                | String _ | End );
               _;
             }
             :: _ ->

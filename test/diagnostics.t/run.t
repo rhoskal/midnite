@@ -130,10 +130,10 @@ A parse error can carry a hint.
 Operators that Midnite spells differently are pointed out.
 
   $ midnite run slash.nite
-  slash.nite:1:18: error: `/` is not an operator in Midnite; write `div` to divide Ints or `/.` to divide Floats
+  slash.nite:1:18: error: `/.` is not an operator in Midnite; write `/` and mark Float literals with `f64`
   
-   1 | main : Float = 7 / 2
-     |                  ^
+   1 | main : Float = 7 /. 2
+     |                  ^^
   
   midnite: could not compile slash.nite
   [123]
@@ -160,12 +160,12 @@ counts characters, so text that is not ASCII does not move the marker.
   midnite: could not compile interpolation.nite
   [123]
   $ midnite run plus.nite
-  plus.nite:3:8: error: `+` needs an Int on each side, but this is a String
+  plus.nite:3:8: error: `+` needs two numbers of the same type, but this is a String
   
    3 | main = "hello, " + name
      |        ^^^^^^^^^
   
-  hint: `+` works on Ints; use `<>` to join Strings
+  hint: `+` works on numbers; use `<>` to join Strings
   
   midnite: could not compile plus.nite
   [123]

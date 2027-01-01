@@ -46,4 +46,4 @@ fun cache() =
 fun message() =
   Test.expect(False, ~message = String.repeat("a", ~times = 255) <> "🌙omitted")
 
-fun ok() = Test.equal(2.0, ~expected = 2.0)
+fun ok() = Test.equal(2.0f64, ~expected = 2.0f64)

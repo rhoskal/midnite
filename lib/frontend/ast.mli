@@ -25,10 +25,7 @@ type doc = {
     {!Doc_comment} tells its parts. *)
 
 type unary_op =
-  | Negate  (** [-x] on an [Int] *)
-  | NegateFloat
-      (** [-.x] on a [Float]; also a [-] written in front of a [Float] literal,
-          as in [-1.5] *)
+  | Negate  (** [-x] on any numeric type *)
   | Not  (** [not x] on a [Bool] *)
 
 type binary_op =
@@ -37,12 +34,8 @@ type binary_op =
   | Mul  (** [*] *)
   | Div  (** [div]: [Int] division, rounded down *)
   | Mod  (** [mod]: the remainder that goes with [div] *)
-  | AddFloat  (** [+.] *)
-  | SubFloat  (** [-.] *)
-  | MulFloat  (** [*.] *)
-  | DivFloat  (** [/.] *)
-  | Pow  (** [^]: [Int] exponentiation *)
-  | PowFloat  (** [^.]: [Float] exponentiation *)
+  | Quotient  (** [/] on [Dec] or [Float] *)
+  | Pow  (** [^] with an [Int] exponent *)
   | Eq  (** [==] *)
   | NotEq  (** [/=] *)
   | Lt  (** [<] *)
@@ -130,9 +123,11 @@ and pattern_argument =
 (** Represents the structure of expressions before location annotation. *)
 type expr_node =
   | Int of int64
-      (** An integer literal. Only the smallest [Int] includes its minus sign;
-          every other negation is a [Unary] node. *)
-  | Float of float
+      (** A whole literal. It can supply an [Int], [Dec] or [Float] in context.
+          Only the smallest [Int] includes its minus sign. *)
+  | Dec of Decimal.t
+      (** An exact decimal literal, including its sign at the minimum. *)
+  | Float of float  (** A binary64 literal with an explicit [f64] suffix. *)
   | String of string
       (** A string literal, given as the text it stands for, in UTF-8. *)
   | Char of Uchar.t

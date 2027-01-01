@@ -70,16 +70,16 @@ let shape =
      ## See `largest` and `Shape.unit`.\n\
      fun area(shape, ~scale) =\n\
     \  match shape with\n\
-    \  | Circle(radius) -> scale *. radius *. radius\n\
-    \  | Square(side) -> scale *. side *. side\n\
+    \  | Circle(radius) -> scale * radius * radius\n\
+    \  | Square(side) -> scale * side * side\n\
     \  end\n\n\
      ## The larger of two.\n\
      fun largest(one, other) = if one < other then other else one\n\n\
-     unit = Square(double(0.5))\n\n\
+     unit = Square(double(0.5f64))\n\n\
      ## Whether two are the same.\n\
      fun same?(a : Shape, b : Shape) = a == b\n\n\
      ## Private, and in no reference.\n\
-     fun double(x) = x *. 2.0" )
+     fun double(x) = x * 2.0f64" )
 
 (* A module that imports the one above, and a script that reaches both. *)
 let drawing =
@@ -627,8 +627,8 @@ let test_html_index () =
       (library_pages Standard_library.modules)
   in
   has "a name of a module in a summary leads to its page" library
-    "<p>A <a href=\"Float.html\"><code>Float</code></a> as a value of another \
-     type"
+    "<p>An <a href=\"Int.html\"><code>Int</code></a> as a <a \
+     href=\"Dec.html\"><code>Dec</code></a>"
 
 (* What checking the examples of the program [files] gives: nothing, or the
    first mistake as "file:line:column: message". *)

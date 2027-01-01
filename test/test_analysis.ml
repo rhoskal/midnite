@@ -70,9 +70,9 @@ let test_unsaved_dependency () =
   let d = diagnostic during in
   check_location during "src/Main.nite:2:12" "Shape.area" d.location;
   check string "type error"
-    "`+` needs an Int on each side, but this is a String" d.message;
+    "`+` needs two numbers of the same type, but this is a String" d.message;
   check (option string) "hint"
-    (Some "`+` works on Ints; use `<>` to join Strings") d.hint;
+    (Some "`+` works on numbers; use `<>` to join Strings") d.hint;
   let after = analyze main in
   check_main after;
   check (option string) "before" (Some (area "41")) (before.source shape);
@@ -274,7 +274,7 @@ let test_binding_identity () =
     match Analysis.resolve items ~path:main ~offset with
     | Some item ->
         check_location snapshot position name item.location;
-        check_location snapshot target name item.definition;
+        check_location snapshot target name (Option.get item.definition);
         item
     | None -> failf "no binding for %s at %s" name position
   in
@@ -478,7 +478,8 @@ let test_library_hover () =
       (String.length
          "module Json.Decode exposing (two)\nimport List\ntwo = 1 + List.")
   in
-  check_location snapshot "/work/stdlib/List.nite.inc:2:1" "one" use.definition;
+  check_location snapshot "/work/stdlib/List.nite.inc:2:1" "one"
+    (Option.get use.definition);
   check (option string) "cross-module docs" one.doc use.doc;
   let argument =
     hover path (String.length doc + String.length "one = 1\nforeign fun twice(")
@@ -492,6 +493,24 @@ let test_library_hover () =
     (Option.is_none (Analysis.resolve items ~path:"midnite/List.nite" ~offset:0)
     && Option.is_none
          (Analysis.resolve items ~path ~offset:(String.length doc + 3)))
+
+let test_numeric_hovers () =
+  let hover before after expected =
+    let source = before ^ after in
+    let snapshot = analyze ~unsaved:[ (main, source) ] main in
+    let items = Analysis.occurrences snapshot in
+    let offset = String.length before in
+    match Analysis.resolve items ~path:main ~offset with
+    | Some item -> check string source expected item.declaration
+    | None -> failf "no hover at %d in %s" offset source
+  in
+  hover "main = let " "amount = List.sum([2 ^ 53, 1]) in amount" "amount : Int";
+  hover "main = List." "sum([1, 2.0])" "fun sum(list : List<Dec>) : Dec";
+  hover "fun f(" "x) : Float = let n = x / 2 in n\nmain = f(0)" "x : Float";
+  hover "main = let " "n = 7 / 2 in n" "n : Dec";
+  hover "main = " "3 * 19.99" "Dec";
+  hover "main = " "3 * 1.5f64" "Float";
+  hover "main = 2.0 ^ " "3" "Int"
 
 let test_library_examples () =
   let doc = "## ```\n## Json.Decode.two == \"2\"\n## ```\n" in
@@ -563,6 +582,8 @@ let () =
           test_case "a dotted entry without main" `Quick test_module_entry;
           test_case "checked identifiers and unchanged compiler results" `Quick
             test_occurrences;
+          test_case "numeric hovers show the resolved choices" `Quick
+            test_numeric_hovers;
           test_case "resolve fields, constructors, types and labels by binding"
             `Quick test_binding_identity;
           test_case "lint only the selected entry" `Quick test_lint_entry;

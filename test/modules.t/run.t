@@ -233,10 +233,10 @@ declared again.
   $ midnite run library/flat.nite
   library/flat.nite:1:8: error: there is no function named `round` in scope
   
-   1 | main = round(2.5)
+   1 | main = round(2.5f64)
      |        ^^^^^
   
-  hint: `Float` exposes `round`: write `Float.round`, or list it in the import, as in `import Float exposing (round)`
+  hint: `Dec` and `Float` each expose a `round`: write `Dec.round` or `Float.round`
   
   midnite: could not compile library/flat.nite
   [123]

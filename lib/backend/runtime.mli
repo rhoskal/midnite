@@ -3,13 +3,14 @@
     A helper exists where JavaScript has no operator with the meaning Midnite
     needs: [Int] arithmetic that must fit in 64 signed bits, division rounded
     down and its remainder, checked shift counts, conversions from [Float] to
-    [Int], the text of a [Float], structural equality, immutable bytes, what
-    builds a list, and what counts the characters of a [String], which
-    JavaScript holds in units of UTF-16, splits one, trims it, changes its case
-    or says whether it writes a number. Other helpers dispatch operations, save
-    suspended callers and schedule owned jobs with real or simulated time.
-    Runners use the same value printer for the result of a program and for test
-    diagnostics. A module only includes the helpers it uses.
+    [Int], fixed-point decimal arithmetic, numeric text, structural equality,
+    immutable bytes, what builds a list, and what counts the characters of a
+    [String], which JavaScript holds in units of UTF-16, splits one, trims it,
+    changes its case or says whether it writes a number. Other helpers dispatch
+    operations, save suspended callers and schedule owned jobs with real or
+    simulated time. Runners use the same value printer for the result of a
+    program and for test diagnostics. A module only includes the helpers it
+    uses.
 
     Helper names start with [$], which cannot appear in a Midnite name. *)
 
@@ -17,13 +18,23 @@ type helper =
   | In_range
       (** [$in_range(value)]: whether a [bigint] or a whole [number] is between
           the smallest and largest [Int], inclusive. *)
-  | Checked  (** [$checked(value)]: a [bigint] result, failing on overflow. *)
+  | Panic  (** Raise a runtime error, with a source location if supplied. *)
+  | Checked
+      (** [$checked(value)]: a [bigint] result, failing on overflow. This and
+          [Div], [Mod] and [Pow] accept a [recover] flag to return the error tag
+          instead of throwing, and an optional source location. *)
   | Div
       (** [$div(a, b)]: [Int] division rounded down; fails on zero or overflow.
       *)
   | Mod  (** [$mod(a, b)]: the remainder that goes with [Div]. *)
+  | Power
+      (** Repeated squaring with a non-negative exponent and a supplied checked
+          multiplication, shared by [Int] and [Dec]. *)
   | Pow
       (** [$pow(base, exponent)]: fails on a negative exponent or overflow. *)
+  | Float_pow
+      (** A [Float] base raised to an [Int], preserving the exponent's parity.
+      *)
   | Shift_count
       (** [$shift_count(count)]: the count for a shift, failing unless it is
           between 0 and 63 inclusive. *)
@@ -35,6 +46,22 @@ type helper =
   | Float_to_string
       (** [$float_to_string(value)]: a [Float] as text, always with a decimal
           point or an exponent. *)
+  | Dec_scale  (** Ticks in one whole unit. *)
+  | Dec_check  (** A count of ticks if it fits a Dec, otherwise [Overflow]. *)
+  | Dec_ratio
+      (** Round an integer ratio once to whole ticks, then check the range. Ties
+          go to even unless explicitly directed away from zero. *)
+  | Dec_multiply  (** Full product rescaled once. *)
+  | Dec_divide  (** Scaled quotient, or [DivisionByZero] for a zero divisor. *)
+  | Dec_power  (** Checked repeated squaring from the low bit. *)
+  | Dec_round  (** Round to the given number of decimal places and mode. *)
+  | Arithmetic_result
+      (** Return [Ok] or [Err] for an [Int] or [Dec] operation. *)
+  | Dec_value  (** Return its value or panic at a failure. *)
+  | Dec_to_int
+      (** Return a whole [Int] or the supplied failure, never round. *)
+  | Dec_to_string  (** Write a decimal point and at least one digit after it. *)
+  | Read_dec  (** Read an exact decimal or return the supplied failure. *)
   | Equal_scalar  (** Scalar equality passed as a value. *)
   | Equal_bytes  (** Byte sequence equality by content. *)
   | Equal_list  (** List comparison with the supplied element operation. *)

@@ -329,7 +329,7 @@ let refactor ~sources ~library ~files ~unsaved ~path ~project ~cancelled run =
 
 type occurrence = {
   location : Location.t;
-  definition : Location.t;
+  definition : Location.t option;
   declaration : string;
   doc : string option;
 }
@@ -389,7 +389,7 @@ let occurrences snapshot =
       let make at definition declaration doc =
         {
           location = physical at;
-          definition = physical definition;
+          definition = Some (physical definition);
           declaration;
           doc;
         }
@@ -433,7 +433,31 @@ let occurrences snapshot =
               in
               make at target signature doc
             in
-            List.rev_append (List.map use checked.occurrences) own
+            (* A whole literal's spelling doesn't tell the reader which
+               representation a call or an operator chose for it. *)
+            let rec numbers items (expr : Ast.expr) =
+              match expr.node with
+              | Int _ | Dec _ | Float _ ->
+                  let declaration =
+                    match Core.type_of checked.core expr with
+                    | Int -> "Int"
+                    | Dec -> "Dec"
+                    | Float -> "Float"
+                    | _ -> invalid_arg "Analysis: unresolved numeric literal"
+                  in
+                  {
+                    location = physical expr.location;
+                    definition = None;
+                    declaration;
+                    doc = None;
+                  }
+                  :: items
+              | _ -> List.fold_left numbers items (Ast.children expr)
+            in
+            List.fold_left
+              (fun items d -> numbers items (Ast.decl_body d))
+              (List.rev_append (List.map use checked.occurrences) own)
+              (checked.functions @ checked.values)
       in
       List.concat_map file (entries snapshot program)
 

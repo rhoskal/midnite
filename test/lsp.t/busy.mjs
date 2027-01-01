@@ -75,7 +75,7 @@ await session(async ({ request, notify, publication }) => {
     const current = await publication();
     assert.equal(current.uri, uri);
     assert.equal(current.version, 2);
-    assert.match(current.diagnostics[0].message, /needs an Int/);
+    assert.match(current.diagnostics[0].message, /needs two numbers/);
     assert.equal((await definition("broken")).result, null);
     // Broken syntax stops ordinary checking before Slow. Only the cursor
     // request reads it; even a disk change absent from the check's inputs
