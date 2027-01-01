@@ -83,10 +83,10 @@ let document ~heading ~navigation body =
 let page ~title pages (page : Reference.page) =
   let on = Some page in
   let buffer = Buffer.create 4096 in
-  Option.iter
-    (fun doc ->
-      Buffer.add_string buffer (rendered pages ~on (Doc_comment.text doc)))
-    page.doc;
+  let add_doc doc =
+    Buffer.add_string buffer (rendered pages ~on (Comment.markdown doc))
+  in
+  Option.iter add_doc (Comment.of_page page);
   if page.exposes <> [] then begin
     Buffer.add_string buffer "<dl class=\"contents\">\n";
     List.iter
@@ -110,10 +110,7 @@ let page ~title pages (page : Reference.page) =
         (escaped documented.name) (escaped documented.name)
         (escaped documented.name)
         (escaped documented.declaration);
-      Option.iter
-        (fun doc ->
-          Buffer.add_string buffer (rendered pages ~on (Doc_comment.text doc)))
-        documented.doc;
+      Option.iter add_doc (Comment.of_doc documented.doc);
       Buffer.add_string buffer "</section>\n")
     page.exposes;
   document ~heading:page.name

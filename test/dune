@@ -56,7 +56,7 @@
 (test
  (name test_analysis)
  (modules test_analysis)
- (libraries common frontend semantics editor standard_library alcotest)
+ (libraries common frontend semantics editor docs standard_library alcotest)
  (deps
   ; Walk the fixtures, not executables being relinked by parallel tests.
   (sandbox always)
@@ -71,7 +71,7 @@
 (tests
  (names test_assist test_refactor)
  (modules test_assist test_refactor)
- (libraries common frontend semantics editor standard_library alcotest))
+ (libraries common frontend semantics editor docs standard_library alcotest))
 
 (test
  (name test_lsp)

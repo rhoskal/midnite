@@ -508,6 +508,10 @@ effect Arguments =
   ##   | Cli.arguments() -> ["--name", "Ada"]
   ##   end == ["--name", "Ada"]
   ## ```
+  ##
+  ## @since 1.0.0
+  ## @stability experimental
+  ## @deprecated 1.2.0 Use `Cli.arguments` instead.
     fun arguments() : List<String>
 end
 constraint Code<a> =
@@ -524,6 +528,10 @@ effect Arguments =
     ##   | Cli.arguments() -> ["--name", "Ada"]
     ##   end == ["--name", "Ada"]
     ## ```
+    ##
+    ## @since 1.0.0
+    ## @stability experimental
+    ## @deprecated 1.2.0 Use `Cli.arguments` instead.
     fun arguments() : List<String>
 end
 

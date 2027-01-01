@@ -4,6 +4,7 @@
   common
   frontend
   semantics
+  docs
   editor
   formatter
   jsonrpc

@@ -461,9 +461,7 @@ let has_no_hint source () =
 (* What [source] documents, in the order that [program] shows a file in: each
    thing that has a doc comment, with the lines of that comment. *)
 let documented source =
-  let lines (doc : Ast.doc) =
-    List.map (fun (line : string Ast.located) -> line.node) doc.lines
-  in
+  let lines doc = String.split_on_char '\n' (Doc_comment.text doc) in
   let entry name doc = Option.map (fun doc -> (name, lines doc)) doc in
   match Parser.parse_program ~filename:"test.nite" source with
   | Ok program ->
@@ -514,8 +512,8 @@ let test_doc_locations () =
   check places "the doc comment, from its first `#` to its end"
     ((1, 3), (2, 29))
     (place doc.location);
-  match doc.lines with
-  | [ first; empty; last ] ->
+  match doc.parts with
+  | [ Prose [ first; empty; last ] ] ->
       check places "the text of a line" ((1, 6), (5, 9)) (place first.location);
       check places "a line with no text is its `##`"
         ((2, 3), (12, 14))
@@ -528,23 +526,21 @@ let test_doc_locations () =
   | _ -> fail "expected three lines"
 
 (* The parts of the doc comment of the only declaration of [source]: "prose"
-   or "code", what a code block says it holds, whether it is closed, and the
-   lines. *)
+   or "code", what a code block says it holds, and the lines. *)
 let doc_parts source =
   let text lines =
     String.concat "|"
       (List.map (fun (line : string Ast.located) -> line.node) lines)
   in
   List.map
-    (fun (part : Doc_comment.part) ->
+    (fun (part : Ast.doc_part) ->
       match part with
       | Prose lines -> Printf.sprintf "prose: %s" (text lines)
-      | Code { info; lines; closed; _ } ->
-          Printf.sprintf "code%s%s: %s"
-            (if info = "" then "" else " " ^ info)
-            (if closed then "" else ", open")
-            (text lines))
-    (Doc_comment.parts (only_doc source))
+      | Code { kind = Examples; lines; _ } ->
+          Printf.sprintf "code: %s" (text lines)
+      | Code { kind = Display info; lines; _ } ->
+          Printf.sprintf "code %s: %s" info (text lines))
+    (only_doc source).parts
 
 let has_parts expected source () =
   check (list string) source expected (doc_parts source)
@@ -559,6 +555,55 @@ let test_doc_text () =
     "The area of a shape." (Doc_comment.summary doc);
   check string "a doc comment of one line is its own summary" "One."
     (Doc_comment.summary (only_doc "## One.\none = 1"))
+
+let test_doc_tags () =
+  let doc =
+    only_doc
+      "## One.\n\
+       ## ~~~text\n\
+       ## @since not a version\n\
+       ## ~~~~\n\
+       ##\n\
+       ## @since 12.0.34\n\
+       ## @stability experimental\n\
+       one = 1"
+  in
+  check string "body, including both fences"
+    "One.\n~~~text\n@since not a version\n~~~~" (Doc_comment.text doc);
+  check string "only the first paragraph" "One." (Doc_comment.summary doc);
+  check string "no blank line needed before a tag" "One."
+    (Doc_comment.summary (only_doc "## One.\n## @since 0.1.0\none = 1"));
+  match (doc.stability, doc.since) with
+  | Some { node = Experimental; location }, Some since ->
+      check string "stability" "test.nite:7:4"
+        (Common.Location.to_string location);
+      check string "version" "12.0.34" since.node;
+      check string "where it was written" "test.nite:6:4"
+        (Common.Location.to_string since.location)
+  | _ -> fail "expected both tags"
+
+let test_doc_deprecation () =
+  let doc =
+    only_doc
+      "## One.\n\
+       ## ```text\n\
+       ## @deprecated is literal here\n\
+       ## ```\n\
+       ## @deprecated 1.10.0  Use `two` instead.\n\
+       ## @since 1.9.0\n\
+       ## @stability stable\n\
+       one = 1"
+  in
+  check string "a notice is not part of the body"
+    "One.\n```text\n@deprecated is literal here\n```" (Doc_comment.text doc);
+  check string "summary" "One." (Doc_comment.summary doc);
+  match (doc.stability, doc.deprecated) with
+  | Some { node = Stable; _ }, Some { node = { version; message }; location } ->
+      check string "the first version to discourage use" "1.10.0" version;
+      check string "migration advice" "Use `two` instead." message;
+      check string "the original tag" "test.nite:5:4"
+        (Common.Location.to_string location)
+  | _ -> fail "a stable API can also be deprecated"
 
 (* The examples of the doc comment of the only declaration of [source], each
    as its lines. *)
@@ -6144,6 +6189,9 @@ let () =
             (documents [] "### One.\n\none = 1");
           test_case "where it is" `Quick test_doc_locations;
           test_case "its text and its summary" `Quick test_doc_text;
+          test_case "its tags are not part of the text" `Quick test_doc_tags;
+          test_case "deprecation is independent of stability" `Quick
+            test_doc_deprecation;
         ] );
       ( "what a doc comment holds",
         [
@@ -6205,6 +6253,19 @@ let () =
                 ## one == 1\n\
                 ## one + one == 2\n\
                 ## ```\n\
+                one = 1");
+          test_case "tags after the block leave the examples alone" `Quick
+            (has_examples
+               [ [ "one == 1" ]; [ "one"; "  < 2" ] ]
+               "## One.\n\
+                ## ```\n\
+                ## one == 1\n\
+                ## one\n\
+                ##   < 2\n\
+                ## ```\n\
+                ##\n\
+                ## @stability stable\n\
+                ## @since 1.0.0\n\
                 one = 1");
           test_case "a doc comment without any" `Quick
             (has_examples [] "## One, as in `one == 1`.\none = 1");
@@ -6521,25 +6582,102 @@ let () =
                "## One.\n##\none = 1");
           test_case "an empty last line gets a hint" `Quick
             (hints "remove the empty line" "## One.\n##\none = 1");
-          test_case "a tag" `Quick
+          test_case "tags alone are not a doc comment" `Quick
+            (fails_with "1:4: a doc comment needs text before its tags"
+               "## @since 0.1.0\none = 1");
+          test_case "text after a tag" `Quick
             (fails_with
-               "3:4: `@since` starts a line of this doc comment, and a doc \
-                comment has no tags yet"
-               "## One.\n##\n## @since 0.1.0\none = 1");
-          test_case "a tag gets a hint" `Quick
+               "3:4: only tags can follow the first tag of a doc comment"
+               "## One.\n## @stability stable\n## More.\none = 1");
+          test_case "a fence after a tag" `Quick
+            (hints "move the tags below all the text and examples"
+               "## One.\n## @since 0.1.0\n## ```\n## one == 1\n## ```\none = 1");
+          test_case "two versions" `Quick
+            (fails_with "4:4: this doc comment has two `@since` tags"
+               "## One.\n\
+                ## @since 1.0.0\n\
+                ## @stability stable\n\
+                ## @since 2.0.0\n\
+                one = 1");
+          test_case "a repeated stability points back to the first" `Quick
             (hints
-               "a line that starts with `@` and a name is kept for them; say \
-                it in a sentence, or put another word first"
-               "## One.\n##\n## @since 0.1.0\none = 1");
-          test_case "a tag on the first line" `Quick
+               ~related:("test.nite:2:4", "the first `@stability` is here")
+               "keep just one of them"
+               "## One.\n## @stability stable\n## @stability stable\none = 1");
+          test_case "a missing version" `Quick
+            (fails_with "2:4: `@since` needs a version number"
+               "## One.\n## @since\none = 1");
+          test_case "a version has three decimal components" `Quick (fun () ->
+              List.iter
+                (fun value ->
+                  fails_with "2:11: `@since` needs a version number"
+                    ("## One.\n## @since " ^ value ^ "\none = 1")
+                    ())
+                [ "0.1"; "1.2.3.4"; "0..0"; "1.02.3"; "v1.2.3"; "1.2.3 more" ]);
+          test_case "omitting stability is not an empty tag" `Quick
+            (fails_with "2:4: `@stability` needs `stable` or `experimental`"
+               "## One.\n## @stability\none = 1");
+          test_case "unknown stability" `Quick
+            (fails_with "2:15: `@stability` needs `stable` or `experimental`"
+               "## One.\n## @stability beta\none = 1");
+          test_case "a module can't declare stability" `Quick
             (fails_with
-               "1:4: `@deprecated` starts a line of this doc comment, and a \
-                doc comment has no tags yet"
-               "## @deprecated use two\none = 1");
-          test_case "a tag after a code block" `Quick
+               "3:4: `@stability` belongs on a declaration, not a module"
+               "## Numbers.\n\
+                ## @since 0.1.0\n\
+                ## @stability stable\n\
+                module N exposing (one)\n\
+                one = 1");
+          test_case "where to put a module's stability tag" `Quick
+            (hints
+               "put this tag in the doc comment of each declaration it \
+                describes"
+               "## Numbers.\n\
+                ## @stability experimental\n\
+                module N exposing (one)\n\
+                one = 1");
+          test_case "only suggest tags allowed on a module" `Quick
+            (hints
+               "use `@since` or `@deprecated`; put backticks around a name \
+                that is part of the text"
+               "## Numbers.\n## @see one\nmodule N exposing (one)\none = 1");
+          test_case "a missing deprecation version" `Quick
+            (fails_with "2:4: `@deprecated` needs a version number"
+               "## One.\n## @deprecated\none = 1");
+          test_case "a malformed deprecation version" `Quick
+            (fails_with "2:16: `@deprecated` needs a version number"
+               "## One.\n## @deprecated 1.02.0 Use two.\none = 1");
+          test_case "a deprecation needs advice" `Quick
+            (hints "say what to use instead or why there is no replacement"
+               "## One.\n## @deprecated 1.1.0\none = 1");
+          test_case "a repeated deprecation points back to the first" `Quick
+            (hints
+               ~related:("test.nite:2:4", "the first `@deprecated` is here")
+               "keep just one of them"
+               "## One.\n\
+                ## @deprecated 1.1.0 Use two.\n\
+                ## @deprecated 1.2.0 Use three.\n\
+                one = 1");
+          test_case "deprecation cannot precede introduction" `Quick
+            (hints
+               ~related:("test.nite:3:4", "this is when the name was introduced")
+               "give the same version as `@since` or a later one"
+               "## One.\n\
+                ## @deprecated 1.9.0 Use two.\n\
+                ## @since 1.10.0\n\
+                one = 1");
+          test_case "migration advice is Markdown" `Quick
             (fails_with
-               "5:4: `@see_also2` starts a line of this doc comment, and a doc \
-                comment has no tags yet"
+               "2:26: the type `List<a>` in this doc comment is not between \
+                backticks"
+               "## One.\n## @deprecated 1.0.0 Use List<a>.\none = 1");
+          test_case "a hint for unknown tags" `Quick
+            (hints
+               "use `@stability`, `@since` or `@deprecated`; put backticks \
+                around a name that is part of the text"
+               "## One.\n## @see two\none = 1");
+          test_case "an unknown tag after a code block" `Quick
+            (fails_with "5:4: `@see_also2` is not a doc comment tag"
                "## One.\n\
                 ## ```\n\
                 ## one == 1\n\

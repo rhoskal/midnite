@@ -1,7 +1,7 @@
 (** A reference written as Markdown.
 
-    A doc comment is Markdown already, so a page is the text of the doc comments
-    as it was written, under the declarations that they document. *)
+    A page shows the Markdown of each doc comment under its declaration.
+    {!Comment.markdown} supplies the example headings and API metadata. *)
 
 val page : Reference.page -> string
 (** [page page] is the page of a module: its name, its doc comment, a list of

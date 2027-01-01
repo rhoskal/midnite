@@ -606,6 +606,10 @@ val declarations : checked -> documented list
     functions, operations and constraint members. Types include all
     constructors. For the public view, use {!reference} instead. *)
 
+val public_docs : checked -> Ast.doc option list
+(** One comment per entry of {!reference}, including [None] for undocumented
+    entries, without formatting signatures. Empty for a script. *)
+
 val reference : checked -> documented list option
 (** [reference checked] is what the header of a module exposes, in the order of
     the header: what someone who uses the module can name. Every type in a

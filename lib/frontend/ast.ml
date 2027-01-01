@@ -1,7 +1,28 @@
 open Common
 
 type 'a located = { location : Location.t; node : 'a }
-type doc = { lines : string located list; location : Location.t }
+type stability = Stable | Experimental
+type deprecation = { version : string; message : string }
+type doc_code = Examples | Display of string
+
+type doc_part =
+  | Prose of string located list
+  | Code of {
+      fence : string located;
+      indentation : int;
+      kind : doc_code;
+      lines : string located list;
+      closing : string located;
+    }
+
+type doc = {
+  parts : doc_part list;
+  stability : stability located option;
+  since : string located option;
+  deprecated : deprecation located option;
+  location : Location.t;
+}
+
 type unary_op = Negate | Not
 
 type binary_op =

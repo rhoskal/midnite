@@ -282,6 +282,63 @@ let test_library_pages () =
                  ## Private.\n\
                  foreign fun hidden(n : Int) : Int"))))
 
+let test_library_metadata () =
+  (* Remove each exception as its module is migrated. New modules start with
+     full coverage, and deleting a module's tags cannot opt it out. *)
+  let pending =
+    [
+      "Bitwise";
+      "Bytes";
+      "Char";
+      "Checked";
+      "Cli";
+      "Clock";
+      "Console";
+      "Date";
+      "Env";
+      "File";
+      "Function";
+      "Http";
+      "Http.Server";
+      "Int";
+      "Json";
+      "Json.Decode";
+      "List";
+      "Map";
+      "Option";
+      "Order";
+      "Pair";
+      "Result";
+      "Set";
+      "String";
+      "Task";
+      "Test";
+      "Time";
+      "TimeZone";
+      "Timestamp";
+      "Tzdb";
+      "Unit";
+    ]
+  in
+  List.iter
+    (fun (page : Reference.page) ->
+      let required = not (List.mem page.name pending) in
+      let tag name label (doc : Ast.doc option) read =
+        check bool
+          (name ^ " " ^ label)
+          required
+          (Option.is_some (Option.bind doc read))
+      in
+      let since name doc = tag name "@since" doc (fun d -> d.since) in
+      since page.name page.doc;
+      List.iter
+        (fun (entry : Type_checker.documented) ->
+          let name = page.name ^ "." ^ entry.name in
+          since name entry.doc;
+          tag name "@stability" entry.doc (fun d -> d.stability))
+        page.exposes)
+    (library_pages Standard_library.modules)
+
 let test_library_error () =
   match
     Reference.library_program
@@ -484,6 +541,150 @@ let has_not label text part =
   in
   if from 0 then
     fail (Printf.sprintf "%s: did not expect\n%s\nin\n%s" label part text)
+
+let test_tagged_docs () =
+  let source =
+    {|## Counting.
+## @since 1.0.0
+module Count exposing (one, two, three)
+
+## One.
+## ```
+## Count.one == 1
+## Count.one < 2
+## ```
+##
+## ```midnite
+## first = Count.one
+## ```
+##
+## @since 1.1.0
+one = 1
+
+## Two.
+## @stability experimental
+two = 2
+
+## Three.
+three = 3|}
+  in
+  let pages = pages [ ("Count.nite", source) ] in
+  let page = List.hd pages in
+  let markdown = Markdown.page page in
+  check string "the summary, not the tags, in the index"
+    "# Modules\n\n- [Count](Count.md): Counting.\n"
+    (Markdown.index ~title:"Modules" pages);
+  has "module counts and plain summaries" markdown
+    "Counting.\n\n\
+     **1 experimental** · **2 unspecified** · Since 1.0.0\n\n\
+     - `one`: One.\n\
+     - `two`: Two.\n\
+     - `three`: Three.\n";
+  has "one heading for a block, none for a program" markdown
+    "One.\n\n\
+     **Example**\n\n\
+     ```midnite\n\
+     Count.one == 1\n\
+     Count.one < 2\n\
+     ```\n\n\
+     ```midnite\n\
+     first = Count.one\n\
+     ```\n\n\
+     Since 1.1.0\n";
+  has "an experimental API has no implicit version" markdown
+    "Two.\n\n**Experimental**\n";
+  check bool "an untagged declaration has no footer" true
+    (String.ends_with ~suffix:"Three.\n" markdown);
+  let html = Html.page ~title:"Modules" pages page in
+  has "one example block as HTML" html
+    "<p><strong>Example</strong></p>\n\
+     <pre><code class=\"language-midnite\">Count.one == 1\n\
+     Count.one &lt; 2\n\
+     </code></pre>";
+  has "the same counts in HTML" html
+    "<p><strong>1 experimental</strong> · <strong>2 unspecified</strong> · \
+     Since 1.0.0</p>";
+  has "a version alone gives no stability" html "<p>Since 1.1.0</p>";
+  has "its own stability" html "<p><strong>Experimental</strong></p>";
+  has "neither tag" html "<p>Three.</p>\n</section>";
+  has_not "no raw tags in HTML" html "@stability";
+  has_not "no raw tags in Markdown" markdown "@since"
+
+let test_module_overview () =
+  let source =
+    {|module Shapes exposing (Shape(..), Draw(..), Label(..))
+## A shape.
+## @stability stable
+type Shape = Circle | Square
+
+## Drawing.
+## @stability experimental
+effect Draw =
+  ## Draw a shape.
+  ## @stability stable
+  fun draw(shape : Shape) : Unit
+end
+
+constraint Label<a> =
+  ## A description.
+  ## @stability experimental
+  fun label(item : a) : String
+end
+
+## Not exposed.
+## @stability stable
+hidden = 1|}
+  in
+  let program = checked_program [ ("Shapes.nite", source) ] in
+  let page = List.hd (Reference.of_program program) in
+  let file =
+    List.find
+      (fun (m : Type_checker.checked) -> m.name = Some page.name)
+      program.modules
+  in
+  check bool "counts need no module comment" true (page.doc = None);
+  check (option string)
+    "one per public entry, not per constructor or private name"
+    (Some "2 stable · 2 experimental · 1 unspecified")
+    (Option.map Comment.plain_text (Comment.of_module file));
+  let markdown = Markdown.page page in
+  has "the same counts on the page" markdown
+    "# Shapes\n\n\
+     **2 stable** · **2 experimental** · **1 unspecified**\n\n\
+     - `Shape`";
+  has "stable without a version" markdown "A shape.\n\n**Stable**\n"
+
+let test_deprecated_docs () =
+  let source =
+    {|module Scale exposing (twice, double)
+
+## Multiply by two.
+## ```
+## Scale.twice(4) == 8
+## ```
+## @deprecated 1.2.0 Use `Scale.double` instead.
+fun twice(n) = double(n)
+
+fun double(n : Int) = n + n|}
+  in
+  let pages = pages [ ("Scale.nite", source) ] in
+  let page = List.hd pages in
+  let markdown = Markdown.page page in
+  has "a plain summary" markdown "- `twice`: Multiply by two.\n";
+  has "a notice before the body and one runnable block" markdown
+    "**Deprecated since 1.2.0** — Use `Scale.double` instead.\n\n\
+     Multiply by two.\n\n\
+     **Example**\n\n\
+     ```midnite\n\
+     Scale.twice(4) == 8\n\
+     ```\n";
+  has_not "no raw tag" markdown "@deprecated";
+  has_not "no counts without any stated stability" markdown "unspecified";
+  let html = Html.page ~title:"Modules" pages page in
+  has "the replacement is a link" html
+    "<p><strong>Deprecated since 1.2.0</strong> — Use <a \
+     href=\"#double\"><code>Scale.double</code></a> instead.</p>\n\
+     <p>Multiply by two.</p>"
 
 (* The reference of the library is in [docs/library], as Markdown. A rule
    there compares a page with what the doc comments give, and this sees to it
@@ -788,6 +989,7 @@ let test_examples_come_back () =
          ## T.sizes == [Some(T.Big(1))]\n\
          ## T.sizes /= []\n\
          ## ```\n\
+         ## @deprecated 1.2.0 Supply sizes directly.\n\
          sizes = [Some(Big(1))]" );
     ]
   in
@@ -1000,6 +1202,8 @@ let () =
           test_case "a script has none" `Quick test_script_has_no_page;
           test_case "a module with dots in its name" `Quick test_dotted_names;
           test_case "the standard library" `Quick test_library_pages;
+          test_case "module history and explicit tags on public entries" `Quick
+            test_library_metadata;
           test_case "a mistake in the library" `Quick test_library_error;
           test_case "what a name between backticks leads to" `Quick test_targets;
           test_case "files that would be one" `Quick test_clashes;
@@ -1248,6 +1452,11 @@ let () =
           test_case "the index" `Quick test_markdown_index;
           test_case "the text is as it was written" `Quick
             test_markdown_keeps_the_text;
+          test_case "API metadata and example blocks" `Quick test_tagged_docs;
+          test_case "stability of public declarations" `Quick
+            test_module_overview;
+          test_case "deprecation and migration advice" `Quick
+            test_deprecated_docs;
           test_case "the reference of the library has every page" `Quick
             test_library_reference_is_there;
         ] );

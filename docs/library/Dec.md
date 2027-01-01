@@ -8,18 +8,22 @@ and `String.to_dec` to read digits without passing through a `Float`.
 Multiplication and division round to the nearest step, ties to even.
 Each result must fit. For errors as values, `import Checked`.
 
-```
+**Example**
+
+```midnite
 0.1 + 0.2 == 0.3
 19.99 * 3 == 59.97
 1.0 / 3 * 3 == 0.999999999999999999
 ```
 
-- `Rounding`: `TiesToEven` and `TiesAwayFromZero` choose the nearest value. When exactly halfway, choose the neighbour with an even last digit or the one farther from zero, respectively.
-- `abs`: The magnitude. Only the smallest `Dec` overflows. Use `Checked.abs_dec` to handle that case without stopping the program.
-- `round`: Round to `places` digits after the point. This rounds the value given, not the calculation that produced it. The program stops if `places` is outside 0 through 18 or the rounded value overflows. `Checked.round_dec` returns the error instead.
-- `to_float`: The nearest `Float`, rounding once, with ties to even. This can lose precision even for small numbers such as `0.1`.
-- `to_int`: The same value as an `Int`, or `None` for a fraction or a whole number outside the `Int` range. Use `Dec.round` first if you want to round.
-- `to_string`: The exact decimal digits. A whole number ends in `.0`. Other numbers have no trailing zeros after the point.
+**6 stable** · Since 0.1.0
+
+- `Rounding`: How `Dec.round` chooses between neighbouring values.
+- `abs`: The magnitude of `n`.
+- `round`: Round `n` to `places` digits after the decimal point using `mode`.
+- `to_float`: The nearest `Float`, rounding once, with ties to even.
+- `to_int`: The same value as an `Int`, if it fits exactly.
+- `to_string`: The exact decimal digits of `n`.
 
 ## `Rounding`
 
@@ -33,6 +37,8 @@ type Rounding =
 # derives Eq
 ```
 
+How `Dec.round` chooses between neighbouring values.
+
 `TiesToEven` and `TiesAwayFromZero` choose the nearest value. When
 exactly halfway, choose the neighbour with an even last digit or the
 one farther from zero, respectively.
@@ -40,12 +46,16 @@ one farther from zero, respectively.
 `Floor` rounds towards negative infinity, `Ceiling` towards positive
 infinity and `Truncate` towards zero. Exact values stay unchanged.
 
-```
+**Example**
+
+```midnite
 Dec.round(-2.5, ~places = 0, ~mode = Dec.TiesAwayFromZero) == -3.0
 Dec.round(-1.21, ~places = 1, ~mode = Dec.Floor) == -1.3
 Dec.round(1.21, ~places = 1, ~mode = Dec.Ceiling) == 1.3
 Dec.round(-1.29, ~places = 1, ~mode = Dec.Truncate) == -1.2
 ```
+
+**Stable** · Since 0.1.0
 
 ## `abs`
 
@@ -53,13 +63,19 @@ Dec.round(-1.29, ~places = 1, ~mode = Dec.Truncate) == -1.2
 fun abs(n : Dec) : Dec
 ```
 
-The magnitude. Only the smallest `Dec` overflows. Use `Checked.abs_dec`
-to handle that case without stopping the program.
+The magnitude of `n`.
 
-```
+Only the smallest `Dec` overflows. Use `Checked.abs_dec` to handle
+that case without stopping the program.
+
+**Example**
+
+```midnite
 Dec.abs(-1.25) == 1.25
 Dec.abs(-1.0e-18) == 1.0e-18
 ```
+
+**Stable** · Since 0.1.0
 
 ## `round`
 
@@ -67,15 +83,20 @@ Dec.abs(-1.0e-18) == 1.0e-18
 fun round(n : Dec, ~places : Int, ~mode : Rounding) : Dec
 ```
 
-Round to `places` digits after the point. This rounds the value given,
-not the calculation that produced it. The program stops if `places` is
-outside 0 through 18 or the rounded value overflows. `Checked.round_dec`
-returns the error instead.
+Round `n` to `places` digits after the decimal point using `mode`.
 
-```
+This rounds the value you pass in, not the calculation that produced it.
+The program stops if `places` is less than 0 or greater than 18, or if
+the result overflows. Use `Checked.round_dec` to handle either error.
+
+**Example**
+
+```midnite
 Dec.round(-2.5, ~places = 0, ~mode = Dec.TiesToEven) == -2.0
 Dec.round(3.09 / 1.20, ~places = 2, ~mode = Dec.TiesToEven) == 2.58
 ```
+
+**Stable** · Since 0.1.0
 
 ## `to_float`
 
@@ -83,13 +104,18 @@ Dec.round(3.09 / 1.20, ~places = 2, ~mode = Dec.TiesToEven) == 2.58
 fun to_float(n : Dec) : Float
 ```
 
-The nearest `Float`, rounding once, with ties to even. This can lose
-precision even for small numbers such as `0.1`.
+The nearest `Float`, rounding once, with ties to even.
 
-```
+This can lose precision even for small numbers such as `0.1`.
+
+**Example**
+
+```midnite
 Dec.to_float(1.25) == 1.25f64
 Dec.to_float(9007199254740993.0) == 9007199254740992f64
 ```
+
+**Stable** · Since 0.1.0
 
 ## `to_int`
 
@@ -97,14 +123,20 @@ Dec.to_float(9007199254740993.0) == 9007199254740992f64
 fun to_int(n : Dec) : Option<Int>
 ```
 
-The same value as an `Int`, or `None` for a fraction or a whole number
-outside the `Int` range. Use `Dec.round` first if you want to round.
+The same value as an `Int`, if it fits exactly.
 
-```
+A fraction or a whole number outside the `Int` range gives `None`.
+Use `Dec.round` first if you want to round.
+
+**Example**
+
+```midnite
 Dec.to_int(19.90 * 100) == Some(1990)
 Dec.to_int(1.5) == None
 Dec.to_int(9223372036854775808.0) == None
 ```
+
+**Stable** · Since 0.1.0
 
 ## `to_string`
 
@@ -112,10 +144,16 @@ Dec.to_int(9223372036854775808.0) == None
 fun to_string(n : Dec) : String
 ```
 
-The exact decimal digits. A whole number ends in `.0`. Other numbers
-have no trailing zeros after the point.
+The exact decimal digits of `n`.
 
-```
+A whole number ends in `.0`. Other numbers have no trailing zeros
+after the point.
+
+**Example**
+
+```midnite
 Dec.to_string(42) == "42.0"
 String.to_dec("19.90") |> Option.map(Dec.to_string) == Some("19.9")
 ```
+
+**Stable** · Since 0.1.0

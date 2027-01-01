@@ -130,6 +130,7 @@ await session(async ({ request, notify }) => {
   const [empty] = await query("completion", 2, predicate + 2);
   assert.equal(empty.label, "empty?");
   assert.equal(empty.documentation.kind, "markdown");
+  assert.match(empty.documentation.value, /```midnite doc\nList\.empty\?/);
   assert.deepEqual(empty.textEdit, { range: range(2, predicate, predicate + 6), newText: "empty?" });
   const named = source[2].indexOf("~start");
   const help = await query("signatureHelp", 2, named);
@@ -143,6 +144,7 @@ await session(async ({ request, notify }) => {
     assert.deepEqual(label.textEdit, { range: range(2, named, named + 6), newText: "~start" });
   }
   const supplied = await query("signatureHelp", 3, source[3].length - 1);
+  assert.match(supplied.signatures[0].documentation.value, /```midnite doc\nList\.length/);
   assert.equal(supplied.activeParameter, null);
   assert.equal(supplied.signatures[0].activeParameter, null);
   assert.equal((await query("signatureHelp", 2, source[2].length - 2)).signatures[0].label,

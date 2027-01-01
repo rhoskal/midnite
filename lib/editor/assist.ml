@@ -9,7 +9,7 @@ type item = {
   name : string;
   kind : kind;
   detail : string option;
-  doc : string option;
+  doc : Docs.Comment.t option;
   insert : string;
 }
 
@@ -19,7 +19,7 @@ type signature = {
   label : string;
   parameters : string list;
   active : int option;
-  doc : string option;
+  doc : Docs.Comment.t option;
 }
 
 type t = { completion : completion option; signature : signature option }
@@ -33,9 +33,7 @@ type parameter = { text : string; label : label option }
 type candidate = { item : item; params : parameter list option }
 
 let candidate ?detail ?doc ?params kind name =
-  let item =
-    { name; kind; detail; doc = Option.map Doc_comment.text doc; insert = name }
-  in
+  let item = { name; kind; detail; doc; insert = name } in
   { item; params }
 
 let parameter (p : Ast.param) text =
@@ -248,6 +246,7 @@ let suggestions cursor (scope : Check.scope) =
     let file (syntax : Ast.program) ~visible ~visible_upper =
       let value doc (name : string Ast.located) params =
         if expressions && visible name.node then begin
+          let doc = Docs.Comment.of_doc doc in
           let key =
             match qualifier with
             | None -> name.node
@@ -260,7 +259,7 @@ let suggestions cursor (scope : Check.scope) =
       in
       let type_name doc (name : string Ast.located) =
         if upper && visible_upper name.node then
-          add (candidate ?doc Type name.node)
+          add (candidate ?doc:(Docs.Comment.of_doc doc) Type name.node)
       in
       let op (o : Ast.operation) = value o.doc o.name (Direct o.params) in
       List.iter
@@ -288,7 +287,8 @@ let suggestions cursor (scope : Check.scope) =
               (fun (c : Ast.constructor_decl) ->
                 if visible c.name.node then
                   Option.iter
-                    (fun types -> add (constructor ?doc:d.doc c types))
+                    (fun types ->
+                      add (constructor ?doc:(Docs.Comment.of_doc d.doc) c types))
                     (Hashtbl.find_opt arguments c.name.location))
               d.constructors)
         syntax.types
@@ -326,7 +326,7 @@ let suggestions cursor (scope : Check.scope) =
           add
             (candidate
                ~detail:("module " ^ i.module_name)
-               ?doc:m.module_doc Module name)
+               ?doc:(Docs.Comment.of_module m) Module name)
         end;
         let expose ~visible ~visible_upper =
           Option.iter (file ~visible ~visible_upper) m.syntax

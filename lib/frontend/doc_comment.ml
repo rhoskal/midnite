@@ -1,17 +1,9 @@
-type part =
-  | Prose of string Ast.located list
-  | Code of {
-      fence : string Ast.located;
-      info : string;
-      lines : string Ast.located list;
-      closed : bool;
-    }
+open Common
 
 (* What makes a line open or close a code block: blanks, then three or more
    of one mark, a backtick or a [~], and then what the line says about the
-   block. The result is the mark, how many of it there are, and that rest. A
-   backtick in the rest means that the line is code between backticks, not a
-   fence. *)
+   block. A backtick in the rest means that the line is code between
+   backticks, not a fence. *)
 let fence_of text =
   let length = String.length text in
   let rec past_blanks index =
@@ -28,76 +20,74 @@ let fence_of text =
     let stop = past_marks start in
     let info = String.trim (String.sub text stop (length - stop)) in
     if stop - start >= 3 && not (mark = '`' && String.contains info '`') then
-      Some (mark, stop - start, info)
+      Some (start, mark, stop - start, info)
     else None
   else None
 
-let parts (doc : Ast.doc) =
-  (* [prose] is the lines of prose since the last code block, the last one
-     first. *)
-  let flush prose parts =
-    match prose with [] -> parts | _ -> Prose (List.rev prose) :: parts
-  in
-  let rec outside prose parts = function
-    | [] -> List.rev (flush prose parts)
-    | (line : string Ast.located) :: rest -> (
-        match fence_of line.node with
-        | Some (mark, count, info) ->
-            inside (line, mark, count, info) [] (flush prose parts) rest
-        | None -> outside (line :: prose) parts rest)
-  and inside ((fence, mark, count, info) as opened) code parts = function
-    | [] ->
-        List.rev
-          (Code { fence; info; lines = List.rev code; closed = false } :: parts)
-    | (line : string Ast.located) :: rest -> (
-        match fence_of line.node with
-        | Some (closing, length, "") when closing = mark && length >= count ->
-            outside []
-              (Code { fence; info; lines = List.rev code; closed = true }
-              :: parts)
-              rest
-        | _ -> inside opened (line :: code) parts rest)
-  in
-  outside [] [] doc.lines
+let is_lower c = 'a' <= c && c <= 'z'
+let is_digit c = '0' <= c && c <= '9'
 
-let text (doc : Ast.doc) =
-  String.concat "\n"
-    (List.map (fun (line : string Ast.located) -> line.node) doc.lines)
+let starts_tag text =
+  String.length text >= 2 && text.[0] = '@' && is_lower text.[1]
 
-let summary (doc : Ast.doc) =
-  let rec first_paragraph = function
-    | (line : string Ast.located) :: rest when line.node <> "" ->
-        line.node :: first_paragraph rest
-    | _ -> []
-  in
-  String.concat " " (first_paragraph doc.lines)
-
-let tag (line : string Ast.located) =
-  let text = line.node in
+(* Take a tag name or version, both ASCII. If nothing follows it, point a
+   missing-argument diagnostic at the word that needs the argument. *)
+let first_word (line : string Ast.located) =
+  let text = line.node and at = line.location in
   let length = String.length text in
-  let is_lower c = 'a' <= c && c <= 'z' in
-  if length >= 2 && text.[0] = '@' && is_lower text.[1] then
-    let rec stop index =
-      if
-        index < length
-        && (is_lower text.[index]
-           || ('0' <= text.[index] && text.[index] <= '9')
-           || text.[index] = '_')
-      then stop (index + 1)
-      else index
-    in
-    let stop = stop 1 in
-    Some
-      ( String.sub text 0 stop,
-        {
-          line.location with
-          span =
-            {
-              start = line.location.span.start;
-              stop = line.location.span.start + stop;
-            };
-        } )
-  else None
+  let rec past index accepts =
+    if index < length && accepts text.[index] then past (index + 1) accepts
+    else index
+  in
+  let blank c = c = ' ' || c = '\t' in
+  let stop = past 0 (fun c -> not (blank c)) in
+  let here =
+    if stop = 0 then at
+    else { at with span = { at.span with stop = at.span.start + stop } }
+  in
+  let start = past stop blank in
+  let argument =
+    if start = length then here
+    else
+      {
+        at with
+        span = { at.span with start = at.span.start + start };
+        position = { at.position with column = at.position.column + start };
+      }
+  in
+  ( Ast.mk here (String.sub text 0 stop),
+    Ast.mk argument (String.sub text start (length - start)) )
+
+let version text =
+  let number s =
+    s <> "" && (s = "0" || s.[0] <> '0') && String.for_all is_digit s
+  in
+  match String.split_on_char '.' text with
+  | [ major; minor; patch ] -> number major && number minor && number patch
+  | _ -> false
+
+(* Version components have no leading zeros and needn't fit a machine int. *)
+let compare_versions a b =
+  let number x y =
+    match Int.compare (String.length x) (String.length y) with
+    | 0 -> String.compare x y
+    | order -> order
+  in
+  List.compare number (String.split_on_char '.' a) (String.split_on_char '.' b)
+
+let check_history (doc : Ast.doc) =
+  match (doc.since, doc.deprecated) with
+  | Some first, Some notice
+    when compare_versions notice.node.version first.node < 0 ->
+      Diagnostics.fail notice.location
+        ~related:
+          [
+            Diagnostics.related first.location
+              "this is when the name was introduced";
+          ]
+        ~hint:"give the same version as `@since` or a later one"
+        "a name can't be deprecated before it was introduced"
+  | _ -> doc
 
 (* The runs of backticks in [lines], in order: the line each is on, by its
    place in the list, where it starts in that line and how long it is. *)
@@ -236,3 +226,172 @@ let bare_type (lines : string Ast.located list) =
         | None -> first (index + 1) rest)
   in
   first 0 lines
+
+let check_prose lines =
+  Option.iter
+    (fun (ty : string Ast.located) ->
+      Diagnostics.fail ty.location
+        ~hint:
+          "Markdown takes a `<` and what follows it for HTML, which a page of \
+           the reference leaves out; put backticks around the type"
+        (Printf.sprintf
+           "the type `%s` in this doc comment is not between backticks" ty.node))
+    (bare_type lines)
+
+let add_tag ~on (doc : Ast.doc) (line : string Ast.located) =
+  if line.node = "" then doc
+  else begin
+    if not (starts_tag line.node) then
+      Diagnostics.fail line.location
+        ~hint:"move the tags below all the text and examples"
+        "only tags can follow the first tag of a doc comment";
+    let name, argument = first_word line in
+    let once = function
+      | None -> ()
+      | Some (first : _ Ast.located) ->
+          Diagnostics.fail name.location
+            ~related:
+              [
+                Diagnostics.related first.location
+                  ("the first `" ^ name.node ^ "` is here");
+              ]
+            ~hint:"keep just one of them"
+            ("this doc comment has two `" ^ name.node ^ "` tags")
+    in
+    match name.node with
+    | "@stability" when on = `Module ->
+        Diagnostics.fail name.location
+          ~hint:
+            "put this tag in the doc comment of each declaration it describes"
+          "`@stability` belongs on a declaration, not a module"
+    | "@stability" ->
+        once doc.stability;
+        let status =
+          match argument.node with
+          | "stable" -> Ast.Stable
+          | "experimental" -> Experimental
+          | _ ->
+              Diagnostics.fail argument.location
+                ~hint:"write `@stability stable` or `@stability experimental`"
+                "`@stability` needs `stable` or `experimental`"
+        in
+        { doc with stability = Some (Ast.mk line.location status) }
+    | "@since" ->
+        once doc.since;
+        if not (version argument.node) then
+          Diagnostics.fail argument.location
+            ~hint:
+              "write three numbers separated by dots, without leading zeros, \
+               as in `@since 0.1.0`"
+            "`@since` needs a version number";
+        { doc with since = Some (Ast.mk line.location argument.node) }
+    | "@deprecated" ->
+        once doc.deprecated;
+        let release, message = first_word argument in
+        if not (version release.node) then
+          Diagnostics.fail release.location
+            ~hint:
+              "write the version first, as in `@deprecated 1.2.0 Use \
+               Scale.double instead.`"
+            "`@deprecated` needs a version number";
+        if message.node = "" then
+          Diagnostics.fail name.location
+            ~hint:"say what to use instead or why there is no replacement"
+            "`@deprecated` needs a message after the version";
+        check_prose [ message ];
+        let notice =
+          Ast.mk line.location
+            { Ast.version = release.node; message = message.node }
+        in
+        { doc with deprecated = Some notice }
+    | _ ->
+        let tags =
+          match on with
+          | `Module -> "`@since` or `@deprecated`"
+          | `Declaration -> "`@stability`, `@since` or `@deprecated`"
+        in
+        Diagnostics.fail name.location
+          ~hint:
+            ("use " ^ tags
+           ^ "; put backticks around a name that is part of the text")
+          ("`" ^ name.node ^ "` is not a doc comment tag")
+  end
+
+let parse ~on ~location lines : Ast.doc =
+  (* [prose] holds the lines since the last code block, last one first. *)
+  let flush prose parts =
+    match List.rev prose with
+    | [] -> parts
+    | lines ->
+        check_prose lines;
+        Ast.Prose lines :: parts
+  in
+  let body prose parts =
+    {
+      Ast.parts = List.rev (flush prose parts);
+      stability = None;
+      since = None;
+      deprecated = None;
+      location;
+    }
+  in
+  let rec outside prose parts = function
+    | [] -> body prose parts
+    | (line : string Ast.located) :: _ as tail when starts_tag line.node ->
+        let prose = List.drop_while (fun l -> l.Ast.node = "") prose in
+        let doc = List.fold_left (add_tag ~on) (body prose parts) tail in
+        if doc.parts = [] then
+          Diagnostics.fail line.location
+            ~hint:
+              "start with a sentence that sums up what the comment documents"
+            "a doc comment needs text before its tags";
+        check_history doc
+    | line :: rest -> (
+        match fence_of line.node with
+        | Some opened -> inside line opened [] (flush prose parts) rest
+        | None -> outside (line :: prose) parts rest)
+  and inside fence ((indentation, mark, count, info) as opened) code parts =
+    function
+    | [] ->
+        Diagnostics.fail fence.location
+          ~hint:
+            "a code block in a doc comment ends with a line of three backticks"
+          "the code block that starts on this line is not closed"
+    | (line : string Ast.located) :: rest -> (
+        match fence_of line.node with
+        | Some (_, closing, length, "") when closing = mark && length >= count
+          ->
+            let kind = if info = "" then Ast.Examples else Display info in
+            let part =
+              Ast.Code
+                {
+                  fence;
+                  indentation;
+                  kind;
+                  lines = List.rev code;
+                  closing = line;
+                }
+            in
+            outside [] (part :: parts) rest
+        | _ -> inside fence opened (line :: code) parts rest)
+  in
+  outside [] [] lines
+
+let text (doc : Ast.doc) =
+  let lines = function
+    | Ast.Prose lines -> lines
+    | Code { fence; lines; closing; _ } -> (fence :: lines) @ [ closing ]
+  in
+  List.concat_map lines doc.parts
+  |> List.map (fun (line : string Ast.located) -> line.node)
+  |> String.concat "\n"
+
+let summary (doc : Ast.doc) =
+  let rec first_paragraph = function
+    | (line : string Ast.located) :: rest when line.node <> "" ->
+        line.node :: first_paragraph rest
+    | _ -> []
+  in
+  match doc.parts with
+  | Prose lines :: _ -> String.concat " " (first_paragraph lines)
+  | _ -> ""
