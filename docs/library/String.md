@@ -1,31 +1,34 @@
 # String
 
-Text: how long it is, the parts of it, and what it reads as.
+Search, split and transform text, or read it as a number.
 
 Pass the text first and name settings such as `~count` and `~separator`.
-Lengths and positions count characters, not bytes.
+Lengths and positions count Unicode scalar values, not bytes or display
+columns. Text isn't normalised. For UTF-8 bytes, use `Bytes.from_string`.
 
-- `at`: The character at a position, counted from 0, or `None` when the text has no such position.
-- `contains?`: Whether `part` is somewhere in the text. `""` is in every `String`.
-- `drop`: The text without its first `count` characters.
+**21 stable** · Since 0.1.0
+
+- `at`: The character at zero-based `index`, or `None` if out of bounds.
+- `contains?`: Whether `part` occurs anywhere in `text`, matching case exactly.
+- `drop`: Skip the first `count` characters and return the rest.
 - `ends_with?`: Whether the text ends with `suffix`.
-- `length`: The number of characters.
-- `pad_end`: The same with the `fill` after the text.
-- `pad_start`: The text with as many `fill` in front of it as bring it to `width` characters. A text that is that long already comes back as it is.
-- `repeat`: The text `times` times over, and `""` when `times` is 0 or less.
-- `replace`: The text with `by` in the place of every `each`.
-- `split`: The parts of the text between the places where `separator` is found, from the left. There is one part more than the times it is found, so the list is never empty, and `""` is found before every character and at the end.
+- `length`: The number of Unicode scalar values in `text`.
+- `pad_end`: Add `fill` on the right until `text` is at least `width` characters long.
+- `pad_start`: Add `fill` on the left until `text` is at least `width` characters long.
+- `repeat`: Repeat `text` the given number of times.
+- `replace`: Replace all non-overlapping occurrences of `each` with `by`.
+- `split`: Split `text` at each non-overlapping occurrence of `separator`.
 - `starts_with?`: Whether the text begins with `prefix`.
-- `take`: The first `count` characters, or the whole text when it has no more.
-- `to_dec`: Read an exact `Dec`, or `None` if the text is not a number, the value is out of range or it would need rounding. Write an optional `-`, digits, an optional point followed by digits, and an optional exponent (`e` or `E`, an optional sign and digits).
-- `to_float`: The `Float` nearest to the number that the text writes, or `None` when it writes none: what an `Int` is written as, then a point with digits after it or none, then an exponent or none.
-- `to_int`: The `Int` that the text writes, or `None` if the number does not fit or the text is not a number. A `-` or none, then one decimal digit or more, and nothing else.
-- `to_list`: The characters, in order.
-- `to_lower`: The text in lowercase, using the default rules of Unicode 18.0.0, not the machine's language. The letters around a Greek `Σ` decide its form.
-- `to_upper`: The text in uppercase, using the default rules of Unicode 18.0.0, not the machine's language. One character can become several.
-- `trim`: The text without the white space at its start and at its end. White space is what `Char.whitespace?` says it is.
-- `trim_end`: The text without the white space at its end.
-- `trim_start`: The text without the white space at its start.
+- `take`: Take up to `count` characters from the start of `text`.
+- `to_dec`: Read a `Dec` without rounding.
+- `to_float`: Read a number as the nearest `Float`, or return `None` on failure.
+- `to_int`: Read a base-ten `Int`, or return `None` for invalid or out-of-range input.
+- `to_list`: The characters of `text` in order.
+- `to_lower`: Convert `text` to lowercase using the default rules of Unicode 18.0.0.
+- `to_upper`: Convert `text` to uppercase using the default rules of Unicode 18.0.0.
+- `trim`: Remove white space from both ends of `text`.
+- `trim_end`: Remove trailing white space as defined by `Char.whitespace?`.
+- `trim_start`: Remove leading white space as defined by `Char.whitespace?`.
 
 ## `at`
 
@@ -33,14 +36,17 @@ Lengths and positions count characters, not bytes.
 fun at(text : String, ~index : Int) : Option<Char>
 ```
 
-The character at a position, counted from 0, or `None` when the text has no
-such position.
+The character at zero-based `index`, or `None` if out of bounds.
 
-```
+**Example**
+
+```midnite
 String.at("abc", ~index = 0) == Some('a')
 String.at("abc", ~index = 3) == None
 String.at("abc", ~index = -1) == None
 ```
+
+**Stable** · Since 0.1.0
 
 ## `contains?`
 
@@ -48,12 +54,18 @@ String.at("abc", ~index = -1) == None
 fun contains?(text : String, ~part : String) : Bool
 ```
 
-Whether `part` is somewhere in the text. `""` is in every `String`.
+Whether `part` occurs anywhere in `text`, matching case exactly.
 
-```
+Every string contains `""`.
+
+**Example**
+
+```midnite
 String.contains?("hello", ~part = "ell")
 not String.contains?("hello", ~part = "L")
 ```
+
+**Stable** · Since 0.1.0
 
 ## `drop`
 
@@ -61,13 +73,20 @@ not String.contains?("hello", ~part = "L")
 fun drop(text : String, ~count : Int) : String
 ```
 
-The text without its first `count` characters.
+Skip the first `count` characters and return the rest.
 
-```
+A zero or negative `count` leaves `text` unchanged. Skipping past
+the end gives `""`.
+
+**Example**
+
+```midnite
 String.drop("hello", ~count = 2) == "llo"
 String.drop("hi", ~count = 5) == ""
 String.drop("hello", ~count = 0) == "hello"
 ```
+
+**Stable** · Since 0.1.0
 
 ## `ends_with?`
 
@@ -77,9 +96,13 @@ fun ends_with?(text : String, ~suffix : String) : Bool
 
 Whether the text ends with `suffix`.
 
-```
+**Example**
+
+```midnite
 String.ends_with?("photo.png", ~suffix = ".png")
 ```
+
+**Stable** · Since 0.1.0
 
 ## `length`
 
@@ -87,12 +110,18 @@ String.ends_with?("photo.png", ~suffix = ".png")
 fun length(text : String) : Int
 ```
 
-The number of characters.
+The number of Unicode scalar values in `text`.
 
-```
+A combining accent counts separately from the letter before it.
+
+**Example**
+
+```midnite
 String.length("héllo") == 5
 String.length("") == 0
 ```
+
+**Stable** · Since 0.1.0
 
 ## `pad_end`
 
@@ -100,11 +129,17 @@ String.length("") == 0
 fun pad_end(text : String, ~width : Int, ~fill : Char) : String
 ```
 
-The same with the `fill` after the text.
+Add `fill` on the right until `text` is at least `width` characters long.
 
-```
+Longer strings are never truncated.
+
+**Example**
+
+```midnite
 String.pad_end("7", ~width = 3, ~fill = '.') == "7.."
 ```
+
+**Stable** · Since 0.1.0
 
 ## `pad_start`
 
@@ -112,13 +147,18 @@ String.pad_end("7", ~width = 3, ~fill = '.') == "7.."
 fun pad_start(text : String, ~width : Int, ~fill : Char) : String
 ```
 
-The text with as many `fill` in front of it as bring it to `width`
-characters. A text that is that long already comes back as it is.
+Add `fill` on the left until `text` is at least `width` characters long.
 
-```
+Longer strings are never truncated.
+
+**Example**
+
+```midnite
 String.pad_start("7", ~width = 3, ~fill = '0') == "007"
 String.pad_start("1234", ~width = 3, ~fill = '0') == "1234"
 ```
+
+**Stable** · Since 0.1.0
 
 ## `repeat`
 
@@ -126,12 +166,18 @@ String.pad_start("1234", ~width = 3, ~fill = '0') == "1234"
 fun repeat(text : String, ~times : Int) : String
 ```
 
-The text `times` times over, and `""` when `times` is 0 or less.
+Repeat `text` the given number of times.
 
-```
+A zero or negative `times` gives `""`.
+
+**Example**
+
+```midnite
 String.repeat("ab", ~times = 3) == "ababab"
 String.repeat("ab", ~times = 0) == ""
 ```
+
+**Stable** · Since 0.1.0
 
 ## `replace`
 
@@ -139,11 +185,18 @@ String.repeat("ab", ~times = 0) == ""
 fun replace(text : String, ~each : String, ~by : String) : String
 ```
 
-The text with `by` in the place of every `each`.
+Replace all non-overlapping occurrences of `each` with `by`.
 
-```
+Both strings are literal. If `each` is empty, insert `by` before every
+character and at the end.
+
+**Example**
+
+```midnite
 String.replace("a-b-c", ~each = "-", ~by = "+") == "a+b+c"
 ```
+
+**Stable** · Since 0.1.0
 
 ## `split`
 
@@ -151,16 +204,22 @@ String.replace("a-b-c", ~each = "-", ~by = "+") == "a+b+c"
 fun split(text : String, ~separator : String) : List<String>
 ```
 
-The parts of the text between the places where `separator` is found, from
-the left. There is one part more than the times it is found, so the list is
-never empty, and `""` is found before every character and at the end.
+Split `text` at each non-overlapping occurrence of `separator`.
 
-```
+Match from left to right and keep empty parts, including those at
+either end. The result always has one more part than matches.
+An empty separator matches before every character and at the end.
+
+**Example**
+
+```midnite
 String.split("a,b,c", ~separator = ",") == ["a", "b", "c"]
 String.split("a,b,,c", ~separator = ",") == ["a", "b", "", "c"]
 String.split("abc", ~separator = ",") == ["abc"]
 String.split("ab", ~separator = "") == ["", "a", "b", ""]
 ```
+
+**Stable** · Since 0.1.0
 
 ## `starts_with?`
 
@@ -170,9 +229,13 @@ fun starts_with?(text : String, ~prefix : String) : Bool
 
 Whether the text begins with `prefix`.
 
-```
+**Example**
+
+```midnite
 String.starts_with?("https://midnite", ~prefix = "https")
 ```
+
+**Stable** · Since 0.1.0
 
 ## `take`
 
@@ -180,13 +243,19 @@ String.starts_with?("https://midnite", ~prefix = "https")
 fun take(text : String, ~count : Int) : String
 ```
 
-The first `count` characters, or the whole text when it has no more.
+Take up to `count` characters from the start of `text`.
 
-```
+A zero or negative `count` gives `""`.
+
+**Example**
+
+```midnite
 String.take("hello", ~count = 2) == "he"
 String.take("hi", ~count = 5) == "hi"
 String.take("hello", ~count = 0) == ""
 ```
+
+**Stable** · Since 0.1.0
 
 ## `to_dec`
 
@@ -194,16 +263,21 @@ String.take("hello", ~count = 0) == ""
 fun to_dec(text : String) : Option<Dec>
 ```
 
-Read an exact `Dec`, or `None` if the text is not a number, the value
-is out of range or it would need rounding. Write an optional `-`, digits,
-an optional point followed by digits, and an optional exponent (`e` or
-`E`, an optional sign and digits).
+Read a `Dec` without rounding.
 
-```
+Write an optional `-`, digits, an optional point followed by digits,
+and an optional exponent (`e` or `E`, an optional sign and digits).
+Invalid text, overflow and values that need rounding all give `None`.
+
+**Example**
+
+```midnite
 String.to_dec("19.90") == String.to_dec("19.9")
 String.to_dec("1E+3") == Some(Int.to_dec(1000))
 String.to_dec("1.0e-19") == None
 ```
+
+**Stable** · Since 0.1.0
 
 ## `to_float`
 
@@ -211,15 +285,21 @@ String.to_dec("1.0e-19") == None
 fun to_float(text : String) : Option<Float>
 ```
 
-The `Float` nearest to the number that the text writes, or `None` when
-it writes none: what an `Int` is written as, then a point with digits
-after it or none, then an exponent or none.
+Read a number as the nearest `Float`, or return `None` on failure.
 
-```
+Use the same spelling as for `String.to_dec`, without an `f64` suffix.
+Very small numbers can round to zero. Invalid text, overflow to infinity,
+`"NaN"` and `"Infinity"` give `None`.
+
+**Example**
+
+```midnite
 String.to_float("2.5") == Some(2.5f64)
 String.to_float("1e3") == Some(1000.0f64)
 String.to_float("two") == None
 ```
+
+**Stable** · Since 0.1.0
 
 ## `to_int`
 
@@ -227,11 +307,15 @@ String.to_float("two") == None
 fun to_int(text : String) : Option<Int>
 ```
 
-The `Int` that the text writes, or `None` if the number does not fit or
-the text is not a number. A `-` or none, then one decimal digit or more,
-and nothing else.
+Read a base-ten `Int`, or return `None` for invalid or out-of-range input.
 
-```
+The whole string must be an optional `-` followed by one or more
+digits from `0` through `9`. Leading zeros are allowed, but white
+space, a leading `+`, underscores and base prefixes aren't.
+
+**Example**
+
+```midnite
 String.to_int("42") == Some(42)
 String.to_int("-7") == Some(-7)
 String.to_int("9223372036854775808") == None
@@ -239,18 +323,26 @@ String.to_int("4.2") == None
 String.to_int("") == None
 ```
 
+**Stable** · Since 0.1.0
+
 ## `to_list`
 
 ```midnite
 fun to_list(text : String) : List<Char>
 ```
 
-The characters, in order.
+The characters of `text` in order.
 
-```
+Use `List.to_string` to join them again.
+
+**Example**
+
+```midnite
 String.to_list("hi") == ['h', 'i']
 String.to_list("") == []
 ```
+
+**Stable** · Since 0.1.0
 
 ## `to_lower`
 
@@ -258,14 +350,20 @@ String.to_list("") == []
 fun to_lower(text : String) : String
 ```
 
-The text in lowercase, using the default rules of Unicode 18.0.0, not
-the machine's language. The letters around a Greek `Σ` decide its form.
+Convert `text` to lowercase using the default rules of Unicode 18.0.0.
 
-```
+The letters around a Greek `Σ` decide its form. The machine's language
+has no effect.
+
+**Example**
+
+```midnite
 String.to_lower("Hello!") == "hello!"
 String.to_lower("ΟΣ ΟΣΑ") == "ος οσα"
 String.to_lower("İ") == "i\u{307}"
 ```
+
+**Stable** · Since 0.1.0
 
 ## `to_upper`
 
@@ -273,13 +371,18 @@ String.to_lower("İ") == "i\u{307}"
 fun to_upper(text : String) : String
 ```
 
-The text in uppercase, using the default rules of Unicode 18.0.0, not
-the machine's language. One character can become several.
+Convert `text` to uppercase using the default rules of Unicode 18.0.0.
 
-```
+One character can become several. The machine's language has no effect.
+
+**Example**
+
+```midnite
 String.to_upper("Hello!") == "HELLO!"
 String.to_upper("Straße") == "STRASSE"
 ```
+
+**Stable** · Since 0.1.0
 
 ## `trim`
 
@@ -287,12 +390,17 @@ String.to_upper("Straße") == "STRASSE"
 fun trim(text : String) : String
 ```
 
-The text without the white space at its start and at its end. White space
-is what `Char.whitespace?` says it is.
+Remove white space from both ends of `text`.
 
-```
+`Char.whitespace?` determines which characters to remove.
+
+**Example**
+
+```midnite
 String.trim("  hi \n") == "hi"
 ```
+
+**Stable** · Since 0.1.0
 
 ## `trim_end`
 
@@ -300,11 +408,15 @@ String.trim("  hi \n") == "hi"
 fun trim_end(text : String) : String
 ```
 
-The text without the white space at its end.
+Remove trailing white space as defined by `Char.whitespace?`.
 
-```
+**Example**
+
+```midnite
 String.trim_end("  hi ") == "  hi"
 ```
+
+**Stable** · Since 0.1.0
 
 ## `trim_start`
 
@@ -312,8 +424,12 @@ String.trim_end("  hi ") == "  hi"
 fun trim_start(text : String) : String
 ```
 
-The text without the white space at its start.
+Remove leading white space as defined by `Char.whitespace?`.
 
-```
+**Example**
+
+```midnite
 String.trim_start("  hi ") == "hi "
 ```
+
+**Stable** · Since 0.1.0

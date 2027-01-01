@@ -1,7 +1,9 @@
-## The number and the `String` of a `Char`, and what kind of character it is.
+## Convert and classify individual Unicode characters.
 ##
-## A `Char` is one character, and the number that Unicode gives it is what
-## two of them are compared by.
+## A `Char` is one Unicode scalar value. Characters compare by that value,
+## not by alphabetical order in a particular language.
+##
+## @since 0.1.0
 module Char exposing
     ( digit?
     , to_int
@@ -10,35 +12,48 @@ module Char exposing
     )
 
 
-## The number that Unicode gives the character.
+## The Unicode scalar value of `char` as an `Int`.
+##
+## `Int.to_char` converts back.
 ##
 ## ```
 ## Char.to_int('a') == 97
 ## Char.to_int('\u{1F600}') == 128512
 ## ```
+##
+## @stability stable
+## @since 0.1.0
 foreign fun to_int(char : Char) : Int
 
 
-## The `String` of that one character.
+## A string containing just `char`.
 ##
 ## ```
 ## Char.to_string('a') == "a"
 ## ```
+##
+## @stability stable
+## @since 0.1.0
 foreign fun to_string(char : Char) : String
 
 
-## Whether the character is one of the ten digits from `'0'` to `'9'`.
+## Whether `char` is an ASCII digit from `'0'` through `'9'`.
 ##
 ## ```
 ## Char.digit?('7')
 ## not Char.digit?('x')
 ## ```
+##
+## @stability stable
+## @since 0.1.0
 fun digit?(char : Char) : Bool =
     '0' <= char and char <= '9'
 
 
-## Whether the character is white space: one of the 25 that Unicode calls
-## `White_Space`. They are written out here, so the answer never changes.
+## Whether `char` is one of the 25 Unicode `White_Space` characters.
+##
+## These are the characters `String.trim` removes, including non-breaking
+## spaces, tabs and line breaks.
 ##
 ## ```
 ## Char.whitespace?(' ')
@@ -46,6 +61,9 @@ fun digit?(char : Char) : Bool =
 ## Char.whitespace?('\u{A0}')
 ## not Char.whitespace?('a')
 ## ```
+##
+## @stability stable
+## @since 0.1.0
 fun whitespace?(char : Char) : Bool =
     if char <= '\u{FF}' then
         ('\t' <= char and char <= '\r')

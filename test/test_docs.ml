@@ -287,8 +287,6 @@ let test_library_metadata () =
      full coverage, and deleting a module's tags cannot opt it out. *)
   let pending =
     [
-      "Bytes";
-      "Char";
       "Cli";
       "Clock";
       "Console";
@@ -299,7 +297,6 @@ let test_library_metadata () =
       "Http.Server";
       "Json";
       "Json.Decode";
-      "String";
       "Task";
       "Time";
       "TimeZone";

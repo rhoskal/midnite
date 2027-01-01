@@ -1,8 +1,8 @@
 # The standard library
 
 - [Bitwise](Bitwise.md): Operations on the 64 bits of an `Int`.
-- [Bytes](Bytes.md): Immutable binary data. Each byte is an `Int` from 0 through 255.
-- [Char](Char.md): The number and the `String` of a `Char`, and what kind of character it is.
+- [Bytes](Bytes.md): Immutable byte sequences and UTF-8 conversions.
+- [Char](Char.md): Convert and classify individual Unicode characters.
 - [Checked](Checked.md): Decimal and integer arithmetic with failures as values.
 - [Cli](Cli.md): Programs for the command line.
 - [Clock](Clock.md): Read the wall clock.
@@ -25,7 +25,7 @@
 - [Pair](Pair.md): Two values together.
 - [Result](Result.md): The outcome of an operation that can fail.
 - [Set](Set.md): Distinct elements, in ascending order.
-- [String](String.md): Text: how long it is, the parts of it, and what it reads as.
+- [String](String.md): Search, split and transform text, or read it as a number.
 - [Task](Task.md): Run jobs together and wait for them to finish.
 - [Test](Test.md): Check conditions and compare test results with expected values.
 - [Time](Time.md): Time of day without a date or a time zone.
