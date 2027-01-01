@@ -135,7 +135,8 @@ let test_constraints () =
   only [ "Fractional" ] (inspect "fun f(x : a) : a where a : Eq, a : Fr$ = x");
   only [ "Show" ] (imported "fun f(x : a) : a where a : S.$ = x");
   excludes "Numeric" (inspect "fun f(x : Nu$) = x");
-  only [ "power" ] (inspect "main = Numeric.$");
+  only [ "abs"; "power" ] (inspect "main = Numeric.$");
+  excludes "add" (inspect "main = Rational.$");
   only [ "from"; "value" ] (inspect "main = NonZero.$");
   let divisor = inspect "fun f(x : NonZ$) = x" in
   only [ "NonZero" ] divisor;

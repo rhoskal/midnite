@@ -7,7 +7,6 @@ type helper =
   | Float_parts
   | Divide_float
   | Pow_float
-  | Shift_count
   | Int_to_float
   | Float_ratio
   | Fixed_decimal
@@ -76,7 +75,7 @@ type helper =
 let all =
   [
     Div; Mod; Pow; Rational_result; Binary64; Float_parts; Divide_float; Pow_float;
-    Shift_count; Int_to_float; Float_ratio; Fixed_decimal; Terminating_decimal;
+    Int_to_float; Float_ratio; Fixed_decimal; Terminating_decimal;
     Rational_to_string; Float_to_string;
     Equal_scalar; Equal_rational; Equal_bytes; Equal_list; Equal_tail;
     Empty; Cons; List; Append; Bytes;
@@ -101,7 +100,6 @@ let name helper =
   | Float_parts -> "$float_parts"
   | Divide_float -> "$divide_float"
   | Pow_float -> "$pow_float"
-  | Shift_count -> "$shift_count"
   | Int_to_float -> "$int_to_float"
   | Float_ratio -> "$float_ratio"
   | Fixed_decimal -> "$fixed_decimal"
@@ -194,11 +192,10 @@ let requires helper =
   | Env_get | File_kind | File_read | File_write | File_create | File_publish ->
       [ Host_request ]
   | Rational_result | Binary64 | Float_parts | Host_request | Now | Div | Mod
-  | Pow | Shift_count | Int_to_float | Is_int | Fixed_decimal | Float_to_string
-  | Equal_scalar | Equal_rational | Equal_bytes | Equal_list | Equal_tail
-  | Empty | Cons | Bytes | Length | Offset | Unescape | Space | Case_map
-  | Decimal | Compare | Perform | Step | Relation | Together | Race | Pause
-  | Delay | Line_reader ->
+  | Pow | Int_to_float | Is_int | Fixed_decimal | Float_to_string | Equal_scalar
+  | Equal_rational | Equal_bytes | Equal_list | Equal_tail | Empty | Cons
+  | Bytes | Length | Offset | Unescape | Space | Case_map | Decimal | Compare
+  | Perform | Step | Relation | Together | Race | Pause | Delay | Line_reader ->
       []
 
 let source helper =
@@ -351,15 +348,6 @@ let source helper =
     const result = round(lo);
     if (lo === hi || result === round(hi)) return sign * result;
   }
-}
-|}
-  | Shift_count ->
-      (* A negative count would reverse a JavaScript shift. *)
-      {|function $shift_count(count) {
-  if (count < 0n) {
-    throw new Error("shift count or bit width cannot be negative");
-  }
-  return count;
 }
 |}
   | Int_to_float ->

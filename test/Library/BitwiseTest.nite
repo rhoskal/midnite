@@ -1,6 +1,7 @@
 module Library.BitwiseTest exposing
     ( counts
     , empty_word
+    , reverse_shifts
     , rotations
     , shifts
     )
@@ -26,16 +27,35 @@ fun counts() =
 
 
 fun empty_word() =
-    [ Bits.shift_right_logical(-1, ~width = 0, ~by = 0)
-    , Bits.rotate_left(1, ~width = 0, ~by = far)
-    , Bits.rotate_right(-1, ~width = 0, ~by = -1)
-    , Bits.count_ones(-1, ~width = 0)
-    , Bits.count_zeros(0, ~width = 0)
-    , Bits.leading_zeros(-1, ~width = 0)
-    , Bits.trailing_zeros(7, ~width = 0)
-    , Bits.hamming_distance(0, -1, ~width = 0)
+    let
+        fun results(width) =
+            [ Bits.shift_right_logical(-1, ~width, ~by = -far)
+            , Bits.rotate_left(1, ~width, ~by = far)
+            , Bits.rotate_right(-1, ~width, ~by = -1)
+            , Bits.count_ones(-1, ~width)
+            , Bits.count_zeros(0, ~width)
+            , Bits.leading_zeros(-1, ~width)
+            , Bits.trailing_zeros(7, ~width)
+            , Bits.hamming_distance(0, -1, ~width)
+            ]
+
+        zeros = [0, 0, 0, 0, 0, 0, 0, 0]
+    in
+    List.map([0, -1, -far], results)
+    |> Test.equal(~expected = [zeros, zeros, zeros])
+
+
+fun reverse_shifts() =
+    [ Bits.shift_left(-3, ~by = -1)
+    , Bits.shift_right(-3, ~by = -100)
+    , Bits.shift_left(-1, ~by = -far)
+    , Bits.shift_right(0, ~by = -far)
+    , Bits.shift_right_logical(-1, ~width = 8, ~by = -3)
+    , Bits.shift_right_logical(0x81, ~width = 8, ~by = -1)
+    , Bits.shift_right_logical(1, ~width = 8, ~by = -far)
+    , Bits.shift_right_logical(-1, ~width = far, ~by = -far)
     ]
-    |> Test.equal(~expected = [0, 0, 0, 0, 0, 0, 0, 0])
+    |> Test.equal(~expected = [-2, -3 * 2 ^ 100, -1, 0, 248, 2, 0, 0])
 
 
 fun rotations() =

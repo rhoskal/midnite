@@ -1,15 +1,15 @@
 (** JavaScript helpers that compiled programs rely on.
 
     A helper exists where JavaScript has no operator with the meaning Midnite
-    needs: [Int] division rounded down and its remainder, checked exponents and
-    shift counts, exact conversions to and from [Float], the text of a
-    [Rational] or [Float], structural equality, immutable bytes, what builds a
-    list, and what counts the characters of a [String], which JavaScript holds
-    in units of UTF-16, splits one, trims it, changes its case or says whether
-    it writes a number. Other helpers dispatch operations, save suspended
-    callers and schedule owned jobs with real or simulated time. Runners use the
-    same value printer for the result of a program and for test diagnostics. A
-    module only includes the helpers it uses.
+    needs: [Int] division rounded down and its remainder, checked exponents,
+    exact conversions to and from [Float], the text of a [Rational] or [Float],
+    structural equality, immutable bytes, what builds a list, and what counts
+    the characters of a [String], which JavaScript holds in units of UTF-16,
+    splits one, trims it, changes its case or says whether it writes a number.
+    Other helpers dispatch operations, save suspended callers and schedule owned
+    jobs with real or simulated time. Runners use the same value printer for the
+    result of a program and for test diagnostics. A module only includes the
+    helpers it uses.
 
     Helper names start with [$], which cannot appear in a Midnite name. *)
 
@@ -32,9 +32,6 @@ type helper =
   | Pow_float
       (** [$pow_float(base, exponent)]: [Float] raised to a signed [Int],
           without converting the exponent to a [Float]. *)
-  | Shift_count
-      (** [$shift_count(count)]: the count for a shift, failing when negative.
-      *)
   | Int_to_float
       (** [$int_to_float(n)]: the same number or [null] if not representable. *)
   | Float_ratio

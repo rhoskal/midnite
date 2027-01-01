@@ -1,9 +1,27 @@
 ## Arithmetic that keeps the type of its input: `Int`, `Rational` or `Float`.
 module Numeric exposing
-    ( power
+    ( abs
+    , power
     )
 
 import Option exposing (Option)
+
+
+## The magnitude of a number. Both floating zeros give positive zero.
+## `NaN` stays `NaN`.
+##
+## ```
+## Numeric.abs(-12) == 12
+## Numeric.abs(-2 / 3) == 2 / 3
+## Numeric.abs(-0.1) == 0.1
+## ```
+fun abs(x : a) : a where a : Numeric, a : Comparable =
+    if x < 0 then
+        -x
+    else if x == 0 then
+        0
+    else
+        x
 
 
 ## Raise the base to an integer exponent. A negative exponent gives `None`

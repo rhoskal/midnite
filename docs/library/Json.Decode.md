@@ -18,10 +18,12 @@ failure with `<-`.
 - `describe`: Show a source position for a syntax error or a path from `$` for a reader error. Quote keys that could look like paths.
 - `expected`: Fail a custom reader. Give the words after "expected". The enclosing readers supply the path.
 - `fields`: Check once that a value is an object before reading its fields.
+- `float`: Read a JSON number as the nearest `Float`, with ties to even. A very small magnitude may round to signed zero. Overflow is an error.
 - `int`: Read an integer exactly. Don't round or accept fractions, exponents or strings, even when they denote whole numbers.
 - `nullable`: Read `null` as `None` and pass any other value to `read`.
 - `optional`: Only an absent key gives `None`. A present `null` goes to `read`. Pass a reader that uses `nullable` to accept both absence and `null`.
 - `parse`: Check the whole document with `Json.parse`. Only then call `read` on the top-level value. A syntax error anywhere takes precedence.
+- `rational`: Read a JSON number exactly, including its fraction and exponent. As in `String.to_rational`, a nonzero number's exponent must be in the range -10,000 through 10,000. Strings aren't numbers.
 - `required`: Read exactly one occurrence of `key`. All three field readers reject a repeated key before calling `read`, even if the first value is bad.
 - `text`: Read a string without trimming it or interpreting its contents.
 
@@ -151,6 +153,21 @@ Check once that a value is an object before reading its fields.
 Json.Decode.fields(Json.Array([])) == Json.Decode.expected("an object")
 ```
 
+## `float`
+
+```midnite
+fun float(value : Json.Value) : Result<Float, Error>
+```
+
+Read a JSON number as the nearest `Float`, with ties to even. A very
+small magnitude may round to signed zero. Overflow is an error.
+
+```
+Json.Decode.parse("0.1", Json.Decode.float) == Ok(0.1)
+Json.Decode.parse("1e400", Json.Decode.float) ==
+  Json.Decode.expected("a number in the range of a Float")
+```
+
 ## `int`
 
 ```midnite
@@ -207,6 +224,22 @@ the top-level value. A syntax error anywhere takes precedence.
 ```
 Json.Decode.parse("42", Json.Decode.int) == Ok(42)
 Json.Decode.parse("\"42\"", Json.Decode.int) == Json.Decode.expected("an integer")
+```
+
+## `rational`
+
+```midnite
+fun rational(value : Json.Value) : Result<Rational, Error>
+```
+
+Read a JSON number exactly, including its fraction and exponent.
+As in `String.to_rational`, a nonzero number's exponent must be in
+the range -10,000 through 10,000. Strings aren't numbers.
+
+```
+Json.Decode.parse("9007199254740993.01", Json.Decode.rational) == Ok(9007199254740993.01)
+Json.Decode.parse("1.25e-1", Json.Decode.rational) == Ok(1 / 8)
+Json.Decode.parse("\"0.5\"", Json.Decode.rational) == Json.Decode.expected("a number")
 ```
 
 ## `required`

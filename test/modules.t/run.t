@@ -246,7 +246,7 @@ declared again.
    1 | import Float
      |        ^^^^^
   
-  hint: leave this line out; to use a name of `Float` without the module in front, list it, as in `import Float exposing (approximate)`
+  hint: leave this line out; to use a name of `Float` without the module in front, list it, as in `import Float exposing (acos)`
   
   midnite: could not compile library/redundant.nite
   [123]
@@ -284,6 +284,7 @@ directory goes back up for what it imports.
   nested_out/Geometry/Solid/Cube.mjs
   nested_out/app.mjs
   nested_out/midnite/Function.mjs
+  nested_out/midnite/Int.mjs
   nested_out/midnite/List.mjs
   nested_out/midnite/Option.mjs
   nested_out/midnite/Order.mjs

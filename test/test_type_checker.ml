@@ -156,6 +156,7 @@ let test_library_argument_roles () =
     match (module_name, name) with
     (* Parts or settings, with no subject to pipe in. *)
     | "Date", ("from_parts" | "day_number")
+    | "Float", "atan2"
     | "Http", ("request" | "parse_target")
     | "List", ("range" | "range_onto")
     | "Timestamp", ("from_utc" | "from_counts")
@@ -1222,8 +1223,8 @@ let test_what_a_file_imports () =
       Some "Function";
       Some "Order";
       Some "List";
-      Some "Float";
       Some "Numeric";
+      Some "Float";
       Some "NonZero";
       Some "String";
       Some "Bytes";
@@ -2070,16 +2071,27 @@ let () =
           test_case "a type, not an unchecked constructor" `Quick
             (hints
                "`Rational` is a type, not a constructor; use \
-                `Int.to_rational(…)` or `Rational.from_ratio(…)`"
+                `Int.to_rational(…)` or `Rational.divide(…)`"
                "main = Rational(1, 0)");
           test_case "an Int needs an explicit conversion" `Quick
             (hints "convert this Int with `Int.to_rational(…)`"
-               "n = 2\nmain = Rational.add(1, n)");
+               "n = 2\nmain = Rational.numerator(n)");
+          test_case "construct a checked ratio" `Quick
+            (hints
+               "use `Rational.divide(n, d)` for an `Option<Rational>`, or `n / \
+                d` when `d` is known to be nonzero"
+               "main = Rational.from_ratio(2, ~over = 0)");
+          test_case "use an operator instead of a private implementation" `Quick
+            (hints "write `left + right` to add fractions"
+               "main = Rational.add(1, 2)");
+          test_case "use the checked power for all number types" `Quick
+            (hints "use `x ^ n` or `Numeric.power(x, n)` for a checked power"
+               "main = Rational.power(2, ~exponent = 3)");
           test_case "a Float cannot stand for a Rational" `Quick
             (rejects
-               "2:21: argument 1 of `Rational.add` must be a Rational, but \
-                this is a Float"
-               "x : Float = 0.5\nmain = Rational.add(x, 1)");
+               "2:27: argument 1 of `Rational.numerator` must be a Rational, \
+                but this is a Float"
+               "x : Float = 0.5\nmain = Rational.numerator(x)");
           test_case "to_string depends on the type" `Quick
             (hints
                "`Int.to_string` takes an Int; for a Rational, use \
@@ -2092,16 +2104,10 @@ let () =
           test_case "the library exposes only checked construction" `Quick
             (library_functions "Rational"
                [
-                 ("from_ratio", "(Int, Int) -> Option<Rational>");
                  ("numerator", "(Rational) -> Int");
                  ("denominator", "(Rational) -> Int");
-                 ("negate", "(Rational) -> Rational");
-                 ("add", "(Rational, Rational) -> Rational");
-                 ("subtract", "(Rational, Rational) -> Rational");
-                 ("multiply", "(Rational, Rational) -> Rational");
                  ( "divide",
                    "(a, b) -> Option<Rational> where a : Exact, b : Exact" );
-                 ("power", "(Rational, Int) -> Option<Rational>");
                  ("to_int", "(Rational) -> Option<Int>");
                  ("to_float", "(Rational) -> Option<Float>");
                  ("round", "(Rational, Int, Rounding.Mode) -> Rational");
@@ -2110,13 +2116,64 @@ let () =
                  ("to_string", "(Rational) -> String");
                ]);
         ] );
-      ( "the functions of Int and Float",
+      ( "numeric and ordering functions",
         [
+          test_case "Order signatures" `Quick
+            (library_functions "Order"
+               ~constructors:[ "Less"; "Equal"; "Greater" ]
+               [
+                 ("compare", "(a, a) -> Order.Order where a : Comparable");
+                 ("min", "(a, a) -> a where a : Comparable");
+                 ("max", "(a, a) -> a where a : Comparable");
+                 ("clamp", "(a, a, a) -> Option<a> where a : Comparable");
+               ]);
+          test_case "one magnitude function for all numbers" `Quick
+            (hints "the function is `Numeric.abs`" "main = Float.abs(-0.5)");
+          test_case "the smallest member of a list" `Quick
+            (hints "the function is `List.minimum`" "main = List.min([1, 2])");
+          test_case "Numeric signatures" `Quick
+            (library_functions "Numeric"
+               [
+                 ("abs", "(a) -> a where a : Numeric, a : Comparable");
+                 ("power", "(a, Int) -> Option<a> where a : Numeric");
+               ]);
+          test_case "Int signatures" `Quick
+            (library_functions "Int"
+               [
+                 ("divide", "(Int, Int) -> Option<Int>");
+                 ("modulo", "(Int, Int) -> Option<Int>");
+                 ("gcd", "(Int, Int) -> Int");
+                 ("lcm", "(Int, Int) -> Int");
+                 ("even?", "(Int) -> Bool");
+                 ("odd?", "(Int) -> Bool");
+                 ("to_char", "(Int) -> Option<Char>");
+                 ("to_float", "(Int) -> Option<Float>");
+                 ("to_rational", "(Int) -> Rational");
+                 ("to_string", "(Int) -> String");
+               ]);
           test_case "Float signatures" `Quick
             (library_functions "Float"
                [
                  ("approximate", "(a) -> Float where a : Numeric");
                  ("average", "(List<a>) -> Option<Float> where a : Numeric");
+                 ("pi", "Float");
+                 ("nan", "Float");
+                 ("infinity", "Float");
+                 ("finite?", "(Float) -> Bool");
+                 ("infinite?", "(Float) -> Bool");
+                 ("nan?", "(Float) -> Bool");
+                 ("close?", "(Float, Float, Float) -> Bool");
+                 ("format", "(Float, Int, Rounding.Mode) -> String");
+                 ("sqrt", "(Float) -> Float");
+                 ("log", "(Float) -> Float");
+                 ("exp", "(Float) -> Float");
+                 ("sin", "(Float) -> Float");
+                 ("cos", "(Float) -> Float");
+                 ("tan", "(Float) -> Float");
+                 ("asin", "(Float) -> Float");
+                 ("acos", "(Float) -> Float");
+                 ("atan", "(Float) -> Float");
+                 ("atan2", "(Float, Float) -> Float");
                  ("pow", "(Float, Float) -> Float");
                  ("to_int", "(Float) -> Option<Int>");
                  ("to_rational", "(Float) -> Option<Rational>");
@@ -2516,6 +2573,7 @@ let () =
                  ("spelling", "(Json.Decimal) -> String");
                  ("int", "(Int) -> Json.Value");
                  ("rational", "(Rational) -> Option<Json.Value>");
+                 ("float", "(Float) -> Option<Json.Value>");
                  ("describe", "(Json.Error) -> String");
                  ("parse", "(String) -> Result<Json.Value, Json.Error>");
                  ("to_string", "(Json.Value) -> String");
@@ -2548,6 +2606,9 @@ main = Json.Decimal("0,true")|});
                  ("text", "(Json.Value) -> Result<String, Json.Decode.Error>");
                  ("bool", "(Json.Value) -> Result<Bool, Json.Decode.Error>");
                  ("int", "(Json.Value) -> Result<Int, Json.Decode.Error>");
+                 ( "rational",
+                   "(Json.Value) -> Result<Rational, Json.Decode.Error>" );
+                 ("float", "(Json.Value) -> Result<Float, Json.Decode.Error>");
                  ( "nullable",
                    "(Json.Value, (Json.Value) -> Result<a, Json.Decode.Error>) \
                     -> Result<Option<a>, Json.Decode.Error>" );
@@ -2696,6 +2757,8 @@ main = Http.parse_target(~method = Http.Get, ~path = "/health")|});
                  ("sum", "(List<a>) -> a where a : Numeric");
                  ("product", "(List<a>) -> a where a : Numeric");
                  ("average", "(List<a>) -> Option<Rational> where a : Exact");
+                 ("minimum", "(List<a>) -> Option<a> where a : Comparable");
+                 ("maximum", "(List<a>) -> Option<a> where a : Comparable");
                  ("first", "(List<a>) -> Option<a>");
                  ("last", "(List<a>) -> Option<a>");
                  ("at", "(List<a>, Int) -> Option<a>");
@@ -14926,10 +14989,7 @@ main = f('a')|});
                "main = Int.max");
           test_case "a value that a standard module does not have gets a hint"
             `Quick
-            (hints
-               "`Int` exposes `divide`, `modulo`, `to_char`, `to_float`, \
-                `to_rational` and `to_string`"
-               "main = Int.max");
+            (hints "write `import Order` and use `Order.max`" "main = Int.max");
           test_case "a type of a standard module by its whole name" `Quick
             (accepts "Option<Int>" "main : Option.Option<Int> = Some(1)");
           test_case "a constructor of a standard module by its whole name"

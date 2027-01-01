@@ -123,6 +123,7 @@ A character counts as one even when JavaScript stores it in two units.
   $ find counting -type f | LC_ALL=C sort
   counting/counting.mjs
   counting/midnite/Function.mjs
+  counting/midnite/Int.mjs
   counting/midnite/List.mjs
   counting/midnite/Option.mjs
   counting/midnite/Order.mjs

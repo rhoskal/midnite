@@ -661,6 +661,12 @@ let () =
             (execute "Language/LiteralTest.nite");
           test_case "execute exact rational tests" `Quick
             (execute "Language/RationalTest.nite");
+          test_case "execute signed shifts and explicit word widths" `Quick
+            (execute "Library/BitwiseTest.nite");
+          test_case "execute floating functions and formatting" `Quick
+            (execute "Library/FloatTest.nite");
+          test_case "execute generic numeric functions" `Quick
+            (execute "Library/NumericTest.nite");
           test_case "execute equality tests with trimmed frames" `Quick
             (execute "Language/EqualityTest.nite");
           test_case "compare opaque keys after trimming the caller" `Quick

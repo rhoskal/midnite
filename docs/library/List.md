@@ -28,6 +28,8 @@ and `List.all?` at the first `False`.
 - `last`: The last element, or `None` when the list is empty.
 - `length`: The number of elements.
 - `map`: What `f` makes of each element, in the same order.
+- `maximum`: The greatest element in `List.sort` order, or `None` for an empty list. Keep the first of any ties. `NaN` comes after every other `Float`.
+- `minimum`: The least element in `List.sort` order, or `None` for an empty list. Keep the first of any ties. A single pass, without sorting.
 - `partition`: The elements that `f` is `True` for and the others, as a pair of lists, each in the same order.
 - `product`: Multiply from left to right, starting at one.
 - `range`: Consecutive integers, including both endpoints. If `from` is greater than `through`, the list is empty.
@@ -268,6 +270,34 @@ What `f` makes of each element, in the same order.
 ```
 List.map([1, 2, 3], fn (n) -> n * 2) == [2, 4, 6]
 List.map([1, 2], Int.to_string) == ["1", "2"]
+```
+
+## `maximum`
+
+```midnite
+fun maximum(list : List<a>) : Option<a> where a : Comparable
+```
+
+The greatest element in `List.sort` order, or `None` for an empty list.
+Keep the first of any ties. `NaN` comes after every other `Float`.
+
+```
+List.maximum([3, 7, 5]) == Some(7)
+List.maximum(List.range(~from = 1, ~through = 0)) == None
+```
+
+## `minimum`
+
+```midnite
+fun minimum(list : List<a>) : Option<a> where a : Comparable
+```
+
+The least element in `List.sort` order, or `None` for an empty list.
+Keep the first of any ties. A single pass, without sorting.
+
+```
+List.minimum([0.5, -1 / 3, 2]) == Some(-1 / 3)
+List.minimum(["red", "blue"]) == Some("blue")
 ```
 
 ## `partition`

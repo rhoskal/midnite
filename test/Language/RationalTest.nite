@@ -18,7 +18,7 @@ fun normalisation() =
         common = 2 ^ 4096 * 3 ^ 200 + 1
 
         fun ratio(n, d) =
-            Rational.from_ratio(n * common, ~over = d * common)
+            Rational.divide(n * common, d * common)
             |> Option.map(parts)
     in
     [ ratio(12, 18)
@@ -46,36 +46,20 @@ fun normalisation() =
 
 fun arithmetic() =
     let
-        result =
-            let
-                Some(a) <- Rational.from_ratio(-1, ~over = 6)
-                Some(b) <- Rational.from_ratio(1, ~over = 10)
-            in
-            Some(
-                List.map(
-                    [ Rational.add(a, b)
-                    , Rational.subtract(a, b)
-                    , Rational.multiply(a, b)
-                    , Rational.negate(a)
-                    , Rational.add(a, Rational.negate(a))
-                    , Rational.multiply(b, Int.to_rational(0))
-                    ],
-                    parts
-                )
-            )
+        a = -1 / 6
+        b = 1 / 10
     in
-    Test.equal(
-        result,
+    [a + b, a - b, a * b, -a, a + -a, b * 0]
+    |> List.map(parts)
+    |> Test.equal(
         ~expected =
-            Some(
-                [ Pair(-1, 15)
-                , Pair(-4, 15)
-                , Pair(-1, 60)
-                , Pair(1, 6)
-                , Pair(0, 1)
-                , Pair(0, 1)
-                ]
-            )
+            [ Pair(-1, 15)
+            , Pair(-4, 15)
+            , Pair(-1, 60)
+            , Pair(1, 6)
+            , Pair(0, 1)
+            , Pair(0, 1)
+            ]
     )
 
 
@@ -97,17 +81,12 @@ fun cancellation() =
         large = 5 ^ 2048
         result =
             let
-                Some(a) <- Rational.from_ratio(-3 * big, ~over = 7 * large)
-                Some(b) <- Rational.from_ratio(14 * large, ~over = 9 * big)
-                Some(c) <- Rational.from_ratio(14 * large, ~over = -9 * big)
+                Some(a) <- Rational.divide(-3 * big, 7 * large)
+                Some(b) <- Rational.divide(14 * large, 9 * big)
+                Some(c) <- Rational.divide(14 * large, -9 * big)
                 Some(quotient) <- Rational.divide(b, c)
             in
-            Some(
-                [ parts(Rational.multiply(a, b))
-                , parts(quotient)
-                , parts(Rational.add(b, c))
-                ]
-            )
+            Some([parts(a * b), parts(quotient), parts(b + c)])
     in
     Test.equal(result, ~expected = Some([Pair(-2, 3), Pair(-1, 1), Pair(0, 1)]))
 
@@ -117,8 +96,8 @@ fun division() =
         zero = Int.to_rational(0)
         result =
             let
-                Some(x) <- Rational.from_ratio(7, ~over = -3)
-                Some(y) <- Rational.from_ratio(5, ~over = 2)
+                Some(x) <- Rational.divide(7, -3)
+                Some(y) <- Rational.divide(5, 2)
             in
             Some(
                 List.map(
@@ -154,12 +133,12 @@ fun powers() =
         huge = 2 ^ 100 + 1
 
         fun raised(base, n) =
-            Rational.power(base, ~exponent = n)
+            Numeric.power(base, n)
             |> Option.map(parts)
 
         result =
             let
-                Some(x) <- Rational.from_ratio(-2, ~over = 3)
+                Some(x) <- Rational.divide(-2, 3)
             in
             Some(
                 [ raised(x, 3)
@@ -198,9 +177,9 @@ fun comparisons() =
 
         result =
             let
-                Some(a) <- Rational.from_ratio(n - 1, ~over = n)
-                Some(b) <- Rational.from_ratio(n, ~over = n + 1)
-                Some(same) <- Rational.from_ratio(2 - 2 * n, ~over = -2 * n)
+                Some(a) <- Rational.divide(n - 1, n)
+                Some(b) <- Rational.divide(n, n + 1)
+                Some(same) <- Rational.divide(2 - 2 * n, -2 * n)
             in
             Some(
                 [ a == same
@@ -210,7 +189,7 @@ fun comparisons() =
                 , same >= a
                 , a <= same
                 , before?(a, b)
-                , before?(Rational.negate(b), Rational.negate(a))
+                , before?(-b, -a)
                 , Order.compare(b, a) == Order.Greater
                 , Order.compare(a, same) == Order.Equal
                 , [Pair(b, a)] == [Pair(b, same)]

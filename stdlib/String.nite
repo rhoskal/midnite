@@ -241,7 +241,7 @@ foreign fun as_int(text : String) : Int
 ## String.to_rational("NaN") == None
 ## ```
 fun to_rational(text : String) : Option<Rational> =
-    read_ratio(text, Rational.from_ratio, ~max_exponent = 10_000, ~invalid = None)
+    read_ratio(text, Rational.divide, ~max_exponent = 10_000, ~invalid = None)
 
 
 # Leave reduction and the denominator's sign to Rational.

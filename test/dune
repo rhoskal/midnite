@@ -55,6 +55,9 @@
   Language/RationalTest.nite
   Language/Evaluation.nite
   Language/EvaluationTest.nite
+  Library/BitwiseTest.nite
+  Library/FloatTest.nite
+  Library/NumericTest.nite
   cli.t/evidence/Codec.nite
   cli.t/evidence/functions.nite
   cli.t/loop.nite

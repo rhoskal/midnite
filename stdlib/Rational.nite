@@ -6,18 +6,12 @@
 ## `1 / 3`. If the divisor might be zero, use `Rational.divide`.
 ## Use `String.to_rational` for text.
 module Rational exposing
-    ( add
-    , denominator
+    ( denominator
     , divide
     , format
-    , from_ratio
-    , multiply
-    , negate
     , numerator
-    , power
     , round
     , round_to_int
-    , subtract
     , to_float
     , to_int
     , to_string
@@ -31,34 +25,6 @@ import Rounding
 
 # Only for coprime integers with a positive denominator.
 foreign fun reduced(n : Int, ~over : Int) : Rational
-
-
-# `mod` takes the sign of the divisor. For nonzero `right`, the gcd
-# returned here has its sign too, so dividing both parts by the gcd
-# moves any minus sign to the numerator.
-fun gcd(left : Int, right : Int) : Int =
-    if right == 0 then
-        left
-    else
-        gcd(right, left mod right)
-
-
-## The exact ratio of two integers, or `None` for a zero denominator.
-##
-## ```
-## Rational.from_ratio(2, ~over = -4) == Rational.from_ratio(-1, ~over = 2)
-## Rational.from_ratio(0, ~over = -7) == Some(0)
-## Rational.from_ratio(1, ~over = 0) == None
-## ```
-fun from_ratio(n : Int, ~over : Int) : Option<Rational> =
-    if over == 0 then
-        None
-    else
-        let
-            factor = gcd(n, over)
-            assert factor /= 0
-        in
-        Some(reduced(n div factor, ~over = over div factor))
 
 
 ## The signed numerator in lowest terms.
@@ -77,20 +43,11 @@ foreign fun numerator(value : Rational) : Int
 foreign fun denominator(value : Rational) : Int
 
 
-## The same magnitude with the opposite sign. Zero stays zero.
-##
-## ```
-## Rational.negate(3) == -3
-## ```
+# Implement the operators here so backends can share the reduction rules.
 fun negate(value : Rational) : Rational =
     reduced(-numerator(value), ~over = denominator(value))
 
 
-## Add two fractions without rounding either one.
-##
-## ```
-## Rational.add(0.1, 0.2) == 0.3
-## ```
 fun add(left : Rational, right : Rational) : Rational =
     let
         a = numerator(left)
@@ -107,30 +64,20 @@ fun add(left : Rational, right : Rational) : Rational =
         let
             # With the least common denominator, any remaining factor
             # to cancel must divide gcd(b, d).
-            common = gcd(b, d)
+            common = Int.gcd(b, d)
             assert common > 0
             scale = b div common
             n = a * (d div common) + c * scale
-            factor = gcd(n, common)
+            factor = Int.gcd(n, common)
             assert factor > 0
         in
         reduced(n div factor, ~over = scale * (d div factor))
 
 
-## Subtract the right value from the left.
-##
-## ```
-## Rational.subtract(2, 5) == -3
-## ```
 fun subtract(left : Rational, right : Rational) : Rational =
     add(left, negate(right))
 
 
-## Multiply two fractions.
-##
-## ```
-## Rational.multiply(19.99, 3) == 59.97
-## ```
 fun multiply(left : Rational, right : Rational) : Rational =
     let
         # Cancel across the two fractions before multiplying large values.
@@ -138,8 +85,8 @@ fun multiply(left : Rational, right : Rational) : Rational =
         b = denominator(left)
         c = numerator(right)
         d = denominator(right)
-        first = gcd(a, d)
-        second = gcd(c, b)
+        first = Int.gcd(a, d)
+        second = Int.gcd(c, b)
         assert first > 0 and second > 0
     in
     reduced((a div first) * (c div second), ~over = (b div second) * (d div first))
@@ -166,7 +113,9 @@ foreign fun fraction(x : a) : Rational where a : Exact
 ## be an `Int` or a `Rational`, independently of the other.
 ##
 ## ```
-## Rational.divide(1, 3) == Rational.from_ratio(1, ~over = 3)
+## Rational.divide(1, 3) == Some(1 / 3)
+## Rational.divide(2, -4) == Some(-0.5)
+## Rational.divide(0, -7) == Some(0)
 ## Rational.divide(1.5, 2) == Some(0.75)
 ## Rational.divide(1, 0) == None
 ## ```
@@ -182,13 +131,7 @@ fun divide(left : a, right : b) : Option<Rational> where a : Exact, b : Exact =
     )
 
 
-## Raise a fraction to an integer power. An exponent of zero gives one.
-## A negative exponent takes the reciprocal, giving `None` for a zero base.
-##
-## ```
-## Rational.power(-2, ~exponent = -3) == Some(-0.125)
-## Rational.power(0, ~exponent = -1) == None
-## ```
+# Shared by `^` and `Numeric.power`.
 fun power(base : Rational, ~exponent : Int) : Option<Rational> =
     if exponent < 0 then
         let

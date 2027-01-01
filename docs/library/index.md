@@ -9,11 +9,11 @@
 - [Date](Date.md): Calendar dates without a time of day or a time zone.
 - [Env](Env.md): Read individual environment variables.
 - [File](File.md): Directories and UTF-8 text files.
-- [Float](Float.md): Binary64 arithmetic, rounding and conversions.
+- [Float](Float.md): Binary64 arithmetic, mathematical functions, rounding and conversions.
 - [Function](Function.md): Functions to pass to other functions.
 - [Http](Http.md): Requests and responses as values (experimental).
 - [Http.Server](Http.Server.md): Serve an application under `midnite run` (experimental).
-- [Int](Int.md): Integer division, remainders and conversions.
+- [Int](Int.md): Integer division, remainders, common factors and conversions.
 - [Json](Json.md): Read and write JSON without rounding numbers or merging object members (experimental).
 - [Json.Decode](Json.Decode.md): Read JSON into application types with ordinary functions (experimental).
 - [List](List.md): Lists: what is in one, and the lists that are made of one.

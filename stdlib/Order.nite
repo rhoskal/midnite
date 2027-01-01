@@ -6,7 +6,12 @@
 module Order exposing
     ( Comparable(..)
     , Order(..)
+    , clamp
+    , max
+    , min
     )
+
+import Option exposing (Option(..))
 
 
 ## The left value comes first, the two tie, or the right value comes first.
@@ -51,3 +56,51 @@ constraint Comparable<a> =
     ## ```
     fun compare(left : a, right : a) : Order
 end
+
+
+## The earlier value in `Order.compare` order, keeping the left on a tie.
+## A number comes before `NaN`.
+##
+## ```
+## Order.min(3, 5) == 3
+## Order.min(0 /. 0, 1.0) == 1.0
+## ```
+fun min(left : a, right : a) : a where a : Comparable =
+    match compare(left, right) with
+    | Greater -> right
+    | _ -> left
+    end
+
+
+## The later value in `Order.compare` order, keeping the left on a tie.
+##
+## ```
+## Order.max("a", "b") == "b"
+## Order.max(-1 / 2, -1 / 3) == -1 / 3
+## ```
+fun max(left : a, right : a) : a where a : Comparable =
+    match compare(left, right) with
+    | Less -> right
+    | _ -> left
+    end
+
+
+## Keep a value between the inclusive bounds, replacing it with the nearer
+## bound if outside. Use `Order.compare` throughout. If `low` comes after
+## `high` there is no such interval, so the result is `None`.
+##
+## ```
+## Order.clamp(12, ~low = 0, ~high = 10) == Some(10)
+## Order.clamp(0.5, ~low = 0, ~high = 1) == Some(0.5)
+## Order.clamp(5, ~low = 10, ~high = 0) == None
+## ```
+fun clamp(x : a, ~low : a, ~high : a) : Option<a> where a : Comparable =
+    match compare(low, high) with
+    | Greater -> None
+    | _ ->
+        Some(
+            x
+            |> max(low)
+            |> min(high)
+        )
+    end

@@ -349,13 +349,18 @@ changes. The same applies to generated provider names.
 
 - Keep [every `Int` intermediate](language.md#numbers) exact. A small-integer
   fast path needs a way to widen, not wrap or stop. Check bounds **before**
-  converting to a host index, byte or timer interval. Compare the
+  converting to a host index, byte or timer interval. A negative
+  [shift count](language.md#bitwise) reverses direction. Never mask the
+  count to the host word size. Shifting `-3` right by `2 ^ 100` gives
+  `-1` without allocating a wide word. Compare the
   [portable tests](../test/Language/IntegerTest.nite) and the
   [JavaScript boundary](../test/cli.t/integer_limits.mjs).
 - Keep [`Rational` arithmetic and comparisons](../test/Language/RationalTest.nite)
   exact. The numerator and denominator in lowest terms are observable, not
-  the storage layout. Neither reading a decimal nor printing a fraction
-  should go through a `Float`. Compare [two loops](../test/Language/Fractions.nite):
+  the storage layout. Backends can call the operator implementations in
+  [Rational](../stdlib/Rational.nite) without exposing them to Midnite
+  programs. Neither reading a decimal nor printing a fraction should go
+  through a `Float`. Compare [two loops](../test/Language/Fractions.nite):
   adding cents from zero keeps the denominator at most 100. Replacing `x`
   with `(x + 1) / 2` from zero needs `n` bits for the numerator and `n + 1`
   for the denominator after `n` steps. The stack stays flat, but copying
@@ -373,7 +378,10 @@ changes. The same applies to generated provider names.
   need no rounding. For [arithmetic](../test/Language/ArithmeticTest.nite),
   round the quotient of `/.` once, not its operands first. A floating operand
   contributes its stored binary value. Keep the exponent of `^` an integer:
-  losing the low bit can even change the sign of the result. An ordering tie
+  losing the low bit can even change the sign of the result. Round the
+  power once, unlike a sequence of floating multiplications. The last
+  digits of [transcendental functions](../test/Library/FloatTest.nite)
+  may depend on the platform's maths library. An ordering tie
   doesn't imply [structural equality](language.md#comparing), even for two
   references to the same [reading containing `NaN`](../test/Library/OrderingTest.nite).
   Don't skip a comparison on the strength of sharing storage.

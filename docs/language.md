@@ -489,10 +489,10 @@ The denominator doubles at every step. The result stays below one, but
 storing it takes more space and each step can cost more time. Midnite
 never rounds it to save space.
 
-`Rational.from_ratio(n, ~over = d)` takes two integers. For
-`Rational.divide(x, y)`, each operand can be an `Int` or a `Rational`.
-Both functions give `None` for a zero divisor. `Rational.power(x, ~exponent = n)`
-gives `None` only for zero raised to a negative power.
+When the denominator might be zero, use `Rational.divide(n, d)`. Each
+operand can be an `Int` or a `Rational`. The result is `Some(n / d)` if
+`d` is nonzero and `None` otherwise. See
+[checking divisors and exponents](#checking-divisors-and-exponents).
 
 ### Converting numbers
 
@@ -538,6 +538,11 @@ the point. Zero places means units. Negative places round to tens,
 hundreds and so on. At zero or fewer places the text has no point:
 `Rational.format(1250, ~places = -2, ~mode = Rounding.NearestEven)` gives
 `"1200"`.
+
+`Float.format` takes the same arguments but rounds the **stored binary
+value**. With two places and `NearestEven`, `Rational.format` prints
+`2.675` as `"2.68"`, but `Float.format` prints `"2.67"`: the nearest
+`Float` is slightly below the tie. A rounded zero keeps the input's sign.
 
 For a whole number use `Rational.round_to_int(x, ~mode)` or
 `Float.round_to_int(x, ~mode)`. The first gives an `Int`; the second gives
@@ -656,8 +661,9 @@ for a range including both ends. There is no indexing syntax.
 `List.filter_map(["2", "?", "1"], String.to_int)` gives `[2, 1]`, skipping
 `None`s. `List.sort` puts elements in ascending order and `List.sort_by`
 sorts by a key computed once per element, from first to last. Both keep
-input order on ties and put any `NaN`s last. For distinct elements, use
-a [set](#sets-and-maps).
+input order on ties and put any `NaN`s last. `List.minimum` and `List.maximum`
+use that order without sorting. They keep the first of any ties and give
+`None` for an empty list. For distinct elements, use a [set](#sets-and-maps).
 
 `List.sum` and `List.product` work from left to right in the element type,
 starting at zero and one respectively. `List.average` takes a list of
@@ -693,7 +699,8 @@ adds only in the `else` branch. `match` and `handle` stop at `end`.
 
 Negation `-x`, addition, subtraction and multiplication keep the type of
 their operands. Both sides of `+`, `-` and `*` must have the same numeric
-type. For division, choose the result you want:
+type. [`Numeric.abs`](library/Numeric.md) gives the magnitude in that
+same type. For division, choose the result you want:
 
 | Expression | Operands | Result |
 |---|---|---|
@@ -704,6 +711,7 @@ type. For division, choose the result you want:
 
 A nonzero `mod` has the divisor's sign: `-7 div 2` is `-4` and `-7 mod 2`
 is `1`. For any nonzero `b`, `a == b * (a div b) + a mod b`.
+[`Int`](library/Int.md) also provides `even?`, `odd?`, `gcd` and `lcm`.
 
 The operands of `/` and `/.` can be different types. For `price : Rational`
 and `count : Int`, `price / count` needs no conversion. The divisor of `/`,
@@ -716,6 +724,13 @@ of a `Float`. For example, `(10 ^ 400) /. (10 ^ 400)` is `1.0`. Converting
 both operands to `Float` first would give two infinities and a `NaN` quotient.
 `1 /. 0` gives `Infinity`. For `z : Float = -0`, `1 /. z` gives `-Infinity`;
 without that context `-0` is the integer zero.
+
+[`Float`](library/Float.md) provides `sqrt`, `exp`, the natural logarithm
+`log` and trigonometric functions in radians. The last digits of a
+transcendental function can vary by platform. For an absolute tolerance,
+write `Float.close?(Float.sin(Float.pi), 0, ~within = 1.0e-15)`.
+Use `Float.finite?`, `Float.infinite?` and `Float.nan?`
+to distinguish finite values, infinities and `NaN`.
 
 ### Powers
 
@@ -815,13 +830,15 @@ operations, `NonZero.value(count)` gives back the original number.
 Think of two's complement with as many bits as needed: zeros extend to
 the left for nonnegative numbers, ones for negative numbers. A left shift
 loses no high bits: `Bitwise.shift_left(1, ~by = 100)` gives `2 ^ 100`.
-`Bitwise.shift_right(-3, ~by = 1)` gives `-2`.
+`Bitwise.shift_right(-3, ~by = 1)` gives `-2`. A negative count reverses
+direction: `Bitwise.shift_left(-3, ~by = -1)` also gives `-2`.
 
 For an unsigned word, specify how many low bits to use with `~width`.
-A width of zero selects no bits. For example:
+A width of zero or less selects no bits. For example:
 
 - `Bitwise.shift_right_logical(-1, ~width = 8, ~by = 1)` gives `127`.
-  Shifting by the width or more gives zero.
+  A negative count shifts left **within** the word. Shifting by the width
+  or more in either direction gives zero.
 - `Bitwise.rotate_right(1, ~width = 8, ~by = 1)` gives `128`. Rotations
   wrap around; a negative count rotates in the opposite direction.
 - `Bitwise.count_ones(-1, ~width = 8)` gives `8`. The other
@@ -855,7 +872,9 @@ All four operators give `False` if either `Float` is `NaN`. For the order
 used by sorting, maps and sets, `import Order` and write
 [`Order.compare(x, y)`](library/Order.md). The result is
 `Order.Less`, `Order.Equal` or `Order.Greater`. `NaN`s come last and tie
-with one another.
+with one another. `Order.min` and `Order.max` use that same order and keep
+the left value on a tie. `Order.clamp(x, ~low, ~high)` keeps `x` inside
+those inclusive bounds, giving `None` if `low` comes after `high`.
 
 ### The pipe operator
 
@@ -1650,14 +1669,20 @@ alone doesn't add the tables to the output.
 [`Json`](library/Json.md) and [`Json.Decode`](library/Json.Decode.md) are
 **experimental**. For a document of unknown shape, write `import Json`.
 `Json.parse(text)` gives a `Result<Json.Value, Json.Error>`. Objects keep
-member order and repeated names. Numbers keep their exact spelling, even
-when no `Float` represents them exactly. `Json.int` and `Json.Decode.int`
-write and read integers without rounding. `Json.rational(x)` gives a
-number in `Some` if its decimal expansion ends, otherwise `None`. For
-`1 / 3`, choose whether to round with `Rational.round` or use a different
-encoding. `Json.Decimal` holds the original spelling of a number, not an
-arithmetic value. Write compact JSON with `Json.to_string` or indent it
-with `Json.pretty(value, ~indent = 2)`.
+member order and repeated names. `Json.Decimal` holds the original spelling
+of a number, not an arithmetic value. Write compact JSON with `Json.to_string`
+or indent it with `Json.pretty(value, ~indent = 2)`.
+
+- `Json.int` and `Json.Decode.int` write and read integers exactly. The
+  reader rejects a decimal point or exponent, even in `1.0` and `1e0`.
+- `Json.Decode.rational` reads any of those spellings exactly, with the
+  [exponent limit of `String.to_rational`](#reading-a-number). `Json.rational(x)`
+  gives a number in `Some` if its decimal expansion ends, otherwise `None`.
+  For `1 / 3`, choose whether to round or use a different encoding.
+- `Json.Decode.float` allows rounding, including to signed zero, but
+  rejects overflow. `Json.float` writes a finite `Float` with just enough
+  digits to read it back, preserving the sign of zero. It gives `None` for
+  infinities and `NaN`.
 
 For a known shape, pass a reader to `Json.Decode.parse`. A reader is a
 pure function that takes a `Json.Value` and returns a `Result`. If you
@@ -2558,8 +2583,8 @@ before any examples.
 
 ## Failures at run time
 
-Unlike `None` or `Err`, a [failed assertion](#assertions) or a negative
-shift count or bit width stops the program. A handler can't catch it.
+Unlike `None` or `Err`, a [failed assertion](#assertions) stops the program.
+A handler can't catch it.
 
 The first such failure in [evaluation order](#evaluation-order) stops the
 expression, even if its value is unused. For example, in

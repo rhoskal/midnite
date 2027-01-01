@@ -2,7 +2,23 @@
 
 Arithmetic that keeps the type of its input: `Int`, `Rational` or `Float`.
 
+- `abs`: The magnitude of a number. Both floating zeros give positive zero. `NaN` stays `NaN`.
 - `power`: Raise the base to an integer exponent. A negative exponent gives `None` for an `Int` or for rational zero. A `Float` always gives `Some`, even when the result is infinite or `NaN`.
+
+## `abs`
+
+```midnite
+fun abs(x : a) : a where a : Numeric, a : Comparable
+```
+
+The magnitude of a number. Both floating zeros give positive zero.
+`NaN` stays `NaN`.
+
+```
+Numeric.abs(-12) == 12
+Numeric.abs(-2 / 3) == 2 / 3
+Numeric.abs(-0.1) == 0.1
+```
 
 ## `power`
 

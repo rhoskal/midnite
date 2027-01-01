@@ -7,6 +7,7 @@ module Library.JsonTest exposing
     , escaped_object_key
     , escaped_text
     , escapes_and_surrogate_pairs
+    , float_numbers
     , fuzz_text_round_trip
     , fuzz_unescaped_controls
     , mixed_nesting_limit
@@ -43,6 +44,25 @@ fun number_spellings_and_repeated_keys() =
     Json.parse(source)
     |> Result.map(Json.to_string)
     |> Test.equal(~expected = Ok(compact))
+
+
+fun float_numbers() =
+    let
+        fun write(x) =
+            Json.float(x)
+            |> Option.map(Json.to_string)
+    in
+    [ write(0.1)
+    , write(-0.0)
+    , write(0.1 + 0.2)
+    , write(Float.infinity)
+    , write(-Float.infinity)
+    , write(Float.nan)
+    ]
+    |> Test.equal(
+        ~expected =
+            [Some("0.1"), Some("-0.0"), Some("0.30000000000000004"), None, None, None]
+    )
 
 
 fun rational_numbers() =

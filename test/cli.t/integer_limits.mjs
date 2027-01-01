@@ -60,6 +60,9 @@ for (const width of [8n, 64n, 129n]) {
     assert.equal(rotate_left(1n, width, by), bit);
     assert.equal(rotate_right(bit, width, by), 1n);
     for (const n of [-wide, -top, -1n, 0n, 1n, mask]) {
+      assert.equal(shift_left(n, -by), shift_right(n, by));
+      assert.equal(shift_right(n, -by), shift_left(n, by));
+      assert.equal(shift_right_logical(n, width, -by), (n * bit) & all);
       assert.equal(rotate_right(rotate_left(n, width, by), width, by), n & all);
       assert.equal(rotate_left(rotate_right(n, width, by), width, by), n & all);
     }
@@ -69,18 +72,10 @@ for (const width of [8n, 64n, 129n]) {
     assert.equal(hamming_distance(-bit, -1n, width), by);
   }
 }
-for (const invalid of [-wide, -1n]) {
-  for (const attempt of [
-    () => shift_left(1n, invalid),
-    () => shift_right(1n, invalid),
-    () => shift_right_logical(1n, 8n, invalid),
-    () => shift_right_logical(1n, invalid, 0n),
-    () => rotate_left(0n, invalid, 0n),
-    () => count_ones(0n, invalid),
-  ]) {
-    assert.throws(attempt, { message: "shift count or bit width cannot be negative" });
-  }
-}
+assert.equal(shift_left(-1n, -wide), -1n);
+assert.equal(shift_right(0n, -wide), 0n);
+assert.equal(shift_right_logical(1n, 8n, -wide), 0n);
+assert.equal(shift_right_logical(-1n, -wide, -1n), 0n);
 
 // Only explicit approximation rounds, including ties in both directions.
 assert.equal(halved(2n ** 53n + 1n), 2 ** 52);

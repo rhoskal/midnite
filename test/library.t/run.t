@@ -357,12 +357,14 @@ modules used only by other library functions.
   $ find lists strings -type f | LC_ALL=C sort
   lists/lists.mjs
   lists/midnite/Function.mjs
+  lists/midnite/Int.mjs
   lists/midnite/List.mjs
   lists/midnite/Option.mjs
   lists/midnite/Order.mjs
   lists/midnite/Pair.mjs
   lists/midnite/Rational.mjs
   strings/midnite/Function.mjs
+  strings/midnite/Int.mjs
   strings/midnite/List.mjs
   strings/midnite/Option.mjs
   strings/midnite/Order.mjs

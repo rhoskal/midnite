@@ -272,12 +272,32 @@ let rec perform id handlers args =
       | Some answer -> apply parent answer args
       | None -> perform id parent args)
 
+(* Only narrow the count after handling shifts whose result stays small. *)
+let shift_left n by =
+  if Z.equal n Z.zero then n
+  else if Z.sign by >= 0 then Z.shift_left n (Z.to_int by)
+  else
+    let count = Z.min (Z.neg by) (Z.of_int (Z.numbits n)) in
+    Z.shift_right n (Z.to_int count)
+
 (* The fixtures run just one job. We trim at every possible wait, whether or
    not that call reaches pause. No timing or queueing is simulated here. *)
 let foreign (b : Core.binding) handlers args =
   let some x = Data ((Some "Option", "Some"), [ x ]) in
   let none = Data ((Some "Option", "None"), []) in
   match (b.id.owner, b.name, args) with
+  | Some "Bitwise", "bnot", [ Scalar (Int n) ] -> Scalar (Int (Z.lognot n))
+  | Some "Bitwise", name, [ Scalar (Int x); Scalar (Int y) ] ->
+      let result =
+        match name with
+        | "band" -> Z.logand x y
+        | "bor" -> Z.logor x y
+        | "bxor" -> Z.logxor x y
+        | "shift_left" -> shift_left x y
+        | "shift_right" -> shift_left x (Z.neg y)
+        | _ -> failwith ("unsupported foreign function Bitwise." ^ name)
+      in
+      Scalar (Int result)
   | Some "Int", "to_float", [ Scalar (Int n) ] ->
       let x = Z.to_float n in
       if Float.is_finite x && Z.equal (Z.of_float x) n then
@@ -303,6 +323,30 @@ let foreign (b : Core.binding) handlers args =
       Scalar (String text)
   | Some "Float", "pow", [ Scalar (Float x); Scalar (Float y) ] ->
       Scalar (Float (x ** y))
+  | Some "Float", "atan2", [ Scalar (Float y); Scalar (Float x) ] ->
+      Scalar (Float (atan2 y x))
+  | Some "Float", "to_string", [ Scalar (Float x) ] when not (Float.is_finite x)
+    ->
+      Scalar
+        (String
+           (if Float.is_nan x then "NaN"
+            else if x < 0. then "-Infinity"
+            else "Infinity"))
+  | Some "Float", name, [ Scalar (Float x) ] ->
+      let f =
+        match name with
+        | "sqrt" -> sqrt
+        | "exp" -> exp
+        | "log" -> log
+        | "sin" -> sin
+        | "cos" -> cos
+        | "tan" -> tan
+        | "asin" -> asin
+        | "acos" -> acos
+        | "atan" -> atan
+        | _ -> failwith ("unsupported foreign function Float." ^ name)
+      in
+      Scalar (Float (f x))
   | Some "Int", "to_rational", [ Scalar (Int n) ] ->
       Scalar (Rational (Q.of_bigint n))
   | Some "NonZero", "zero?", [ kind; x ] ->

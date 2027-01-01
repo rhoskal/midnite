@@ -8,9 +8,9 @@ zeros for a nonnegative integer and all ones for a negative integer.
 
 Functions with `~width` use only that many low bits and treat them
 as an unsigned word. For example, the low eight bits of `-1` are
-`255`. A width of zero selects no bits. A negative width or shift
-count stops the program. A large left shift or wide word can exhaust
-available memory.
+`255`. A width of zero or less selects no bits. A negative shift or
+rotation count moves bits in the opposite direction. A large left
+shift or wide word can exhaust available memory.
 
 - `band`: The bits set in both `n` and `mask` (bitwise AND).
 - `bnot`: Every bit of `n` inverted. This gives `-n - 1`.
@@ -19,13 +19,13 @@ available memory.
 - `count_ones`: The number of ones among the low `width` bits (the Hamming weight).
 - `count_zeros`: The number of zeros among the low `width` bits.
 - `hamming_distance`: How many of the low `width` bits differ between `left` and `right`.
-- `leading_zeros`: Consecutive zeros from the left of the word. A zero word gives `width`.
+- `leading_zeros`: Consecutive zeros from the left of the word. If all bits are zero, count the whole word.
 - `rotate_left`: Rotate the low `width` bits left, wrapping outgoing bits around to the right. A negative count rotates right.
 - `rotate_right`: Rotate the low `width` bits right, wrapping outgoing bits around to the left. A negative count rotates left.
-- `shift_left`: Shift left, filling with zeros on the right. No high bits are lost.
-- `shift_right`: Shift right, filling with copies of the sign bit. A negative number stays negative.
-- `shift_right_logical`: Shift the low `width` bits right, filling with zeros. Shifting by the full width or more gives zero.
-- `trailing_zeros`: Consecutive zeros from the right of the word. A zero word gives `width`.
+- `shift_left`: Shift left, filling with zeros on the right. No high bits are lost. A negative count shifts right, copying the sign bit.
+- `shift_right`: Shift right, filling with copies of the sign bit. A negative number stays negative. A negative count shifts left.
+- `shift_right_logical`: Shift the low `width` bits right, filling with zeros. A negative count shifts left within the word. Moving the full width or more gives zero.
+- `trailing_zeros`: Consecutive zeros from the right of the word. If all bits are zero, count the whole word.
 
 ## `band`
 
@@ -122,7 +122,8 @@ Bitwise.hamming_distance(0x100, 0, ~width = 8) == 0
 fun leading_zeros(n : Int, ~width : Int) : Int
 ```
 
-Consecutive zeros from the left of the word. A zero word gives `width`.
+Consecutive zeros from the left of the word. If all bits are zero,
+count the whole word.
 
 ```
 Bitwise.leading_zeros(0b101100, ~width = 8) == 2
@@ -167,10 +168,12 @@ fun shift_left(n : Int, ~by : Int) : Int
 ```
 
 Shift left, filling with zeros on the right. No high bits are lost.
+A negative count shifts right, copying the sign bit.
 
 ```
 Bitwise.shift_left(0b101, ~by = 2) == 0b10100
 Bitwise.shift_left(1, ~by = 64) == 18446744073709551616
+Bitwise.shift_left(-3, ~by = -1) == -2
 ```
 
 ## `shift_right`
@@ -180,11 +183,12 @@ fun shift_right(n : Int, ~by : Int) : Int
 ```
 
 Shift right, filling with copies of the sign bit. A negative number
-stays negative.
+stays negative. A negative count shifts left.
 
 ```
 Bitwise.shift_right(-3, ~by = 1) == -2
 Bitwise.shift_right(-1, ~by = 100) == -1
+Bitwise.shift_right(3, ~by = -2) == 12
 ```
 
 ## `shift_right_logical`
@@ -193,13 +197,14 @@ Bitwise.shift_right(-1, ~by = 100) == -1
 fun shift_right_logical(n : Int, ~width : Int, ~by : Int) : Int
 ```
 
-Shift the low `width` bits right, filling with zeros. Shifting by the
-full width or more gives zero.
+Shift the low `width` bits right, filling with zeros. A negative count
+shifts left within the word. Moving the full width or more gives zero.
 
 ```
 Bitwise.shift_right_logical(-1, ~width = 8, ~by = 1) == 127
 Bitwise.shift_right_logical(-1, ~width = 8, ~by = 0) == 255
 Bitwise.shift_right_logical(0x1FF, ~width = 8, ~by = 8) == 0
+Bitwise.shift_right_logical(0x81, ~width = 8, ~by = -1) == 2
 ```
 
 ## `trailing_zeros`
@@ -208,7 +213,8 @@ Bitwise.shift_right_logical(0x1FF, ~width = 8, ~by = 8) == 0
 fun trailing_zeros(n : Int, ~width : Int) : Int
 ```
 
-Consecutive zeros from the right of the word. A zero word gives `width`.
+Consecutive zeros from the right of the word. If all bits are zero,
+count the whole word.
 
 ```
 Bitwise.trailing_zeros(0b101100, ~width = 8) == 2

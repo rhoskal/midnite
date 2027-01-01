@@ -1,8 +1,119 @@
 module Library.FloatTest exposing
-    ( powers
+    ( angles
+    , categories
+    , closeness
+    , formatting
+    , powers
+    , roots_and_logs
     )
 
 import Test
+
+
+fun categories() =
+    let
+        fun flags(x) =
+            [Float.finite?(x), Float.infinite?(x), Float.nan?(x)]
+
+        finite = [True, False, False]
+        infinite = [False, True, False]
+    in
+    [-0.0, 5.0e-324, 1.7976931348623157e308, 1 /. 0, -1 /. 0, 0 /. 0]
+    |> List.map(flags)
+    |> Test.equal(
+        ~expected = [finite, finite, finite, infinite, infinite, [False, False, True]]
+    )
+
+
+fun closeness() =
+    let
+        infinity = Float.infinity
+        nan = Float.nan
+        close = Float.close?
+    in
+    [ close(0.1 + 0.2, 0.3, 0)
+    , close(-0.25, 0.25, 0.5)
+    , close(-0.0, 0.0, -0.0)
+    , close(infinity, infinity, 0)
+    , close(infinity, -infinity, 1)
+    , close(nan, nan, 1)
+    , close(0, 0, nan)
+    , close(0, 0, infinity)
+    , close(0, 0, -1)
+    ]
+    |> Test.equal(
+        ~expected = [False, True, True, True, False, False, False, False, False]
+    )
+
+
+fun formatting() =
+    let
+        fun show(x) =
+            Float.format(x, ~places = 2, ~mode = Rounding.NearestEven)
+    in
+    [ show(0.125)
+    , show(-0.375)
+    , show(2.675)
+    , show(-0.0)
+    , show(-5.0e-324)
+    , show(Float.infinity)
+    , show(-Float.infinity)
+    , show(Float.nan)
+    , Float.format(-0.001, ~places = 2, ~mode = Rounding.Floor)
+    , Float.format(-0.001, ~places = 0, ~mode = Rounding.Ceiling)
+    , Float.format(-1250, ~places = -2, ~mode = Rounding.NearestEven)
+    ]
+    |> Test.equal(
+        ~expected =
+            [ "0.12"
+            , "-0.38"
+            , "2.67"
+            , "-0.00"
+            , "-0.00"
+            , "Infinity"
+            , "-Infinity"
+            , "NaN"
+            , "-0.01"
+            , "-0"
+            , "-1200"
+            ]
+    )
+
+
+fun roots_and_logs() =
+    [ List.map([0, 0.25, 9], Float.sqrt) == [0, 0.5, 3]
+    , 1 /. Float.sqrt(-0.0) == -Float.infinity
+    , Float.nan?(Float.sqrt(-1))
+    , Float.log(0) == -Float.infinity
+    , Float.nan?(Float.log(-1))
+    , Float.exp(-Float.infinity) == 0
+    , Float.close?(Float.log(Float.exp(2)), 2, ~within = 1.0e-14)
+    ]
+    |> Test.equal(~expected = [True, True, True, True, True, True, True])
+
+
+fun angles() =
+    let
+        fun near?(x, y) =
+            Float.close?(x, y, ~within = 1.0e-14)
+
+        quarter = Float.pi /. 4
+        angle = Float.atan2
+    in
+    [ near?(Float.sin(Float.pi /. 6), 0.5)
+    , near?(Float.cos(Float.pi), -1)
+    , near?(Float.tan(quarter), 1)
+    , near?(Float.asin(0.5), Float.pi /. 6)
+    , near?(Float.acos(0), Float.pi /. 2)
+    , near?(Float.atan(1), quarter)
+    , near?(Float.atan2(~y = 1, ~x = -1), 3 * quarter)
+    , near?(angle(-0.0, -1), -Float.pi)
+    , Float.nan?(Float.acos(2))
+    , Float.nan?(Float.sin(Float.infinity))
+    ]
+    |> Test.equal(
+        ~expected = [True, True, True, True, True, True, True, True, True, True]
+    )
 
 
 fun powers() =

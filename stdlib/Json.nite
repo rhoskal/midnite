@@ -11,6 +11,7 @@ module Json exposing
     , Error(..)
     , Value(..)
     , describe
+    , float
     , int
     , parse
     , pretty
@@ -20,6 +21,7 @@ module Json exposing
     )
 
 import Char
+import Float
 import Int
 import List
 import Option exposing (Option(..))
@@ -102,6 +104,23 @@ fun rational(value : Rational) : Option<Value> =
         Some(text) <- terminating(value)
     in
     Some(Number(Decimal(text)))
+
+
+## Write a finite `Float` using its shortest round-trip spelling, including
+## the sign of zero. JSON has no infinities or `NaN`, so those give `None`.
+## To write the exact stored fraction instead, use `Float.to_rational` and
+## `Json.rational`.
+##
+## ```
+## Json.float(0.1) |> Option.map(Json.to_string) == Some("0.1")
+## Json.float(-0.0) |> Option.map(Json.to_string) == Some("-0.0")
+## Json.float(Float.infinity) == None
+## ```
+fun float(value : Float) : Option<Value> =
+    if Float.finite?(value) then
+        Some(Number(Decimal(Float.to_string(value))))
+    else
+        None
 
 
 ## Where and why parsing failed. Lines and columns count from one.

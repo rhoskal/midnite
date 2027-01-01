@@ -148,8 +148,8 @@ let test_library_comes_first () =
       "midnite/Function.nite=Function";
       "midnite/Order.nite=Order";
       "midnite/List.nite=List";
-      "midnite/Float.nite=Float";
       "midnite/Numeric.nite=Numeric";
+      "midnite/Float.nite=Float";
       "midnite/NonZero.nite=NonZero";
       "midnite/String.nite=String";
       "midnite/Bytes.nite=Bytes";
@@ -233,12 +233,15 @@ let test_library_files_import_what_they_say () =
                 "Rational";
               ]
           | Some "Float" ->
-              [ "List"; "Option (Option(..))"; "Rational"; "Rounding" ]
+              [
+                "List"; "Numeric"; "Option (Option(..))"; "Rational"; "Rounding";
+              ]
           | Some "Rational" ->
               [ "Int"; "Option (Option(..))"; "Pair (Pair(..))"; "Rounding" ]
           | Some "String" ->
               [ "Char"; "List"; "Option (Option(..))"; "Rational" ]
-          | Some ("Int" | "NonZero" | "Bytes") -> [ "Option (Option(..))" ]
+          | Some ("Int" | "NonZero" | "Bytes" | "Order") ->
+              [ "Option (Option(..))" ]
           | Some "Numeric" -> [ "Option (Option)" ]
           | _ -> [])
           (imports_of file.path files))
@@ -329,7 +332,21 @@ let test_library_declares_foreign_functions () =
   check (list string) "NonZero" [ "zero?" ] (foreign "NonZero");
   check (list string) "Char" [ "to_int"; "to_string" ] (foreign "Char");
   check (list string) "Float"
-    [ "pow"; "read_ratio"; "to_string" ]
+    [
+      "pow";
+      "sqrt";
+      "exp";
+      "log";
+      "sin";
+      "cos";
+      "tan";
+      "asin";
+      "acos";
+      "atan";
+      "atan2";
+      "read_ratio";
+      "to_string";
+    ]
     (foreign "Float");
   check (list string) "String"
     [
@@ -940,8 +957,7 @@ let () =
           test_case "one that lists nothing gets a hint" `Quick
             (hints
                "leave this line out; to use a name of `Float` without the \
-                module in front, list it, as in `import Float exposing \
-                (approximate)`"
+                module in front, list it, as in `import Float exposing (acos)`"
                "main.nite"
                [ ("main.nite", "import Float\nmain = 1") ]);
           test_case "one of a module that has no functions" `Quick

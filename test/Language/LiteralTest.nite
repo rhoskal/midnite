@@ -35,7 +35,7 @@ fun contexts() =
     , approximate == -16.0
     , large() == 2 ^ 53 + 1
     , again() == 9007199254740993.0
-    , Rational.add(0.1, 0.2) == 0.3
+    , 0.1 + 0.2 == 0.3
     ]
     |> Test.equal(~expected = [True, True, True, True, True, True])
 
@@ -209,7 +209,7 @@ fun fixed_patterns() =
             | _ -> "other"
             end
     in
-    [ exact(Rational.multiply(-0.25, 0.5))
+    [ exact(-0.25 * 0.5)
     , exact(pick(0))
     , exact(pick(1))
     , rounded(0.1)

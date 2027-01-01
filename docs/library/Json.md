@@ -13,6 +13,7 @@ and a tree of the whole document. Limit the size of untrusted inputs.
 - `Error`: Where and why parsing failed. Lines and columns count from one. A column counts source characters, not bytes. CR, LF and CRLF each start one new line.
 - `Value`: A JSON value. An object keeps its members in order, including repeated names. Both order and repetition count for equality.
 - `describe`: The line, column and explanation. A caller can put a file name in front.
+- `float`: Write a finite `Float` using its shortest round-trip spelling, including the sign of zero. JSON has no infinities or `NaN`, so those give `None`. To write the exact stored fraction instead, use `Float.to_rational` and `Json.rational`.
 - `int`: Make a JSON number from an `Int`. To keep a particular spelling use `parse`.
 - `parse`: Read exactly one JSON value, with at most 256 nested arrays and objects. Only space, tab, CR and LF count as white space. A surrogate escape must be part of a pair representing one Unicode character.
 - `pretty`: Multiline JSON. Indent by `indent` spaces per level, leaving empty containers on one line. Zero or negative widths add no spaces.
@@ -83,6 +84,23 @@ The line, column and explanation. A caller can put a file name in front.
 ```
 Json.parse("{}\n[]") |> Result.map_error(Json.describe) ==
   Err("2:1: unexpected input after the JSON value")
+```
+
+## `float`
+
+```midnite
+fun float(value : Float) : Option<Value>
+```
+
+Write a finite `Float` using its shortest round-trip spelling, including
+the sign of zero. JSON has no infinities or `NaN`, so those give `None`.
+To write the exact stored fraction instead, use `Float.to_rational` and
+`Json.rational`.
+
+```
+Json.float(0.1) |> Option.map(Json.to_string) == Some("0.1")
+Json.float(-0.0) |> Option.map(Json.to_string) == Some("-0.0")
+Json.float(Float.infinity) == None
 ```
 
 ## `int`

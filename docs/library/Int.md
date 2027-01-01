@@ -1,6 +1,6 @@
 # Int
 
-Integer division, remainders and conversions.
+Integer division, remainders, common factors and conversions.
 
 An `Int` is a signed integer of arbitrary precision. For two integers
 `div` gives the integer quotient rounded down and `mod` the matching
@@ -10,7 +10,11 @@ Very large answers can exhaust available memory. For operations on bits,
 write `import Bitwise`.
 
 - `divide`: Like `div`, round down to an integer. A zero divisor gives `None`.
+- `even?`: Whether the number is divisible by two.
+- `gcd`: The greatest common divisor, always nonnegative. Two zeros give zero.
+- `lcm`: The least common multiple, always nonnegative. A zero on either side gives zero. Divide out the common factor before multiplying.
 - `modulo`: Like `mod`, give the remainder with the divisor's sign or zero. A zero divisor gives `None`.
+- `odd?`: Whether the number is not divisible by two.
 - `to_char`: The character with that number, or `None` when no character has it: a negative number, one from 55296 through 57343, which UTF-16 sets aside, and one beyond 1114111, the last.
 - `to_float`: The same number as a `Float`, or `None` if it would round or overflow. To allow either, use `Float.approximate`.
 - `to_rational`: The same value as a `Rational`, with denominator one.
@@ -30,6 +34,47 @@ Int.divide(7, -2) == Some(-4)
 Int.divide(1, 0) == None
 ```
 
+## `even?`
+
+```midnite
+fun even?(n : Int) : Bool
+```
+
+Whether the number is divisible by two.
+
+```
+Int.even?(-4)
+Int.even?(0)
+```
+
+## `gcd`
+
+```midnite
+fun gcd(left : Int, right : Int) : Int
+```
+
+The greatest common divisor, always nonnegative. Two zeros give zero.
+
+```
+Int.gcd(-18, 24) == 6
+Int.gcd(0, -5) == 5
+Int.gcd(0, 0) == 0
+```
+
+## `lcm`
+
+```midnite
+fun lcm(left : Int, right : Int) : Int
+```
+
+The least common multiple, always nonnegative. A zero on either side
+gives zero. Divide out the common factor before multiplying.
+
+```
+Int.lcm(6, -8) == 24
+Int.lcm(0, 0) == 0
+```
+
 ## `modulo`
 
 ```midnite
@@ -43,6 +88,19 @@ A zero divisor gives `None`.
 Int.modulo(-7, 2) == Some(1)
 Int.modulo(7, -2) == Some(-1)
 Int.modulo(1, 0) == None
+```
+
+## `odd?`
+
+```midnite
+fun odd?(n : Int) : Bool
+```
+
+Whether the number is not divisible by two.
+
+```
+Int.odd?(-3)
+not Int.odd?(2 ^ 80)
 ```
 
 ## `to_char`

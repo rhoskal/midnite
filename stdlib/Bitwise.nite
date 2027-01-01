@@ -6,9 +6,9 @@
 ##
 ## Functions with `~width` use only that many low bits and treat them
 ## as an unsigned word. For example, the low eight bits of `-1` are
-## `255`. A width of zero selects no bits. A negative width or shift
-## count stops the program. A large left shift or wide word can exhaust
-## available memory.
+## `255`. A width of zero or less selects no bits. A negative shift or
+## rotation count moves bits in the opposite direction. A large left
+## shift or wide word can exhaust available memory.
 module Bitwise exposing
     ( band
     , bnot
@@ -61,20 +61,23 @@ foreign fun bnot(n : Int) : Int
 
 
 ## Shift left, filling with zeros on the right. No high bits are lost.
+## A negative count shifts right, copying the sign bit.
 ##
 ## ```
 ## Bitwise.shift_left(0b101, ~by = 2) == 0b10100
 ## Bitwise.shift_left(1, ~by = 64) == 18446744073709551616
+## Bitwise.shift_left(-3, ~by = -1) == -2
 ## ```
 foreign fun shift_left(n : Int, ~by : Int) : Int
 
 
 ## Shift right, filling with copies of the sign bit. A negative number
-## stays negative.
+## stays negative. A negative count shifts left.
 ##
 ## ```
 ## Bitwise.shift_right(-3, ~by = 1) == -2
 ## Bitwise.shift_right(-1, ~by = 100) == -1
+## Bitwise.shift_right(3, ~by = -2) == 12
 ## ```
 foreign fun shift_right(n : Int, ~by : Int) : Int
 
@@ -88,18 +91,22 @@ fun low_bits(n : Int, ~width : Int) : Int =
     n - shift_left(high, ~by = width)
 
 
-## Shift the low `width` bits right, filling with zeros. Shifting by the
-## full width or more gives zero.
+## Shift the low `width` bits right, filling with zeros. A negative count
+## shifts left within the word. Moving the full width or more gives zero.
 ##
 ## ```
 ## Bitwise.shift_right_logical(-1, ~width = 8, ~by = 1) == 127
 ## Bitwise.shift_right_logical(-1, ~width = 8, ~by = 0) == 255
 ## Bitwise.shift_right_logical(0x1FF, ~width = 8, ~by = 8) == 0
+## Bitwise.shift_right_logical(0x81, ~width = 8, ~by = -1) == 2
 ## ```
 fun shift_right_logical(n : Int, ~width : Int, ~by : Int) : Int =
-    # Shift first so only the remaining bits need storage.
-    if width >= 0 and by >= width then
+    # Discard outgoing bits before allocating space for incoming zeros.
+    if by >= width or by <= -width then
         0
+    else if by < 0 then
+        low_bits(n, ~width = width + by)
+        |> shift_left(~by = -by)
     else
         shift_right(n, ~by)
         |> low_bits(~width = width - by)
@@ -114,7 +121,7 @@ fun shift_right_logical(n : Int, ~width : Int, ~by : Int) : Int =
 ## Bitwise.rotate_left(1, ~width = 8, ~by = -1) == 0x80
 ## ```
 fun rotate_left(n : Int, ~width : Int, ~by : Int) : Int =
-    if width == 0 then
+    if width <= 0 then
         0
     else
         let
@@ -149,20 +156,23 @@ fun rotate_right(n : Int, ~width : Int, ~by : Int) : Int =
 ## ```
 fun count_ones(n : Int, ~width : Int) : Int =
     # For negative n count the zeros instead of materialising the sign bits.
-    let
-        bits =
-            if n < 0 then
-                bnot(n)
-            else
-                n
-        count =
-            low_bits(bits, ~width)
-            |> count_ones_from(~count = 0)
-    in
-    if n < 0 then
-        width - count
+    if width <= 0 then
+        0
     else
-        count
+        let
+            bits =
+                if n < 0 then
+                    bnot(n)
+                else
+                    n
+            count =
+                low_bits(bits, ~width)
+                |> count_ones_from(~count = 0)
+        in
+        if n < 0 then
+            width - count
+        else
+            count
 
 
 # Clear the lowest set bit on each turn.
@@ -181,10 +191,14 @@ fun count_ones_from(n : Int, ~count : Int) : Int =
 ## Bitwise.count_zeros(-1, ~width = 8) == 0
 ## ```
 fun count_zeros(n : Int, ~width : Int) : Int =
-    width - count_ones(n, ~width)
+    if width <= 0 then
+        0
+    else
+        width - count_ones(n, ~width)
 
 
-## Consecutive zeros from the left of the word. A zero word gives `width`.
+## Consecutive zeros from the left of the word. If all bits are zero,
+## count the whole word.
 ##
 ## ```
 ## Bitwise.leading_zeros(0b101100, ~width = 8) == 2
@@ -193,7 +207,7 @@ fun count_zeros(n : Int, ~width : Int) : Int =
 ## ```
 fun leading_zeros(n : Int, ~width : Int) : Int =
     # A word extending into the ones of a negative integer starts with a one.
-    if width > 0 and shift_right(n, ~by = width - 1) == -1 then
+    if width <= 0 or shift_right(n, ~by = width - 1) == -1 then
         0
     else
         low_bits(n, ~width)
@@ -209,7 +223,8 @@ fun leading_zeros_from(n : Int, ~remaining : Int) : Int =
         |> leading_zeros_from(~remaining = remaining - 1)
 
 
-## Consecutive zeros from the right of the word. A zero word gives `width`.
+## Consecutive zeros from the right of the word. If all bits are zero,
+## count the whole word.
 ##
 ## ```
 ## Bitwise.trailing_zeros(0b101100, ~width = 8) == 2
@@ -217,19 +232,19 @@ fun leading_zeros_from(n : Int, ~remaining : Int) : Int =
 ## Bitwise.trailing_zeros(-8, ~width = 8) == 3
 ## ```
 fun trailing_zeros(n : Int, ~width : Int) : Int =
-    # Negation preserves the position of the lowest set bit.
-    let
-        magnitude =
-            if n < 0 then
-                -n
-            else
-                n
-        word = low_bits(magnitude, ~width)
-    in
-    if word == 0 then
-        width
+    if width <= 0 then
+        0
+    else if n < 0 then
+        # Negation preserves the position of the lowest set bit.
+        trailing_zeros(-n, ~width)
     else
-        trailing_zeros_from(word, ~count = 0)
+        let
+            word = low_bits(n, ~width)
+        in
+        if word == 0 then
+            width
+        else
+            trailing_zeros_from(word, ~count = 0)
 
 
 fun trailing_zeros_from(n : Int, ~count : Int) : Int =

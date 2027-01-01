@@ -129,15 +129,15 @@ shifts back with copies of the sign bit. As a word, it fills with zeros.
   $ midnite run flags.nite
   Pair(-7, 9)
 
-Unlike `and`, `band` always evaluates both arguments. The count is checked
-before shifting, even though the mask will not change the answer.
+Unlike `and`, `band` always evaluates both arguments, even though the mask
+will not change the answer.
 
   $ cat > flags.nite << EOF
   > import Bitwise
-  > main = Bitwise.band(0, ~mask = Bitwise.shift_left(1, ~by = -1))
+  > main = Bitwise.band(0, ~mask = let assert False in 1)
   > EOF
   $ midnite run flags.nite
-  runtime error: shift count or bit width cannot be negative
+  runtime error: assertion failed at flags.nite:2:43: False
   midnite: the program exited with code 1
   [123]
 
@@ -211,7 +211,7 @@ Even an exponent outside binary64 is not a lexical error.
   $ cat > exponent.nite << EOF
   > large = 1.0e400
   > small = -1.0e-400
-  > main = Rational.multiply(large, small)
+  > main = large * small
   > EOF
   $ midnite check exponent.nite
   large : Rational

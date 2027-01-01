@@ -3,6 +3,7 @@ module Library.ListTest exposing
     , averages
     , averaging_precision
     , empty_partition
+    , extrema
     , floating_aggregates
     , index_limits
     , join_with_separator
@@ -43,6 +44,24 @@ fun sums_and_products() =
                 [Pair(0, 1), Pair(19 / 30, 1 / 150)]
             )
     )
+
+
+fun extrema() =
+    let
+        fun bounds(xs) =
+            Pair(List.minimum(xs), List.maximum(xs))
+
+        empty : List<Int> = []
+        mixed = [Float.nan, 2.0, 1.0]
+    in
+    [ bounds(empty) == Pair(None, None)
+    , bounds([high, 0, low]) == Pair(Some(low), Some(high))
+    , bounds([1 / 3, 0.3]) == Pair(Some(0.3), Some(1 / 3))
+    , bounds(["one"]) == Pair(Some("one"), Some("one"))
+    , List.minimum(mixed) == Some(1)
+    , Option.map(List.maximum(mixed), Float.nan?) == Some(True)
+    ]
+    |> Test.equal(~expected = [True, True, True, True, True, True])
 
 
 fun averages() =

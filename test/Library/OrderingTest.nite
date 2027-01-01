@@ -1,6 +1,7 @@
 module Library.OrderingTest exposing
     ( Relations(..)
     , character_order
+    , clamp
     , code_point_order
     , date_keys
     , difference_by_key
@@ -9,6 +10,7 @@ module Library.OrderingTest exposing
     , earlier_date
     , equal_floats
     , equal_instants
+    , extrema_keep_first
     , find_leap_day
     , find_nan_reading
     , integer_order
@@ -283,6 +285,43 @@ fun unordered_nan() =
     in
     [relations(nan, nan), relations(nan, 1.0)]
     |> Test.equal(~expected = [unordered, unordered])
+
+
+fun clamp() =
+    let
+        fun limit(x) =
+            Order.clamp(x, ~low = -0.5, ~high = 1 / 3)
+    in
+    [ limit(-1) == Some(-0.5)
+    , limit(0.1) == Some(0.1)
+    , limit(1) == Some(1 / 3)
+    , Order.clamp("blue", ~low = "red", ~high = "green") == None
+    , Order.clamp(nan, ~low = 0, ~high = 1) == Some(1)
+    , Order.clamp(0, ~low = nan, ~high = 1) == None
+    , Order.min(one, finite) == finite
+    , Float.nan?(Order.max(finite, one).value)
+    ]
+    |> Test.equal(~expected = [True, True, True, True, True, True, True, True])
+
+
+# Signed zeros tie but their reciprocals differ. Keep the subject even
+# if it ties with both bounds.
+fun extrema_keep_first() =
+    let
+        negative : Float = -0.0
+
+        fun reciprocal(x) =
+            1 /. x
+
+        below = Some(-Float.infinity)
+    in
+    [ Some(reciprocal(Order.min(negative, 0)))
+    , Some(reciprocal(Order.max(negative, 0)))
+    , Option.map(Order.clamp(negative, ~low = 0, ~high = 0), reciprocal)
+    , Option.map(List.minimum([negative, 0, 1]), reciprocal)
+    , Option.map(List.maximum([negative, 0, -1]), reciprocal)
+    ]
+    |> Test.equal(~expected = [below, below, below, below, below])
 
 
 fun reading_with_nan() =

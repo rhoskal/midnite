@@ -141,16 +141,25 @@ let module_file (file : Type_checker.checked) =
       String.concat "/" (String.split_on_char '.' module_name) ^ ".mjs"
   | None -> invalid_arg "Codegen: only the entry can be without a header"
 
-(* Only export a constrained function under its internal name, just like
-   its providers. Both ends of the import use the same checked binding. *)
-let entry ~generic identifier =
-  if generic then "$generic$" ^ exported identifier else exported identifier
+(* These implement operators, not public Midnite functions. Generated code
+   can call them across modules just like an implicit provider. *)
+let rational_operator owner identifier =
+  match (owner, identifier) with
+  | Some "Rational", ("add" | "subtract" | "multiply" | "negate" | "power") ->
+      true
+  | _ -> false
+
+let entry ~owner ~generic identifier =
+  if generic then "$generic$" ^ exported identifier
+  else if rational_operator owner identifier then "$operator$" ^ identifier
+  else exported identifier
 
 let resolved ?(generic = false) context owner identifier =
   match owner with
   | Some module_name when owner <> context.own ->
       Hashtbl.replace context.used module_name ();
-      Js.Member (Js.Ident (namespace module_name), entry ~generic identifier)
+      Js.Member
+        (Js.Ident (namespace module_name), entry ~owner ~generic identifier)
   | _ -> Js.Ident (name identifier)
 
 let reference context (binding : Core.binding) =
@@ -374,6 +383,9 @@ let binary context (op : Ast.binary_op) left right =
    rather than called by name. *)
 let foreign_calls : (string * (context -> Js.expr list -> Js.expr)) list =
   let convert name _ arguments = Js.Call (Js.Ident name, arguments) in
+  let math name _ arguments =
+    Js.Call (Js.Member (Js.Ident "Math", name), arguments)
+  in
   (* The library reduces fractions before packing them. An integer is
      already in lowest terms over one. *)
   let part key _ = function
@@ -382,13 +394,8 @@ let foreign_calls : (string * (context -> Js.expr list -> Js.expr)) list =
   in
   (* A [bigint] has as many copies of the sign bit on the left as it needs. *)
   let bitwise op _ = function
-    | [ n; mask ] -> Js.Binary (op, n, mask)
+    | [ left; right ] -> Js.Binary (op, left, right)
     | _ -> invalid_arg "Codegen: a bitwise binary operation takes two arguments"
-  in
-  let shift op context = function
-    | [ n; by ] ->
-        Js.Binary (op, n, Js.Call (helper context Runtime.Shift_count, [ by ]))
-    | _ -> invalid_arg "Codegen: a shift takes two arguments"
   in
   (* JavaScript looks for one String in another by UTF-16 units, and finds it
      where it would be found by characters. A String of Midnite never holds
@@ -454,8 +461,8 @@ let foreign_calls : (string * (context -> Js.expr list -> Js.expr)) list =
       fun _ -> function
         | [ n ] -> Js.Unary (BitNot, n)
         | _ -> invalid_arg "Codegen: Bitwise.bnot takes one argument" );
-    ("Bitwise.shift_left", shift ShiftLeft);
-    ("Bitwise.shift_right", shift ShiftRight);
+    ("Bitwise.shift_left", bitwise ShiftLeft);
+    ("Bitwise.shift_right", bitwise ShiftRight);
     ( "Int.to_rational",
       fun _ -> function
         | [ n ] -> ratio n (Js.BigInt "1")
@@ -481,6 +488,16 @@ let foreign_calls : (string * (context -> Js.expr list -> Js.expr)) list =
       fun _ -> function
         | [ base; exponent ] -> Js.Binary (Exponent, base, exponent)
         | _ -> invalid_arg "Codegen: Float.pow takes two arguments" );
+    ("Float.sqrt", math "sqrt");
+    ("Float.exp", math "exp");
+    ("Float.log", math "log");
+    ("Float.sin", math "sin");
+    ("Float.cos", math "cos");
+    ("Float.tan", math "tan");
+    ("Float.asin", math "asin");
+    ("Float.acos", math "acos");
+    ("Float.atan", math "atan");
+    ("Float.atan2", math "atan2");
     ("Float.read_ratio", runtime Float_ratio);
     ("Float.to_string", runtime Float_to_string);
     ( "Bytes.length",
@@ -1547,8 +1564,12 @@ let program ?(tests = []) ~(others : Type_checker.checked list) ~down
         Hashtbl.mem listed
   in
   let export ?(parameters = []) identifier =
-    if is_exposed identifier then
-      Some (name identifier, entry ~generic:(parameters <> []) identifier)
+    let owner = checked.name in
+    if
+      is_exposed identifier
+      || (checked.standard && rational_operator owner identifier)
+    then
+      Some (name identifier, entry ~owner ~generic:(parameters <> []) identifier)
     else None
   in
   let binding token =

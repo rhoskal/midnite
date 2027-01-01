@@ -961,6 +961,7 @@ let test_examples_are_modules () =
      examples of each module that has some; the script is not among them"
     [
       "midnite/Option.mjs";
+      "midnite/Int.mjs";
       "midnite/Pair.mjs";
       "midnite/Rational.mjs";
       "midnite/Function.mjs";
@@ -1865,24 +1866,20 @@ fun set?(n, mask) =
   |> B.band(~mask = B.bxor(mask, ~mask = 2))
   /= 0
 main = set?(3, 2)|});
-          test_case "shifts check the count without truncating the result"
-            `Quick
+          test_case "shifts keep the full signed count and result" `Quick
             (generates
-               (Runtime.source Runtime.Shift_count
-               ^ {|
-function extract(n, by) {
-  return ((n & 240n) >> $shift_count(by)) + 1n;
+               {|function extract(n, by) {
+  return ((n & 240n) >> by) + 1n;
 }
 
 function top(n) {
-  return n << $shift_count(100n);
+  return n << 100n;
 }
 
-const main = top(1n) >> $shift_count(99n);
+const main = top(1n) >> 99n;
 
 export { extract, top, main };
 |}
-               )
                {|import Bitwise as B
 fun extract(n, by) = B.shift_right(B.band(n, ~mask = 0xF0), ~by) + 1
 fun top(n) = B.shift_left(n, ~by = 100)
@@ -1917,7 +1914,8 @@ main = B.shift_right(top(1), ~by = 99)|});
                {|$rational_result($Rational.$generic$divide("Int", "Rational", 1n, { n: 3n, d: 2n }), "division by zero")|}
                "1 / 1.5");
           test_case "exact arithmetic uses reduced fractions" `Quick
-            (compiles_to "$Rational.add({ n: 1n, d: 10n }, { n: 1n, d: 5n })"
+            (compiles_to
+               "$Rational.$operator$add({ n: 1n, d: 10n }, { n: 1n, d: 5n })"
                "0.1 + 0.2");
           test_case "floating power keeps the exponent as a bigint" `Quick
             (compiles_to ~as_type:"Float" "$pow_float(-1.0, 9007199254740993n)"
@@ -2084,11 +2082,42 @@ function modulo(left, right) {
   return right === 0n ? $Option.None : $Option.Some($mod(left, right));
 }
 
+function even$q(n) {
+  return $mod(n, 2n) === 0n;
+}
+
+function odd$q(n) {
+  return !even$q(n);
+}
+
+function gcd(left, right) {
+  while (true) {
+    if (right !== 0n) {
+      const $next_left = right;
+      right = $mod(left, right);
+      left = $next_left;
+      continue;
+    } else {
+      return left < 0n ? -left : left;
+    }
+  }
+}
+
+function lcm(left, right) {
+  const factor = gcd(left, right);
+  if (factor === 0n) {
+    return 0n;
+  } else {
+    const multiple = $div(left, factor) * right;
+    return multiple < 0n ? -multiple : multiple;
+  }
+}
+
 function to_char(n) {
   return n < 0n || n > 1114111n ? $Option.None : 55296n <= n && n <= 57343n ? $Option.None : $Option.Some(Number(n));
 }
 
-export { divide, modulo, to_char };
+export { divide, modulo, even$q, odd$q, gcd, lcm, to_char };
 |}
                )
                [ ("main.nite", "main = Int.to_char(97)") ]);
@@ -5244,6 +5273,7 @@ export { main };
             (is_written_as
                [
                  "midnite/Option.mjs";
+                 "midnite/Int.mjs";
                  "midnite/Pair.mjs";
                  "midnite/Rational.mjs";
                  "midnite/Function.mjs";
@@ -5271,12 +5301,13 @@ import * as $Rational from "./Rational.mjs";
                 (String.ends_with
                    ~suffix:
                      "export { empty$q, length, sum as $generic$sum, product \
-                      as $generic$product, average as $generic$average, first, \
-                      last, at, contains$q as $generic$contains$q, find, \
-                      any$q, all$q, map, filter, filter_map, partition, fold, \
-                      sort as $generic$sort, sort_by as $generic$sort_by, \
-                      reverse, take, drop, flatten, zip, unzip, range, join, \
-                      to_string };\n"
+                      as $generic$product, average as $generic$average, \
+                      minimum as $generic$minimum, maximum as \
+                      $generic$maximum, first, last, at, contains$q as \
+                      $generic$contains$q, find, any$q, all$q, map, filter, \
+                      filter_map, partition, fold, sort as $generic$sort, \
+                      sort_by as $generic$sort_by, reverse, take, drop, \
+                      flatten, zip, unzip, range, join, to_string };\n"
                    (List.assoc "midnite/List.mjs"
                       (modules [ ("main.nite", "main = List.length([1])") ]))));
           test_case "a search in a String is a method of JavaScript's" `Quick
@@ -5321,6 +5352,7 @@ export { both, main };
             (is_written_as
                [
                  "midnite/Option.mjs";
+                 "midnite/Int.mjs";
                  "midnite/Pair.mjs";
                  "midnite/Rational.mjs";
                  "midnite/Function.mjs";
@@ -5450,7 +5482,7 @@ function to_int(text) {
 }
 
 function to_rational(text) {
-  return $read_ratio(text, $Rational.from_ratio, 10000n, $Option.None);
+  return $read_ratio(text, $Rational.$generic$divide.bind(null, "Int", "Int"), 10000n, $Option.None);
 }
 
 function to_float(text) {

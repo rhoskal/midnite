@@ -72,7 +72,10 @@ exact binary64 representation. `Rational.to_float(0.1)` says so with
 whether `19.995` is a price or how to handle a half cent. Choose a mode
 when rounding, and ask for text when trailing zeros matter. Even JSON
 can't encode every fraction as a number: `Json.rational(1 / 3)` leaves
-the choice of precision or another encoding to the caller.
+the choice of precision or another encoding to the caller. `Json.float`
+has a different contract: reading the number back as a `Float` must
+recover its bits. So the `Float` nearest to `0.1` can be written as `0.1`,
+even though its exact value has a much longer decimal expansion.
 
 ## Extending constraints
 
@@ -226,6 +229,12 @@ Width belongs at the boundary. Moving a bit left by 64 should multiply by
 other hand, needs a position to wrap at. A named width makes that choice
 visible at the call site.
 
+**Why allow signed shifts?** To move from bit `i` to bit `j`, shift left by
+`j - i`. A negative distance reverses the direction, just as for rotations.
+A width, in contrast, counts how many low bits to keep. As with `List.take`,
+a nonpositive count selects nothing. Neither case needs a runtime trap
+or a checked variant for use with a computed count.
+
 **Why scalar values?** Code units expose the backend: JavaScript orders
 `"\u{1F600}"` before `"\u{FF5E}"`, UTF-8 the other way round. Allowing half
 a surrogate pair as a `Char` would let `List.to_string` build text with no
@@ -358,11 +367,10 @@ of a hand-written parser. Layout didn't disambiguate anything in the trials.
   much? Real pipelines and callbacks are better tests than isolated calls.
 - **Portability.** Which tail calls should be guaranteed to run in constant
   stack space? Which results of mathematical functions like `Float.pow`
-  should agree bit for bit across backends? Should negative shift counts
-  stop the program? The original aim was to emit native code directly rather
-  than through LLVM. [Deploying one executable](compiler.md) leaves both
-  options open. A second backend would also test what a user-declared
-  foreign function can safely promise.
+  should agree bit for bit across backends? The original aim was to emit
+  native code directly rather than through LLVM. [Deploying one executable](compiler.md)
+  leaves both options open. A second backend would also test what a
+  user-declared foreign function can safely promise.
 - **Diagnostics.** In `f(x) + f(1.5) + x`, the use that fixes `x`'s type
   doesn't mention `x`. Show that use or the whole chain? Neither side is
   necessarily the mistake. Rechecking only a failing declaration with a

@@ -5,6 +5,8 @@ module Library.Json.DecodeTest exposing
     , equivalent_keys_are_duplicates
     , explicit_null
     , first_bad_element
+    , float_round_trip
+    , floating_numbers
     , fuzz_int_round_trip
     , ignored_duplicates
     , invalid_optional_field
@@ -13,7 +15,9 @@ module Library.Json.DecodeTest exposing
     , missing_optional_fields
     , nested_error
     , null_is_not_a_default
+    , numeric_errors
     , quote_in_path
+    , rational_numbers
     , repeated_defaulted_field
     , repeated_optional_field
     , supplied_values
@@ -198,6 +202,89 @@ fun large_integers() =
     |> Json.to_string()
     |> Decode.parse(fn (value) -> Decode.array(value, Decode.int))
     |> Test.equal(~expected = Ok(values))
+
+
+fun rational_numbers() =
+    let
+        fun exact(text) =
+            Decode.parse(text, Decode.rational)
+    in
+    [ exact("9007199254740993")
+    , exact("0.10000000000000001")
+    , exact("1.25E-1")
+    , exact("-0e99999999999999999999")
+    , exact("1e-10000")
+    , exact("1e400")
+    ]
+    |> Test.equal(
+        ~expected =
+            [ Ok(9007199254740993)
+            , Ok(0.10000000000000001)
+            , Ok(1 / 8)
+            , Ok(0)
+            , Ok(1 / 10 ^ 10000)
+            , Ok(10 ^ 400)
+            ]
+    )
+
+
+fun floating_numbers() =
+    let
+        fun approximate(text) =
+            Decode.parse(text, Decode.float)
+    in
+    [ approximate("9007199254740993")
+    , approximate("9007199254740995")
+    , approximate("1.25E-1")
+    , Result.map(approximate("-1e-10001"), fn (x) -> 1 /. x)
+    ]
+    |> Test.equal(
+        ~expected =
+            [Ok(9007199254740992), Ok(9007199254740996), Ok(0.125), Ok(-Float.infinity)]
+    )
+
+
+fun float_round_trip() =
+    let
+        fun decode(x) =
+            let
+                Some(value) <- Json.float(x)
+            in
+            Some(Decode.parse(Json.to_string(value), Decode.float))
+
+        values : List<Float> = [0.1, -1.7976931348623157e308, 5.0e-324, -0.0]
+    in
+    List.map(values, decode)
+    |> Test.equal(~expected = List.map(values, fn (x) -> Some(Ok(x))))
+
+
+fun numeric_errors() =
+    let
+        fun array(text, decoder) =
+            Decode.parse(text, fn (value) -> Decode.array(value, decoder))
+            |> Result.map_error(Decode.describe)
+            |> Result.map(List.length)
+
+        limit =
+            Err(
+                "$[1]: expected zero or a number with an exponent from -10000 through 10000"
+            )
+    in
+    [ array("[0,1e10001]", Decode.rational)
+    , array("[1,1e-10001]", Decode.rational)
+    , array("[1.5,1e400]", Decode.float)
+    , array("[\"0.1\"]", Decode.rational)
+    , array("[null]", Decode.float)
+    ]
+    |> Test.equal(
+        ~expected =
+            [ limit
+            , limit
+            , Err("$[1]: expected a number in the range of a Float")
+            , Err("$[0]: expected a number")
+            , Err("$[0]: expected a number")
+            ]
+    )
 
 
 fun fuzz_int_round_trip() =

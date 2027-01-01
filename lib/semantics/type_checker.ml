@@ -751,6 +751,8 @@ let private_to (interface : interface) ?(what = "") (name : string Ast.located)
    module, and those two have both under these names. *)
 let other_names =
   [
+    (("List", "min"), ("List", "minimum"));
+    (("List", "max"), ("List", "maximum"));
     (("List", "head"), ("List", "first"));
     (("List", "hd"), ("List", "first"));
     (("List", "nth"), ("List", "at"));
@@ -844,6 +846,9 @@ let other_names =
     (("Rational", "parse"), ("String", "to_rational"));
     (("Rational", "from_string"), ("String", "to_rational"));
     (("Rational", "from_int"), ("Int", "to_rational"));
+    (("Int", "abs"), ("Numeric", "abs"));
+    (("Rational", "abs"), ("Numeric", "abs"));
+    (("Float", "abs"), ("Numeric", "abs"));
     (("String", "toFloat"), ("String", "to_float"));
     (("Float", "parse"), ("String", "to_float"));
     (("Float", "from_string"), ("String", "to_float"));
@@ -937,6 +942,15 @@ let other_ways =
     ( ("Bytes", "slice"),
       "to take three bytes starting at index 2, write `data |> \
        Bytes.drop(~count = 2) |> Bytes.take(~count = 3)`" );
+    (("Rational", "add"), "write `left + right` to add fractions");
+    (("Rational", "subtract"), "write `left - right` to subtract fractions");
+    (("Rational", "multiply"), "write `left * right` to multiply fractions");
+    (("Rational", "negate"), "write `-x` to negate a fraction");
+    ( ("Rational", "from_ratio"),
+      "use `Rational.divide(n, d)` for an `Option<Rational>`, or `n / d` when \
+       `d` is known to be nonzero" );
+    ( ("Rational", "power"),
+      "use `x ^ n` or `Numeric.power(x, n)` for a checked power" );
     (("Float", "floor"), round "Floor");
     (("Float", "ceiling"), round "Ceiling");
     (("Float", "truncate"), round "Truncate");
@@ -953,6 +967,14 @@ let other_ways =
     (("String", "capitalize"), no_capitalize);
     (("String", "capitalize_ascii"), no_capitalize);
   ]
+  @ List.concat_map
+      (fun owner ->
+        List.map
+          (fun name ->
+            ( (owner, name),
+              Printf.sprintf "write `import Order` and use `Order.%s`" name ))
+          [ "min"; "max"; "clamp" ])
+      [ "Int"; "Rational"; "Float"; "Numeric" ]
   @ List.map
       (fun name -> (("Char", name), test_letters))
       [
@@ -3688,7 +3710,7 @@ let unknown_constructor env (name : string Ast.located) ~matched =
           a String"
        else if name.node = "Rational" then
          "`Rational` is a type, not a constructor; use `Int.to_rational(…)` or \
-          `Rational.from_ratio(…)`"
+          `Rational.divide(…)`"
        else if name.node = "Bytes" then
          "`Bytes` is a type, not a constructor; use `Bytes.from_list(…)` or \
           `Bytes.from_string(…)`"

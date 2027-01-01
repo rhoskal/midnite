@@ -26,6 +26,8 @@ module List exposing
     , last
     , length
     , map
+    , maximum
+    , minimum
     , partition
     , product
     , range
@@ -116,6 +118,36 @@ fun product(list : List<a>) : a where a : Numeric =
 fun average(list : List<a>) : Option<Rational> where a : Exact =
     sum(list)
     |> Rational.divide(length(list))
+
+
+# Start with the first element, so a tie keeps the earliest one.
+fun best(list : List<a>, pick : (a, a) uses e -> a) uses e : Option<a> =
+    match list with
+    | [] -> None
+    | head :: rest -> Some(fold(rest, pick, ~initial = head))
+    end
+
+
+## The least element in `List.sort` order, or `None` for an empty list.
+## Keep the first of any ties. A single pass, without sorting.
+##
+## ```
+## List.minimum([0.5, -1 / 3, 2]) == Some(-1 / 3)
+## List.minimum(["red", "blue"]) == Some("blue")
+## ```
+fun minimum(list : List<a>) : Option<a> where a : Comparable =
+    best(list, Order.min)
+
+
+## The greatest element in `List.sort` order, or `None` for an empty list.
+## Keep the first of any ties. `NaN` comes after every other `Float`.
+##
+## ```
+## List.maximum([3, 7, 5]) == Some(7)
+## List.maximum(List.range(~from = 1, ~through = 0)) == None
+## ```
+fun maximum(list : List<a>) : Option<a> where a : Comparable =
+    best(list, Order.max)
 
 
 ## The first element, or `None` when the list is empty.
