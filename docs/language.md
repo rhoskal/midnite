@@ -1195,6 +1195,7 @@ type Shape =
 ## Geometry.Shape.area(Geometry.Shape.Rectangle(2.0, 3.0)) == 6.0
 ## ```
 ##
+## @stability experimental
 ## @since 1.1.0
 fun area(shape) =
     match shape with
@@ -2285,17 +2286,20 @@ Two optional tags can follow the text and examples, once each, in either
 order. Put each on its own line, directly after `## `.
 
 - `@stability stable` means the author intends to keep the API compatible.
-  `@stability experimental` means it may change or disappear. A module's
-  stability applies to its documented declarations unless they give their own.
+  `@stability experimental` means it may change or disappear. Omitting
+  `@stability` makes no compatibility promise.
 - `@since 1.1.0` names the first version of the library that provides this
   name, not the last version to change it. Write three decimal numbers
-  without leading zeros. A declaration doesn't inherit the module's version.
+  without leading zeros.
 
-In [the example above](#files-and-modules), `Geometry.Shape.area` is stable
-and dates from 1.1.0, even though the module dates from 1.0.0. The tags
-inform readers; they don't change how a program runs. Outside a fenced block,
-a line starting with `@` and a lowercase letter starts a tag. To write a
-literal name like `@since` at the start of a line, put it in backticks.
+A declaration doesn't inherit tags from its module. In
+[the example above](#files-and-modules), `Geometry.Shape` is stable and
+dates from 1.0.0. Its `area` function is experimental and first appeared
+in 1.1.0. Tags inform readers; they don't change how a program runs.
+
+Outside a fenced block, a line starting with `@` and a lowercase letter
+starts a tag. To write a literal name like `@since` at the start of a line,
+put it in backticks.
 
 ### Examples in a doc comment
 

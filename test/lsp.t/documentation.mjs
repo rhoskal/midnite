@@ -34,10 +34,11 @@ for (const kind of ["markdown", "plaintext"]) {
       return reply.result;
     }
     const markdown = kind === "markdown";
+    // A new function with just @since makes no promise about stability.
     const doc = markdown ? [
       "Double a number.", "", "**Example**", "", "```midnite doc", ...examples, "", ...display,
-      "", "  **Example**", "", "  ~~~midnite doc", ...indented, "", "**Experimental** · Since 1.2.0",
-    ].join("\n") : body.join("\n") + "\n\nExperimental · Since 1.2.0";
+      "", "  **Example**", "", "  ~~~midnite doc", ...indented, "", "Since 1.2.0",
+    ].join("\n") : body.join("\n") + "\n\nSince 1.2.0";
     const signature = "fun double(x : Int) : Int";
     const header = markdown ? "```midnite doc\n" + signature + "\n```" : signature;
     const use = lines.length - 2;
@@ -51,7 +52,7 @@ for (const kind of ["markdown", "plaintext"]) {
     assert.equal(help.signatures[0].label, signature);
     assert.deepEqual(help.signatures[0].documentation, expected);
 
-    // The defining module, not this experimental client, supplies stability.
+    // An imported function keeps its own stability and version.
     const price = use + 1;
     const position = lines[price].indexOf("round") + 2;
     const [round] = await query("completion", price, position);

@@ -282,6 +282,25 @@ let test_library_pages () =
                  ## Private.\n\
                  foreign fun hidden(n : Int) : Int"))))
 
+(* Once a standard library module publishes its stability and history,
+   require an explicit choice for each name it exposes, including new ones. *)
+let test_library_metadata () =
+  let require name = function
+    | Some { Ast.stability = Some _; since = Some _; _ } -> ()
+    | _ -> failf "%s needs its own `@stability` and `@since`" name
+  in
+  List.iter
+    (fun (page : Reference.page) ->
+      match page.doc with
+      | None | Some { stability = None; since = None; _ } -> ()
+      | Some _ ->
+          require page.name page.doc;
+          List.iter
+            (fun (entry : Type_checker.documented) ->
+              require (page.name ^ "." ^ entry.name) entry.doc)
+            page.exposes)
+    (library_pages Standard_library.modules)
+
 let test_library_error () =
   match
     Reference.library_program
@@ -534,19 +553,20 @@ three = 3|}
      ```midnite\n\
      first = Count.one\n\
      ```\n\n\
-     **Stable** · Since 1.1.0\n";
-  has "a declaration can override stability without inheriting the version"
-    markdown "Two.\n\n**Experimental**\n";
-  has "a documented declaration inherits only stability" markdown
-    "Three.\n\n**Stable**\n";
+     Since 1.1.0\n";
+  has "an experimental API in a stable module has no implicit version" markdown
+    "Two.\n\n**Experimental**\n";
+  check bool "an untagged declaration inherits neither tag" true
+    (String.ends_with ~suffix:"Three.\n" markdown);
   let html = Html.page ~title:"Modules" pages page in
   has "one example block as HTML" html
     "<p><strong>Example</strong></p>\n\
      <pre><code class=\"language-midnite\">Count.one == 1\n\
      Count.one &lt; 2\n\
      </code></pre>";
-  has "the declaration's version" html
-    "<p><strong>Stable</strong> · Since 1.1.0</p>";
+  has "a version alone makes no stability promise" html "<p>Since 1.1.0</p>";
+  has "its own stability" html "<p><strong>Experimental</strong></p>";
+  has "neither tag" html "<p>Three.</p>\n</section>";
   has_not "no raw tags in HTML" html "@stability";
   has_not "no raw tags in Markdown" markdown "@since"
 
@@ -1065,6 +1085,8 @@ let () =
           test_case "a script has none" `Quick test_script_has_no_page;
           test_case "a module with dots in its name" `Quick test_dotted_names;
           test_case "the standard library" `Quick test_library_pages;
+          test_case "each public name has its own tags" `Quick
+            test_library_metadata;
           test_case "a mistake in the library" `Quick test_library_error;
           test_case "what a name between backticks leads to" `Quick test_targets;
           test_case "files that would be one" `Quick test_clashes;

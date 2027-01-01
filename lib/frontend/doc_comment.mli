@@ -11,10 +11,6 @@ val parse : location:Location.t -> string Ast.located list -> Ast.doc
     Raises {!Diagnostics.Error} on an unclosed block, an applied type outside
     backticks, or a misplaced, unknown, repeated or invalid tag. *)
 
-val in_module : module_doc:Ast.doc option -> Ast.doc -> Ast.doc
-(** A declaration without its own stability uses the module's. The version
-    belongs only to the name that was introduced in it. *)
-
 val text : Ast.doc -> string
 (** The body as written, with line breaks but without the tags at the end. *)
 

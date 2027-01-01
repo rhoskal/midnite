@@ -318,12 +318,6 @@ let parse ~location lines : Ast.doc =
   in
   outside [] [] lines
 
-let in_module ~module_doc (doc : Ast.doc) =
-  match (doc.stability, module_doc) with
-  | None, Some { Ast.stability = Some _ as stability; _ } ->
-      { doc with stability }
-  | _ -> doc
-
 let text (doc : Ast.doc) =
   let lines = function
     | Ast.Prose lines -> lines

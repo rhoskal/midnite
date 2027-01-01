@@ -51,6 +51,7 @@ import Option exposing (Option(..))
 ## Float.pi > 3.14f64
 ## ```
 ##
+## @stability stable
 ## @since 0.1.0
 pi : Float = 3.141592653589793f64
 
@@ -63,6 +64,7 @@ pi : Float = 3.141592653589793f64
 ## -Float.infinity == -1f64 / 0
 ## ```
 ##
+## @stability stable
 ## @since 0.1.0
 infinity : Float = 1f64 / 0
 
@@ -75,6 +77,7 @@ infinity : Float = 1f64 / 0
 ## Float.nan /= Float.nan
 ## ```
 ##
+## @stability stable
 ## @since 0.1.0
 nan : Float = 0f64 / 0
 
@@ -88,6 +91,7 @@ nan : Float = 0f64 / 0
 ## Float.to_string(Float.abs(-0f64)) == "0.0"
 ## ```
 ##
+## @stability stable
 ## @since 0.1.0
 foreign fun abs(x : Float) : Float
 
@@ -101,6 +105,7 @@ foreign fun abs(x : Float) : Float
 ## not Float.finite?(Float.infinity)
 ## ```
 ##
+## @stability stable
 ## @since 0.1.0
 fun finite?(x : Float) : Bool =
     abs(x) < infinity
@@ -113,6 +118,7 @@ fun finite?(x : Float) : Bool =
 ## not Float.infinite?(Float.nan)
 ## ```
 ##
+## @stability stable
 ## @since 0.1.0
 fun infinite?(x : Float) : Bool =
     abs(x) == infinity
@@ -125,6 +131,7 @@ fun infinite?(x : Float) : Bool =
 ## not Float.nan?(1f64 / 0)
 ## ```
 ##
+## @stability stable
 ## @since 0.1.0
 fun nan?(x : Float) : Bool =
     not finite?(x) and not infinite?(x)
@@ -140,6 +147,7 @@ fun nan?(x : Float) : Bool =
 ## not Float.close?(1, 1.5f64, ~within = 0.1f64)
 ## ```
 ##
+## @stability stable
 ## @since 0.1.0
 fun close?(left : Float, right : Float, ~within : Float) : Bool =
     finite?(within) and within >= 0 and (left == right or abs(left - right) <= within)
@@ -160,6 +168,7 @@ fun close?(left : Float, right : Float, ~within : Float) : Bool =
 ## Float.power(1, ~exponent = Float.nan) == 1
 ## ```
 ##
+## @stability stable
 ## @since 0.1.0
 foreign fun power(base : Float, ~exponent : Float) : Float
 
@@ -173,6 +182,7 @@ foreign fun power(base : Float, ~exponent : Float) : Float
 ## Float.nan?(Float.sqrt(-1))
 ## ```
 ##
+## @stability stable
 ## @since 0.1.0
 foreign fun sqrt(x : Float) : Float
 
@@ -187,6 +197,7 @@ foreign fun sqrt(x : Float) : Float
 ## Float.finite?(Float.hypot(3.0e200f64, 4.0e200f64))
 ## ```
 ##
+## @stability stable
 ## @since 0.1.0
 foreign fun hypot(left : Float, right : Float) : Float
 
@@ -198,6 +209,7 @@ foreign fun hypot(left : Float, right : Float) : Float
 ## Float.close?(Float.exp(1), 2.71828f64, ~within = 0.00001f64)
 ## ```
 ##
+## @stability stable
 ## @since 0.1.0
 foreign fun exp(x : Float) : Float
 
@@ -211,6 +223,7 @@ foreign fun exp(x : Float) : Float
 ## Float.log(0) == -Float.infinity
 ## ```
 ##
+## @stability stable
 ## @since 0.1.0
 foreign fun log(x : Float) : Float
 
@@ -221,6 +234,7 @@ foreign fun log(x : Float) : Float
 ## Float.log2(1024) == 10
 ## ```
 ##
+## @stability stable
 ## @since 0.1.0
 foreign fun log2(x : Float) : Float
 
@@ -231,6 +245,7 @@ foreign fun log2(x : Float) : Float
 ## Float.log10(1000) == 3
 ## ```
 ##
+## @stability stable
 ## @since 0.1.0
 foreign fun log10(x : Float) : Float
 
@@ -241,6 +256,7 @@ foreign fun log10(x : Float) : Float
 ## Float.close?(Float.sin(Float.pi / 6), 0.5f64, ~within = 1.0e-15f64)
 ## ```
 ##
+## @stability stable
 ## @since 0.1.0
 foreign fun sin(angle : Float) : Float
 
@@ -251,6 +267,7 @@ foreign fun sin(angle : Float) : Float
 ## Float.cos(0) == 1
 ## ```
 ##
+## @stability stable
 ## @since 0.1.0
 foreign fun cos(angle : Float) : Float
 
@@ -261,6 +278,7 @@ foreign fun cos(angle : Float) : Float
 ## Float.close?(Float.tan(Float.pi / 4), 1, ~within = 1.0e-15f64)
 ## ```
 ##
+## @stability stable
 ## @since 0.1.0
 foreign fun tan(angle : Float) : Float
 
@@ -273,6 +291,7 @@ foreign fun tan(angle : Float) : Float
 ## Float.asin(0) == 0
 ## ```
 ##
+## @stability stable
 ## @since 0.1.0
 foreign fun asin(x : Float) : Float
 
@@ -285,6 +304,7 @@ foreign fun asin(x : Float) : Float
 ## Float.acos(1) == 0
 ## ```
 ##
+## @stability stable
 ## @since 0.1.0
 foreign fun acos(x : Float) : Float
 
@@ -295,6 +315,7 @@ foreign fun acos(x : Float) : Float
 ## Float.atan(0) == 0
 ## ```
 ##
+## @stability stable
 ## @since 0.1.0
 foreign fun atan(x : Float) : Float
 
@@ -307,6 +328,7 @@ foreign fun atan(x : Float) : Float
 ## Float.close?(Float.atan2(~y = 1, ~x = -1), 3 * Float.pi / 4, ~within = 1.0e-15f64)
 ## ```
 ##
+## @stability stable
 ## @since 0.1.0
 foreign fun atan2(~y : Float, ~x : Float) : Float
 
@@ -322,6 +344,7 @@ foreign fun atan2(~y : Float, ~x : Float) : Float
 ## Float.to_int(Int.to_float(9223372036854775807)) == None
 ## ```
 ##
+## @stability stable
 ## @since 0.1.0
 fun to_int(x : Float) : Option<Int> =
     whole(x, Some, ~invalid = None)
@@ -342,6 +365,7 @@ foreign fun whole(x : Float, exact : (Int) -> a, ~invalid : a) : a
 ## Float.to_dec(Float.infinity) == None
 ## ```
 ##
+## @stability stable
 ## @since 0.1.0
 fun to_dec(x : Float) : Option<Dec> =
     decimal(x, Some, ~invalid = None)
@@ -361,6 +385,7 @@ foreign fun decimal(x : Float, exact : (Dec) -> a, ~invalid : a) : a
 ## Float.round(-2.5f64) == -3
 ## ```
 ##
+## @stability stable
 ## @since 0.1.0
 foreign fun round(x : Float) : Int
 
@@ -374,6 +399,7 @@ foreign fun round(x : Float) : Int
 ## Float.floor(-2.5f64) == -3
 ## ```
 ##
+## @stability stable
 ## @since 0.1.0
 foreign fun floor(x : Float) : Int
 
@@ -387,6 +413,7 @@ foreign fun floor(x : Float) : Int
 ## Float.ceiling(-2.5f64) == -2
 ## ```
 ##
+## @stability stable
 ## @since 0.1.0
 foreign fun ceiling(x : Float) : Int
 
@@ -400,6 +427,7 @@ foreign fun ceiling(x : Float) : Int
 ## Float.truncate(-2.5f64) == -2
 ## ```
 ##
+## @stability stable
 ## @since 0.1.0
 foreign fun truncate(x : Float) : Int
 
@@ -416,5 +444,6 @@ foreign fun truncate(x : Float) : Int
 ## Float.to_string(0.1f64 + 0.2f64) == "0.30000000000000004"
 ## ```
 ##
+## @stability stable
 ## @since 0.1.0
 foreign fun to_string(x : Float) : String

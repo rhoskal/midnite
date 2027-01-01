@@ -36,6 +36,7 @@ import Option exposing (Option(..))
 ## Dec.abs(-1.0e-18) == 1.0e-18
 ## ```
 ##
+## @stability stable
 ## @since 0.1.0
 fun abs(n : Dec) : Dec =
     if n < 0.0 then
@@ -60,6 +61,7 @@ fun abs(n : Dec) : Dec =
 ## Dec.round(-1.29, ~places = 1, ~mode = Dec.Truncate) == -1.2
 ## ```
 ##
+## @stability stable
 ## @since 0.1.0
 type Rounding =
     | TiesToEven
@@ -80,6 +82,7 @@ type Rounding =
 ## Dec.round(3.09 / 1.20, ~places = 2, ~mode = Dec.TiesToEven) == 2.58
 ## ```
 ##
+## @stability stable
 ## @since 0.1.0
 foreign fun round(n : Dec, ~places : Int, ~mode : Rounding) : Dec
 
@@ -95,6 +98,7 @@ foreign fun round(n : Dec, ~places : Int, ~mode : Rounding) : Dec
 ## Dec.to_int(9223372036854775808.0) == None
 ## ```
 ##
+## @stability stable
 ## @since 0.1.0
 fun to_int(n : Dec) : Option<Int> =
     whole(n, Some, ~invalid = None)
@@ -112,6 +116,7 @@ foreign fun whole(n : Dec, exact : (Int) -> a, ~invalid : a) : a
 ## Dec.to_float(9007199254740993.0) == 9007199254740992f64
 ## ```
 ##
+## @stability stable
 ## @since 0.1.0
 foreign fun to_float(n : Dec) : Float
 
@@ -126,5 +131,6 @@ foreign fun to_float(n : Dec) : Float
 ## String.to_dec("19.90") |> Option.map(Dec.to_string) == Some("19.9")
 ## ```
 ##
+## @stability stable
 ## @since 0.1.0
 foreign fun to_string(n : Dec) : String
