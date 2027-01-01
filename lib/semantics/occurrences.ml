@@ -94,6 +94,8 @@ type collection = {
   enclosing : (string * Types.t) list;
   items : (Location.t, item) Hashtbl.t;
   labels : (Location.t, Location.t) Hashtbl.t;
+  numbers :
+    (Ast.number Ast.located * Types.t * (string * Types.t) list) list ref;
 }
 
 type t = collection option
@@ -136,7 +138,7 @@ let record ?typ ?(obligations = Plain) ?(shorthand = false) t
     (name : string Ast.located) target =
   match t with
   | None -> ()
-  | Some { sources; own; items; enclosing; labels } ->
+  | Some { sources; own; items; enclosing; labels; _ } ->
       let key = unqualified name.node in
       let label at = Hashtbl.find_opt sources.fields (at, key) in
       let definition =
@@ -185,6 +187,7 @@ let create sources own (program : Ast.program) =
         own;
         items = Hashtbl.create 64;
         labels = Hashtbl.create 8;
+        numbers = ref [];
         enclosing = [];
       }
   in
@@ -202,6 +205,18 @@ let create sources own (program : Ast.program) =
       end)
     program.imports;
   t
+
+let number t token ty =
+  match t with
+  | None -> ()
+  | Some c -> c.numbers := (token, ty, c.enclosing) :: !(c.numbers)
+
+let map_numbers f = function
+  | None -> []
+  | Some c ->
+      List.rev_map
+        (fun (token, ty, enclosing) -> (token, f ~enclosing ty))
+        !(c.numbers)
 
 let find t at = Option.bind t (fun c -> Hashtbl.find_opt c.items at)
 

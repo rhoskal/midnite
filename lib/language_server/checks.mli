@@ -23,7 +23,7 @@ type resolution = {
   occurrence : Editor.Analysis.occurrence;
   target : Lsp.Types.Location.t option;
 }
-(** The name and its definition, if the latter has a file URI. *)
+(** The name or literal, and its definition if it has one with a file URI. *)
 
 val resolve :
   t -> path:string -> offset:int -> [ `Resolved of resolution option | `Pending ]

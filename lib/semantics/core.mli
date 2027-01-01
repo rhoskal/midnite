@@ -227,6 +227,15 @@ val field : pending -> string Ast.located -> int -> unit
 val record : pending -> Ast.expr -> Types.t -> unit
 (** Remember the type until the enclosing declarations have settled. *)
 
+val inferred_type : pending -> Ast.expr -> Types.t option
+(** Recover a type already recorded during inference, for diagnostics only. This
+    may scan the file. The type need not be settled yet. *)
+
+val binary_parent :
+  pending -> Ast.expr -> (Ast.binary_op * Ast.expr * Ast.expr) option
+(** Find an already recorded binary operator with this operand, if any. For
+    diagnostics after delayed field resolution. May scan the file. *)
+
 val finish :
   owner:string option ->
   known_as:(string -> string) ->

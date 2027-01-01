@@ -78,6 +78,10 @@ When a file checks, hover over a name to see its type at that use and any
 `fun id(x : Int) : Int`. In an `exposing` list you see the public signature:
 an opaque type doesn't show its constructors there.
 
+Hover over a [number](#numbers) in an expression or pattern to see its
+inferred type. For example, `0.1` can be a `Rational`, a `Float` or a
+variable with a `Fractional` constraint.
+
 **Go to Definition** follows a name to its declaration, including local
 bindings and names from other files. In `Span.parse`, select `Span` for the
 module or `parse` for the function. The editor can also list document symbols
@@ -407,6 +411,25 @@ This prints `Pair(0.3, 0.30000000000000004)`. The annotation makes the
 second sum a binary64 addition. A literal can take the type of its
 neighbour: `price * 2` works. A value that already has a type **doesn't
 convert implicitly**. For `count : Int`, write `price * Int.to_rational(count)`.
+
+A top-level value gets its type from its definition alone. A local value
+has one type across **all** its uses in the enclosing declaration, even
+later ones:
+
+```midnite
+main =
+    let
+        total = 0.1 + 0.2
+        same = total == 0.3
+    in
+    Pair(same, Float.to_string(total))
+```
+
+This gives `Pair(False, "0.30000000000000004")`. `Float.to_string` needs a
+`Float`, so the addition and comparison both use binary64. To keep the
+calculation exact, write `total : Rational = 0.1 + 0.2` and use
+`Rational.to_string(total)`. To round only for display, use
+`Float.to_string(Float.approximate(total))`.
 
 An `Int` is a signed integer of arbitrary precision. There is no largest
 or smallest `Int`. Intermediate results are exact too: `2 ^ 100 + 1 - 2 ^ 100`
@@ -1144,6 +1167,13 @@ Its first call defaults to `Rational`; the second returns a `Float` because
 any digits: in `values` the input list is a `List<Int>`. The default must
 meet **all** the constraints. Midnite doesn't search for another type or
 pick a type for an unrelated unknown like the element of `[]`.
+
+Only `Rational` satisfies **both** `Exact` and `Fractional`. For example,
+in `fun step(x) = (x + 0.5) / 2`, the decimal point rules out `Int` and `/`
+rules out `Float`. The inferred signature keeps both constraints on `x`,
+so a generic caller can pass a variable with both promises. Write
+`x : Rational` instead if the body needs a concrete `Rational`, for example
+to call `Rational.numerator(x)`.
 
 When mutually recursive functions are inferred together, a numeric type
 can stay generic only if it appears in every signature in the group. For

@@ -204,6 +204,7 @@ type binding =
    which is worth saying when a later use does not fit. *)
 type origin =
   | Stated  (** Its declaration says what it is. *)
+  | Decimal_value  (** A decimal literal defaulted at its own declaration. *)
   | Operation of { name : string; members : string list }
       (** An operation declared by an [effect], not just a function of the same
           type. Its name and the names of all operations of its group are bare
@@ -353,7 +354,7 @@ type asker =
               here, with the constraint. *)
     }
   | Read of {
-      whole : Location.t;  (** The read, [value.field]. *)
+      read : Ast.expr;  (** The read, [value.field]. *)
       effects : Effects.scope;  (** Where the read was written. *)
       modules : modules;
       value : Ast.expr;
@@ -449,6 +450,17 @@ type env = {
           Keep their common type in the names of the example for reporting. *)
 }
 
+(* A generic caller can pass a variable with both promises. When explaining
+   a mismatch with a concrete number, name the only possible representation. *)
+let exact_fraction ty =
+  match resolve ty with
+  | Variable { contents = Unsolved (_, p) | Rigid (_, _, p) } ->
+      Types.covers p.needs Exact && Types.covers p.needs Fractional
+  | _ -> false
+
+let concrete_for_hint ty =
+  if exact_fraction ty then Types.for_diagnostic ty else resolve ty
+
 (* What to call a type that is not known, except for what it has to be able
    to do. *)
 let in_words ty =
@@ -461,6 +473,8 @@ let in_words ty =
       Some "a Rational or Float"
   | Variable { contents = Unsolved (_, { needs = [ Eq ]; _ }) } ->
       Some "a value that `==` can compare"
+  | Variable _ when concrete_for_hint ty = Rational ->
+      Some "a Rational (both `Exact` and `Fractional`)"
   | Variable { contents = Unsolved (_, { needs = _ :: _ as needs; _ }) } ->
       let names =
         List.map (fun need -> "`" ^ constraint_name need ^ "`") needs
@@ -2114,7 +2128,49 @@ let rule_of (op : Ast.binary_op) =
   | Cons -> In_front
   | Append -> Appended
 
-let approximate_division = "`/` gives a Rational; use `/.` for a Float"
+let requirements env = Evidence.requirements env.instances
+
+(* As for a field read, look up the nominal declaration, not just the
+   spelling. A type declared by another module cannot confer this proof. *)
+let nonzero_payload env ty =
+  match resolve ty with
+  | Named ((("NonZero" | "NonZero.NonZero") as name), [ inner ])
+    when (Names.find name env.types).from_module = Some "NonZero" ->
+      Some inner
+  | _ -> None
+
+let int_to_rational = "convert this Int with `Int.to_rational(…)`"
+
+(* Only a scalar can be a number. Don't expand the parts of e.g. a nested
+   pair just to decide whether to offer an arithmetic conversion. *)
+let number_for_hint ty =
+  match resolve ty with
+  | Variable _ as ty -> Types.for_diagnostic ty
+  | other -> other
+
+let is_number = function Int | Rational | Float -> true | _ -> false
+
+(* The result of [/] doesn't say what either operand was. Only suggest a
+   different operator if it accepts those operands, including the wrapper. *)
+let quotient_hint env (expr : Ast.expr) expected =
+  match expr.node with
+  | Binary (DivExact, left, right) -> (
+      let open Option in
+      let ( let* ) = bind in
+      let* right = Core.inferred_type env.core right in
+      let payload = nonzero_payload env right in
+      match expected with
+      | Int ->
+          let* left = Core.inferred_type env.core left in
+          let integer = Types.can_unify ~requirements:(requirements env) Int in
+          if integer left && integer (value payload ~default:right) then
+            Some
+              "`/` gives a Rational; use `div` for an Int quotient rounded down"
+          else None
+      | Float when is_none payload ->
+          Some "`/` gives a Rational; use `/.` for a Float"
+      | _ -> None)
+  | _ -> None
 
 (* The characters of [text], which is UTF-8. *)
 let characters_of text =
@@ -2158,8 +2214,8 @@ let quotes_hint (expr : Ast.expr) ~expected ~actual =
   | _ -> None
 
 (* How to convert [expr] explicitly when a related type is needed. *)
-let conversion_hint (expr : Ast.expr) ~expected ~actual =
-  match (resolve expected, resolve actual) with
+let conversion_hint env (expr : Ast.expr) ~expected ~actual =
+  match (concrete_for_hint expected, concrete_for_hint actual) with
   | String, Char when Option.is_some (quotes_hint expr ~expected ~actual) ->
       quotes_hint expr ~expected ~actual
   | String, Char -> Some "convert this Char with `Char.to_string(…)`"
@@ -2180,24 +2236,42 @@ let conversion_hint (expr : Ast.expr) ~expected ~actual =
     when resolve element = Int || is_unknown element ->
       Some "`Bytes.to_list(…)` gives the bytes as a `List<Int>`"
   | Int, Char -> Some "convert this Char with `Char.to_int(…)`"
-  | Rational, Int -> Some "convert this Int with `Int.to_rational(…)`"
+  | Rational, Int -> Some int_to_rational
   | Int, Rational ->
-      Some
-        "check for a whole number with `Rational.to_int(…)` or round with \
-         `Rational.round_to_int(…, ~mode = …)`"
+      first_hint
+        [
+          quotient_hint env expr Int;
+          Some
+            "use `Rational.round_to_int(…, ~mode = …)` to round, or check for \
+             a whole number with `Rational.to_int(…)` and handle `None`";
+        ]
   | Rational, String ->
       Some "use `String.to_rational(…)` and handle `None` for invalid input"
   | String, Rational ->
       Some "convert this Rational with `Rational.to_string(…)`"
-  | Float, ((Int | Rational) as from) -> (
+  | Float, Int ->
+      Some
+        "use `Int.to_float(…)` and handle `None`, or allow rounding with \
+         `Float.approximate(…)`"
+  | Float, Rational -> (
       match expr.node with
-      | Binary (DivExact, _, _) -> Some approximate_division
-      | _ ->
+      | Var name
+        when match Names.find_opt name.node env.names with
+             | Some { origin = Decimal_value; _ } -> true
+             | _ -> false ->
           Some
             (Printf.sprintf
-               "use `%s.to_float(…)` and handle `None`, or allow rounding with \
-                `Float.approximate(…)`"
-               (if from = Int then "Int" else "Rational")))
+               "use `Float.approximate(%s)` to round here, or declare `%s : \
+                Float` to round at its definition"
+               name.node name.node)
+      | _ ->
+          first_hint
+            [
+              quotient_hint env expr Float;
+              Some
+                "use `Float.approximate(…)` to allow rounding; \
+                 `Rational.to_float(…)` returns `None` if it would round";
+            ])
   | Int, Float ->
       Some
         "use `Float.to_int(…)` for a whole number or `Float.round_to_int(…, \
@@ -2240,21 +2314,22 @@ let differ_hint =
 (* What to say about [operand] of [op], which is not of the type that [op]
    works on. [beside] is the type of the other operand when [operand] is the
    left one, the first to be checked, and the type can be found. *)
-let operand_hint (op : Ast.binary_op) (operand : Ast.expr) ~beside ~expected
+let operand_hint env (op : Ast.binary_op) (operand : Ast.expr) ~beside ~expected
     ~actual =
   match (resolve expected, resolve actual) with
   | Int, Float when op = Div -> Some "use `/.` for a floating-point quotient"
   | Int, (Rational | Variable _)
     when op = Div && Types.for_diagnostic actual = Rational ->
       Some "use `/` for an exact quotient or `/.` for a Float"
-  | Int, (Char | String) -> conversion_hint operand ~expected ~actual
+  | Int, (Char | String) -> conversion_hint env operand ~expected ~actual
   | String, Named ("List", _) ->
       Some "`<>` joins Strings; use `++` to append lists"
   | String, Bytes when Option.map resolve beside = Some Bytes ->
       Some "`<>` joins Strings; use `Bytes.concat([left, right])` to join bytes"
   | String, other -> (
       match Option.map resolve beside with
-      | Some String | None -> conversion_hint operand ~expected ~actual:other
+      | Some String | None ->
+          conversion_hint env operand ~expected ~actual:other
       | Some _ ->
           (* [a <> b], as SQL and OCaml write "not equal": neither side is a
              String, so nothing was meant to be joined. *)
@@ -2296,6 +2371,13 @@ let type_variable_hint env ~expected ~actual =
              "`%s` and `%s` are type variables, and each can stand for a \
               different type"
              (show expected) (show actual))
+    | None, Rational when exact_fraction ty ->
+        Some
+          (Printf.sprintf
+             "`%s` in the signature%s stays abstract even with both `Exact` \
+              and `Fractional`; use `Rational` to work with a concrete \
+              fraction"
+             name (of_owner env name))
     | None, (Int | Rational | Float | Named _) ->
         Some
           (Printf.sprintf
@@ -2343,7 +2425,8 @@ let settled_hint env (expr : Ast.expr) =
                       "`%s` has no annotation, so its type comes from how it \
                        is used, and an earlier use made it %s"
                       name (a ty)
-                | Open_value | Stated | Operation _ | In_progress _ ->
+                | Open_value | Stated | Decimal_value | Operation _
+                | In_progress _ ->
                     Printf.sprintf
                       "`%s` is a value, so it has one type, and an earlier use \
                        made it %s; only a `fun` can work for more than one \
@@ -2422,24 +2505,16 @@ let joined_hint (expr : Ast.expr) ~expected ~actual =
   | Binary (Concat, _, _), Named ("Bool", []), String -> Some differ_hint
   | _ -> None
 
-(* As for a field read, look up the nominal declaration, not just the
-   spelling. A type declared by another module cannot confer this proof. *)
-let nonzero_payload env ty =
-  match resolve ty with
-  | Named ((("NonZero" | "NonZero.NonZero") as name), [ inner ])
-    when (Names.find name env.types).from_module = Some "NonZero" ->
-      Some inner
-  | _ -> None
-
 let unwrap_hint = "use `NonZero.value(…)` to get the number for this operation"
 
-let checked_number_hint ?expected ty =
+let checked_number_hint env ?expected ty =
   match resolve ty with
   | Named ("Option", [ inner ]) -> (
-      match Types.for_diagnostic inner with
+      match number_for_hint inner with
       | (Int | Rational | Float) as number
         when Option.fold ~none:true
-               ~some:(fun ty -> resolve ty = number)
+               ~some:(fun ty ->
+                 Types.can_unify ~requirements:(requirements env) ty number)
                expected ->
           Some
             "handle `None` with `match` or use `Some(x) <- …` in a `let` that \
@@ -2456,15 +2531,51 @@ let mismatch_hint env (expr : Ast.expr) unmet ~expected ~actual =
       quotes_hint expr ~expected ~actual;
       unapplied_hint expr ~expected ~actual;
       joined_hint expr ~expected ~actual;
-      checked_number_hint ~expected actual;
-      (match (resolve expected, nonzero_payload env actual) with
-      | Int, Some inner when resolve inner = Int -> Some unwrap_hint
-      | Rational, Some inner when resolve inner = Rational -> Some unwrap_hint
+      checked_number_hint env ~expected actual;
+      (match nonzero_payload env actual with
+      | Some inner
+        when Types.can_unify ~requirements:(requirements env) expected inner ->
+          Some unwrap_hint
       | _ -> None);
       unmet;
       type_variable_hint env ~expected ~actual;
       settled_hint env expr;
     ]
+
+let different_operands env op (left : Ast.expr) left_type (right : Ast.expr)
+    right_type unmet =
+  let a = describing [ left_type; right_type ] in
+  let arithmetic = rule_of op = Preserving in
+  let action =
+    if arithmetic then "needs two numbers" else "compares two values"
+  in
+  (* Mark the operand the hint would change, even when it's on the left.
+     Prefer converting an integer to rounding a decimal. *)
+  let l = number_for_hint left_type and r = number_for_hint right_type in
+  let at, hint =
+    match (l, r) with
+    | Int, (Rational | Float) | Rational, Float ->
+        (left, conversion_hint env left ~expected:r ~actual:l)
+    | (Rational | Float), Int | Float, Rational ->
+        (right, conversion_hint env right ~expected:l ~actual:r)
+    | _ when arithmetic ->
+        ( right,
+          mismatch_hint env right unmet ~expected:left_type ~actual:right_type
+        )
+    | _ ->
+        ( right,
+          first_hint
+            [
+              unmet;
+              quotes_hint right ~expected:left_type ~actual:right_type;
+              quotes_hint left ~expected:right_type ~actual:left_type;
+            ] )
+  in
+  Diagnostics.fail at.location ?hint
+    (Printf.sprintf
+       "`%s` %s of the same type, but the left side is %s and the right side \
+        is %s"
+       (Ast.binary_op_symbol op) action (a left_type) (a right_type))
 
 (* Fail because the types at [at] could only be the same if [variable] stood
    for [ty], which contains it. *)
@@ -2629,13 +2740,13 @@ let unmet_hint env ~expected ~actual ({ need; needed_by; cause } : Types.unmet)
         (Int | Rational | Float | Char | String | Bytes | Named _ | Function _)
       ) ->
         None
+    | Fractional, Int when is_variable needed_by (resolve expected) ->
+        Some int_to_rational
     | Fractional, Int
       when Option.is_some (requiring_literal env needed_by Fractional) ->
         Some
           "a decimal point requires `Rational` or `Float`, even for a whole \
            number"
-    | Fractional, Int when is_variable needed_by (resolve expected) ->
-        Some "convert this Int with `Int.to_rational(…)`"
     | _ -> reason
   else if whole then
     (* When it was the argument that had a constraint imposed earlier,
@@ -2657,8 +2768,6 @@ let unmet_hint env ~expected ~actual ({ need; needed_by; cause } : Types.unmet)
       (match reason with
       | Some reason -> required ^ "; " ^ reason
       | None -> required)
-
-let requirements env = Evidence.requirements env.instances
 
 let check_large_literal env ({ need; needed_by; cause } : Types.unmet) =
   if need = Exact && cause.via = [] then
@@ -2701,20 +2810,30 @@ let joined env at actual =
 (* Only point to a branch or list element whose type was known before it
    met the others. In [[], [1], ["a"]] it is [1], not the empty list. Keep
    its own type: the common type can have different invocation requirements. *)
-type alternatives = { common : Types.t; known : (Location.t * Types.t) option }
+type alternatives = {
+  common : Types.t;
+  prior : Ast.expr;
+  known : Types.t option;
+}
 
-let known_result at ty =
-  if Types.fully_known ~numeric_defaults:true ty then Some (at, ty) else None
+let known_result ty =
+  if Types.fully_known ~numeric_defaults:true ty then Some ty else None
 
-let first_result env at actual =
-  { common = joined env at actual; known = known_result at actual }
+let first_result env (expr : Ast.expr) actual =
+  {
+    common = joined env expr.location actual;
+    prior = expr;
+    known = known_result actual;
+  }
 
-let check_result env kind earlier (expr : Ast.expr) actual =
+let check_result ?context env kind earlier (expr : Ast.expr) actual =
   let expected = earlier.common in
   let next =
     match earlier.known with
-    | Some _ -> earlier
-    | None -> { earlier with known = known_result expr.location actual }
+    (* In [1, n, r] it is the Int [n], not the flexible [1], that
+       prevents a Rational [r] from fitting. *)
+    | Some ty when (not (is_unknown ty)) || is_unknown actual -> earlier
+    | _ -> { earlier with prior = expr; known = known_result actual }
   in
   unify_at env expr.location ~expected ~actual ~otherwise:(fun unmet ->
       let what, previous, current =
@@ -2727,23 +2846,47 @@ let check_result env kind earlier (expr : Ast.expr) actual =
         | `List -> ("the elements of a list", "this element", "this one")
       in
       let a = describing [ expected; actual ] in
-      let current = Printf.sprintf "%s is %s" current (a actual) in
-      let related, conflict =
-        match earlier.known with
-        | Some (at, ty) ->
-            let label = Printf.sprintf "%s is %s" previous (a ty) in
-            ([ Diagnostics.related at label ], current)
-        | None -> ([], Printf.sprintf "%s, not %s" current (a expected))
+      let label subject ty = Printf.sprintf "%s is %s" subject (a ty) in
+      let fail at ~related conflict hint =
+        Diagnostics.fail at ~related ?hint
+          (Printf.sprintf "%s must have the same type, but %s" what conflict)
       in
-      Diagnostics.fail expr.location ~related
-        ?hint:
+      (* Prefer the lossless conversion in either order unless a result type
+         was requested. Use the types *before* defaulting in both labels. *)
+      let first = number_for_hint expected and last = number_for_hint actual in
+      let numbers = is_number first && is_number last in
+      let change_first =
+        numbers
+        &&
+        match Option.map resolve context with
+        | Some target when target = first || target = last -> target = last
+        | _ -> first = Int && last = Rational
+      in
+      let prior = earlier.prior in
+      if change_first then
+        let subject, other =
+          if kind = `If then (previous, current) else (current, previous)
+        in
+        let related = Diagnostics.related expr.location (label other actual) in
+        fail prior.location ~related:[ related ] (label subject expected)
+          (conversion_hint env prior ~expected:last ~actual:first)
+      else
+        let current = label current actual in
+        let related, conflict =
+          match earlier.known with
+          | Some ty ->
+              ( [ Diagnostics.related prior.location (label previous ty) ],
+                current )
+          | None -> ([], Printf.sprintf "%s, not %s" current (a expected))
+        in
+        let convert =
+          if numbers then conversion_hint env expr ~expected:first ~actual:last
+          else if kind = `List then conversion_hint env expr ~expected ~actual
+          else None
+        in
+        fail expr.location ~related conflict
           (first_hint
-             [
-               (if kind = `List then conversion_hint expr ~expected ~actual
-                else None);
-               mismatch_hint env expr unmet ~expected ~actual;
-             ])
-        (Printf.sprintf "%s must have the same type, but %s" what conflict));
+             [ convert; mismatch_hint env expr unmet ~expected ~actual ]));
   next
 
 (* Fail if [ty], the type of [operand], is known and is one that the
@@ -3213,7 +3356,7 @@ let settle_reads env ~owners ~are_functions =
     match waiting.asker with
     | Read
         {
-          whole;
+          read;
           effects;
           modules;
           value;
@@ -3227,10 +3370,29 @@ let settle_reads env ~owners ~are_functions =
           read_field env ~level:(Effects.level effects) ~called_with value field
             value_type
         in
-        unify_at env whole ~expected:result ~actual:field_type
+        unify_at env read.location ~expected:result ~actual:field_type
           ~otherwise:(fun unmet ->
+            (* Report [item.count * item.price] just as if [item] had an
+               annotation. The other operand already unified with [result]. *)
+            (match Core.binary_parent env.core read with
+            | Some (op, left, right)
+              when List.mem (rule_of op) [ Preserving; Equality; Ordering ]
+                   && is_number (number_for_hint field_type)
+                   && is_number (number_for_hint result) ->
+                let ty operand =
+                  if operand == read then field_type else result
+                in
+                different_operands env op left (ty left) right (ty right) unmet
+            | _ -> ());
             let a = describing [ field_type; result ] in
-            Diagnostics.fail whole ?hint:unmet
+            Diagnostics.fail read.location
+              ?hint:
+                (first_hint
+                   [
+                     conversion_hint env read ~expected:result
+                       ~actual:field_type;
+                     unmet;
+                   ])
               (Printf.sprintf
                  "the field `%s` of `%s` is %s, but it is used here as %s"
                  field.node
@@ -3242,7 +3404,8 @@ let settle_reads env ~owners ~are_functions =
   in
   let undecided (waiting : waiting) =
     match waiting.asker with
-    | Read { whole; value; field; _ } -> (
+    | Read { read; value; field; _ } -> (
+        let whole = read.location in
         let owner =
           match
             List.find_opt (fun name -> List.mem name owners) waiting.written_in
@@ -3366,6 +3529,11 @@ let default_number env at ty =
   | Some chosen -> (
       match Types.unify ~requirements:(requirements env) ty chosen with
       | Ok () -> ()
+      | Error (Unmet { need; _ }) when exact_fraction ty ->
+          Diagnostics.fail at
+            ~hint:"only `Rational` satisfies both `Exact` and `Fractional`"
+            (Printf.sprintf "`Rational` doesn't implement `%s`"
+               (constraint_name need))
       | Error (Unmet { need; _ }) ->
           Diagnostics.fail at
             ~hint:"add a type annotation that satisfies all the constraints"
@@ -3467,7 +3635,7 @@ let settle env group =
       | Numeric_use { at; _ } -> at
       | Use { name; _ } -> name.location
       | Comparison { left; _ } -> left.location
-      | Read { whole; _ } -> whole
+      | Read { read; _ } -> read.location
     in
     List.iter
       (fun (ty, _) -> if not (shared ty) then default_number env at ty)
@@ -4011,6 +4179,7 @@ let infer_number env ~pattern (token : Ast.number Ast.located) =
     else Evidence.none
   in
   Core.record_number env.core token ty ~representation ~equal;
+  Occurrences.number env.modules.occurrences token ty;
   ty
 
 (* Check [pattern] against [matched], the type of the value it takes apart,
@@ -4601,7 +4770,7 @@ let check_answer env name state (answer : Ast.expr) ~actual ~expected =
           ?hint:
             (first_hint
                [
-                 conversion_hint part ~expected ~actual;
+                 conversion_hint env part ~expected ~actual;
                  mismatch_hint env part unmet ~expected ~actual;
                ])
           (Printf.sprintf "%s %s, but this is %s" what (a expected) (a actual)))
@@ -4688,11 +4857,18 @@ let require_number env symbol need (operand : Ast.expr) ty =
                 (Printf.sprintf "`%s` needs `%s : %s`" symbol name.spelling
                    (constraint_name need))
           | _ ->
+              let compatible ty =
+                Result.is_ok
+                  (Types.outstanding ~requirements:(requirements env) need ty)
+              in
               let hint =
                 match (symbol, known) with
-                | _, Named _ when Option.is_some (nonzero_payload env known) ->
+                | _, Named _
+                  when Option.fold ~none:false ~some:compatible
+                         (nonzero_payload env known) ->
                     Some unwrap_hint
-                | _, Named ("Option", _) -> checked_number_hint known
+                | _, Named ("Option", [ inner ]) when compatible inner ->
+                    checked_number_hint env known
                 | "/", Float -> Some "use `/.` for division with a Float"
                 | ("+" | "^"), String ->
                     Some
@@ -4702,7 +4878,7 @@ let require_number env symbol need (operand : Ast.expr) ty =
                 | "+", Named ("List", _) ->
                     Some "`+` works on numbers; use `++` to append lists"
                 | _, (Char | String) ->
-                    conversion_hint operand ~expected:Int ~actual:ty
+                    conversion_hint env operand ~expected:Int ~actual:ty
                 | _ -> None
               in
               let hint =
@@ -4719,42 +4895,6 @@ let require_number env symbol need (operand : Ast.expr) ty =
               fail ?hint
                 (Printf.sprintf "`%s` needs %s, but this is %s" symbol what
                    (a ty))))
-
-let different_operands env op (left : Ast.expr) left_type (right : Ast.expr)
-    right_type unmet =
-  let a = describing [ left_type; right_type ] in
-  let arithmetic = rule_of op = Preserving in
-  let action =
-    if arithmetic then "needs two numbers" else "compares two values"
-  in
-  (* Mark the operand the hint would change, even when it's on the left.
-     Prefer converting an integer to rounding a decimal. *)
-  let l = Types.for_diagnostic left_type
-  and r = Types.for_diagnostic right_type in
-  let at, hint =
-    match (l, r) with
-    | Int, (Rational | Float) | Rational, Float ->
-        (left, conversion_hint left ~expected:r ~actual:l)
-    | (Rational | Float), Int | Float, Rational ->
-        (right, conversion_hint right ~expected:l ~actual:r)
-    | _ when arithmetic ->
-        ( right,
-          mismatch_hint env right unmet ~expected:left_type ~actual:right_type
-        )
-    | _ ->
-        ( right,
-          first_hint
-            [
-              unmet;
-              quotes_hint right ~expected:left_type ~actual:right_type;
-              quotes_hint left ~expected:right_type ~actual:left_type;
-            ] )
-  in
-  Diagnostics.fail at.location ?hint
-    (Printf.sprintf
-       "`%s` %s of the same type, but the left side is %s and the right side \
-        is %s"
-       (Ast.binary_op_symbol op) action (a left_type) (a right_type))
 
 (* The type of [expr]. Anything not known yet is a variable that later uses
    solve.
@@ -4862,7 +5002,7 @@ and infer_node ?expected ~called_with (env : env) original (expr : Ast.expr) :
               asker =
                 Read
                   {
-                    whole = expr.location;
+                    read = original;
                     effects = env.effects;
                     modules = env.modules;
                     value;
@@ -4882,10 +5022,10 @@ and infer_node ?expected ~called_with (env : env) original (expr : Ast.expr) :
   | If (condition, then_branch, else_branch) ->
       check_condition env "if" condition;
       let first =
-        first_result env then_branch.location (infer ?expected env then_branch)
+        first_result env then_branch (infer ?expected env then_branch)
       in
       let actual = infer ?expected env else_branch in
-      (check_result env `If first else_branch actual).common
+      (check_result ?context:expected env `If first else_branch actual).common
   | Let (locals, body) -> infer_let ?expected env locals body
   | Lambda (params, body) -> infer_lambda ?expected env expr params body
   | Match { keyword; subject; branches } ->
@@ -4915,12 +5055,12 @@ and infer_list ?expected env (elements : Ast.expr list) : Types.t =
         | Some (Named ("List", [ element ])) -> Some element
         | _ -> None
       in
-      let first = first_result env first.location (infer ?expected env first) in
+      let first = first_result env first (infer ?expected env first) in
       let result =
         List.fold_left
           (fun earlier element ->
             let actual = infer ~expected:earlier.common env element in
-            check_result env `List earlier element actual)
+            check_result ?context:expected env `List earlier element actual)
           first rest
       in
       Types.list result.common
@@ -4936,9 +5076,11 @@ and infer_match ?expected env keyword (subject : Ast.expr)
         let env = check_pattern ~subject env branch.pattern matched in
         let actual = infer ?expected env branch.body in
         match earlier with
-        | None -> Some (first_result env branch.body.location actual)
+        | None -> Some (first_result env branch.body actual)
         | Some earlier ->
-            Some (check_result env `Match earlier branch.body actual))
+            Some
+              (check_result ?context:expected env `Match earlier branch.body
+                 actual))
       None branches
   in
   Queue.add (fun () -> check_coverage env keyword branches) env.coverage;
@@ -5109,7 +5251,7 @@ and infer_binary env (whole : Ast.expr) op (left : Ast.expr) (right : Ast.expr)
               ?hint:
                 (first_hint
                    [
-                     operand_hint op operand ~beside:(beside ()) ~expected
+                     operand_hint env op operand ~beside:(beside ()) ~expected
                        ~actual;
                      mismatch_hint env operand unmet ~expected ~actual;
                    ])
@@ -5147,10 +5289,24 @@ and infer_binary env (whole : Ast.expr) op (left : Ast.expr) (right : Ast.expr)
       unify_at env right.location ~expected ~actual ~otherwise:(fun unmet ->
           let show = printer_for [ element; actual ] in
           let a = describing [ element; actual ] in
-          Diagnostics.fail right.location
+          let at, conversion =
+            match resolve actual with
+            | Named ("List", [ ty ])
+              when number_for_hint ty = Rational && resolve element = Int ->
+                (left.location, Some int_to_rational)
+            | Named ("List", [ ty ])
+              when resolve ty = Int && number_for_hint element = Rational ->
+                ( right.location,
+                  Some
+                    "convert the integers with `List.map(…, Int.to_rational)`"
+                )
+            | _ -> (right.location, None)
+          in
+          Diagnostics.fail at
             ?hint:
               (first_hint
                  [
+                   conversion;
                    (if show element = show actual then
                       Some "to append two lists, write `++`"
                     else None);
@@ -5577,6 +5733,27 @@ and infer_call ?expected ?(piped : Ast.expr option) env (at : Location.t)
                       | _ -> None)
                 | _ -> None)
           in
+          let divisor =
+            match
+              (index, imported_function, nonzero_payload env argument_type)
+            with
+            | 1, Some (from, name, _), Some ty
+              when Types.can_unify ~requirements:(requirements env) param ty
+              -> (
+                let direct op result =
+                  Some
+                    (Printf.sprintf
+                       "use `%s` with this divisor for %s, or pass \
+                        `NonZero.value(…)` to keep the Option"
+                       op result)
+                in
+                match (from, name) with
+                | "Rational", "divide" -> direct "/" "a Rational"
+                | "Int", "divide" -> direct "div" "an Int"
+                | "Int", "modulo" -> direct "mod" "an Int"
+                | _ -> None)
+            | _ -> None
+          in
           (* [List.map(text, f)]: a String is not the list of its characters. *)
           let as_a_list =
             match (imported_function, resolve argument_type) with
@@ -5600,7 +5777,8 @@ and infer_call ?expected ?(piped : Ast.expr option) env (at : Location.t)
                    [
                      twin;
                      as_a_list;
-                     conversion_hint argument ~expected:param
+                     divisor;
+                     conversion_hint env argument ~expected:param
                        ~actual:argument_type;
                      mismatch_hint env argument unmet ~expected:param
                        ~actual:argument_type;
@@ -5743,7 +5921,7 @@ and infer_update env (update : Ast.expr) (original : Ast.expr) (from : Ast.expr)
             mismatch
               (first_hint
                  [
-                   conversion_hint value ~expected ~actual;
+                   conversion_hint env value ~expected ~actual;
                    mismatch_hint env value unmet ~expected ~actual;
                  ])))
     changes;
@@ -5769,7 +5947,7 @@ and check_value env (name : string Ast.located) annotation (body : Ast.expr) :
             ?hint:
               (first_hint
                  [
-                   conversion_hint body ~expected ~actual;
+                   conversion_hint env body ~expected ~actual;
                    mismatch_hint env body unmet ~expected ~actual;
                  ])
             (Printf.sprintf "`%s` is annotated as %s, but its definition is %s"
@@ -5892,7 +6070,7 @@ and check_functions env (declarations : Ast.decl list) : env =
               ?hint:
                 (first_hint
                    [
-                     conversion_hint fn.body ~expected ~actual;
+                     conversion_hint env fn.body ~expected ~actual;
                      mismatch_hint env fn.body unmet ~expected ~actual;
                    ])
               (Printf.sprintf
@@ -6306,7 +6484,16 @@ let check_group env (group : Ast.decl list) : env =
       in
       if env.modules.example_of = None then
         Core.define ~scope:Top_level env.core name Value (Effects.typ scheme);
-      bind_name { env with effects = parent } name (Value scheme) Stated
+      let origin =
+        match (annotation, body.node) with
+        | ( None,
+            ( Number { node = Decimal _; _ }
+            | Unary (Negate, { node = Number { node = Decimal _; _ }; _ }) ) )
+          ->
+            Decimal_value
+        | _ -> Stated
+      in
+      bind_name { env with effects = parent } name (Value scheme) origin
   | functions ->
       if List.exists is_value functions then
         invalid_arg "Type_checker: a value in a group of declarations";
@@ -8259,6 +8446,7 @@ type occurrence = {
 
 type checked = {
   occurrences : occurrence list;
+  number_types : (Ast.number Ast.located * value_type) list;
   syntax : Ast.program option;
   name : string option;
   standard : bool;
@@ -8389,14 +8577,14 @@ let export_occurrences ~value (env : env) =
    In [fun pair(x, y) = Pair(x, y)], [y] has type [b], not [a]. *)
 let typed_occurrences (env : env) ~effect_bounds ~observed =
   let occurrences = env.modules.occurrences in
-  if not (Occurrences.enabled occurrences) then []
+  if not (Occurrences.enabled occurrences) then ([], [])
   else
     let instance_needs =
       Types.instance_needs ~requirements:(requirements env)
     in
     let requirements, bounds = observed in
-    let freeze (item : Occurrences.item) ty =
-      let enclosing = List.rev item.enclosing in
+    let freeze ~enclosing params ty needs effect_bounds =
+      let enclosing = List.rev enclosing in
       let avoid =
         match enclosing with
         | [] -> fun _ -> false
@@ -8406,6 +8594,14 @@ let typed_occurrences (env : env) ~effect_bounds ~observed =
         Types.printer ~avoid:(avoid_type env avoid)
           (List.map snd enclosing @ [ ty ])
       in
+      {
+        typ = export_as ~requirements show ty;
+        params;
+        constraints = List.map (fun (v, need) -> (show v, need)) needs;
+        effect_bounds;
+      }
+    in
+    let name (item : Occurrences.item) ty =
       let needs, effect_bounds =
         match item.obligations with
         | Plain -> ([], [])
@@ -8419,15 +8615,11 @@ let typed_occurrences (env : env) ~effect_bounds ~observed =
                   Option.value ~default:[]
                     (List.assoc_opt item.name.node effect_bounds) ))
       in
-      {
-        typ = export_as ~requirements show ty;
-        params = item.params;
-        constraints = List.map (fun (v, need) -> (show v, need)) needs;
-        effect_bounds;
-      }
+      freeze ~enclosing:item.enclosing item.params ty needs effect_bounds
     in
-    export_occurrences env ~value:(fun item ->
-        Option.map (freeze item) item.typ)
+    let number ~enclosing ty = freeze ~enclosing None ty (Types.needs ty) [] in
+    ( export_occurrences env ~value:(fun item -> Option.map (name item) item.typ),
+      Occurrences.map_numbers number occurrences )
 
 (* The types that the arguments of a constructor have, written out. *)
 let exported_arguments (constructor : constructor) =
@@ -9078,9 +9270,13 @@ let check_file ?(runs = false) ?progress ~occurrences ~library
     in
     (action, printed_types ~interfaces env type_declarations, tests)
   in
+  let occurrences, number_types =
+    typed_occurrences env ~effect_bounds ~observed
+  in
   ( {
       syntax = Some program;
-      occurrences = typed_occurrences env ~effect_bounds ~observed;
+      occurrences;
+      number_types;
       name =
         Option.map
           (fun (header : Ast.header) -> header.module_name.node)
@@ -9497,6 +9693,7 @@ let check_examples ?(occurrences = false) ~library (program : program)
           syntax = None;
           occurrences =
             List.concat_map (export_occurrences ~value:(fun _ -> None)) envs;
+          number_types = [];
           name = None;
           standard = false;
           imports;

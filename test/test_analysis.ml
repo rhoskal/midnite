@@ -273,7 +273,7 @@ let test_binding_identity () =
     match Analysis.resolve items ~path:main ~offset with
     | Some item ->
         check_location snapshot position name item.location;
-        check_location snapshot target name item.definition;
+        check_location snapshot target name (Option.get item.definition);
         item
     | None -> failf "no binding for %s at %s" name position
   in
@@ -299,7 +299,7 @@ let test_binding_identity () =
 
 (* Check coverage independently of the syntax traversal. A dotted module
    name has one occurrence spanning several lexer tokens. *)
-let check_identifiers (snapshot : Analysis.t) paths =
+let check_tokens (snapshot : Analysis.t) paths =
   let sites = Analysis.occurrences snapshot in
   let builtins =
     Type_checker.builtin_constraint_names @ Type_checker.builtin_type_names
@@ -329,13 +329,13 @@ let check_identifiers (snapshot : Analysis.t) paths =
              && (Lexer.next_token (Lexer.copy lexer)).kind <> Dot ->
           (* [List] has no declaration as a built-in type, but does in [List.map]. *)
           next ()
-      | LowerIdent name | UpperIdent name ->
+      | LowerIdent _ | UpperIdent _ | Int _ | Decimal ->
           let span = token.location.span in
           for i = span.start to span.stop - 1 do
             if Bytes.get covered i = ' ' then
               failf "%s: no occurrence for `%s`"
                 (Location.to_string token.location)
-                name
+                token.lexeme
           done;
           next ()
       | _ -> next ()
@@ -360,7 +360,7 @@ let test_occurrences () =
   in
   let stdlib = Analysis.check_library ~sources ~files ~unsaved:[] in
   ignore (program stdlib);
-  check_identifiers stdlib stdlib.reads;
+  check_tokens stdlib stdlib.reads;
   (* Some CLI fixtures deliberately fail. Collecting uses must change neither
      the signatures of a valid program nor the diagnostic of an invalid one. *)
   let signatures (p : Type_checker.program) =
@@ -382,7 +382,7 @@ let test_occurrences () =
       in
       if Result.map signatures normal <> Result.map signatures snapshot.result
       then failf "%s: recording occurrences changed the check" path;
-      if Result.is_ok normal then check_identifiers snapshot [ path ]
+      if Result.is_ok normal then check_tokens snapshot [ path ]
     end
   in
   fixture "test"
@@ -467,6 +467,11 @@ let test_library_hover () =
   let one = hover path (String.length doc + 1) in
   check_location snapshot "/work/stdlib/List.nite.inc:2:1" "one" one.location;
   check string "table signature" "one : Int" one.declaration;
+  let literal = hover path (String.length doc + String.length "one = ") in
+  check_location snapshot "/work/stdlib/List.nite.inc:2:7" "1" literal.location;
+  check string "literal type" "1 : Int" literal.declaration;
+  check bool "a literal has no definition" true
+    (Option.is_none literal.definition);
   check (option string) "table docs" (Some "A number 😀.") one.doc;
   let twice =
     hover path (String.length doc + String.length "one = 1\nforeign fun ")
@@ -477,7 +482,8 @@ let test_library_hover () =
       (String.length
          "module Json.Decode exposing (two)\nimport List\ntwo = 1 + List.")
   in
-  check_location snapshot "/work/stdlib/List.nite.inc:2:1" "one" use.definition;
+  check_location snapshot "/work/stdlib/List.nite.inc:2:1" "one"
+    (Option.get use.definition);
   check (option string) "cross-module docs" one.doc use.doc;
   let argument =
     hover path (String.length doc + String.length "one = 1\nforeign fun twice(")
@@ -560,8 +566,8 @@ let () =
             test_unsaved_dependency;
           test_case "a new import below a new directory" `Quick test_new_module;
           test_case "a dotted entry without main" `Quick test_module_entry;
-          test_case "checked identifiers and unchanged compiler results" `Quick
-            test_occurrences;
+          test_case "checked identifiers and numbers without changing inference"
+            `Quick test_occurrences;
           test_case "resolve fields, constructors, types and labels by binding"
             `Quick test_binding_identity;
           test_case "lint only the selected entry" `Quick test_lint_entry;

@@ -167,6 +167,14 @@ await session(async ({ request, notify }) => {
     "fun tenth() = 0.1",
     "binary : Float = tenth()",
     "decimal = tenth()",
+    "rate = (0.0_5e1)",
+    "big = 0x20_0000_0000_0001",
+    "fun add(x, y) = Pair(x, y + 0.5)",
+    "fun show() = let total = 0.1 + 0.2 in Float.to_string(total)",
+    "fun match_float?(x : Float) = match x with | -0.5 -> True | _ -> False end",
+    "fun fixed() = let total : Rational = 0.1 + 0.2 in Float.to_string(Float.approximate(total))",
+    "fun shifted(x) = (x + 0.5) / 2",
+    "answer = shifted(1)",
   ];
   const client = open("file:///unsaved%20project/Names.nite", names.join("\n"));
   const shown = async (line, name) => (await query("hover", client, line, names[line].indexOf(name))).contents.value;
@@ -199,6 +207,24 @@ await session(async ({ request, notify }) => {
   assert.equal(await shown(22, "tenth"), "fun tenth() : a where a : Fractional");
   assert.equal(await shown(23, "tenth"), "fun tenth() : Float");
   assert.equal(await shown(24, "tenth"), "fun tenth() : Rational");
+
+  // Literals have a final type, but no binding to follow or rename.
+  assert.equal(await shown(19, "2"), "2 : Int");
+  assert.equal(await shown(20, "19.99"), "19.99 : Rational");
+  assert.equal(await shown(22, "0.1"), "0.1 : a where a : Fractional");
+  assert.deepEqual(await query("hover", client, 25, 11), {
+    contents: { kind: "plaintext", value: "0.0_5e1 : Rational" }, range: range(25, 8, 15),
+  });
+  assert.equal(await query("hover", client, 25, 15), null);
+  assert.equal(await query("definition", client, 25, 11), null);
+  assert.equal(await query("prepareRename", client, 25, 11), null);
+  assert.equal(await shown(26, "0x"), "0x20_0000_0000_0001 : Int");
+  assert.equal(await shown(27, "0.5"), "0.5 : b where b : Fractional");
+  assert.equal(await shown(28, "0.1"), "0.1 : Float");
+  assert.equal(await shown(29, "-0.5"), "-0.5 : Float");
+  assert.equal(await shown(30, "0.1"), "0.1 : Rational");
+  assert.equal(await shown(31, "0.5"), "0.5 : a where a : Fractional, a : Exact");
+  assert.equal(await shown(32, "1"), "1 : Rational");
   assert.equal((await request(id++, "shutdown")).result, null);
   notify("exit");
 });

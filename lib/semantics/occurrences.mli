@@ -70,6 +70,15 @@ val constructor_at : t -> from:string option -> string -> Location.t option
 val parameters : t -> Location.t -> Ast.param list -> unit
 (** Remember the labels of a local function. *)
 
+val number : t -> Ast.number Ast.located -> Types.t -> unit
+(** A literal has a type in the enclosing signatures but is not a name. *)
+
+val map_numbers :
+  (enclosing:(string * Types.t) list -> Types.t -> 'a) ->
+  t ->
+  (Ast.number Ast.located * 'a) list
+(** Freeze expression and pattern literals after inference. *)
+
 type item = {
   name : string Ast.located;
   definition : Location.t;

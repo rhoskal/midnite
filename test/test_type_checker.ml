@@ -1931,11 +1931,16 @@ let () =
                "main : Int = 2.0");
           test_case "points to Int.to_float" `Quick
             (hints int_to_float_hint "n = 2\nx : Float = 1.5\nmain = x * n");
+          test_case "a decimal constant beside a Float" `Quick
+            (hints
+               "use `Float.approximate(pi)` to round here, or declare `pi : \
+                Float` to round at its definition"
+               "pi = 3.14159\nfun area(r : Float) = pi * r ^ 2\nmain = area(2)");
           test_case "an approximate result is a deliberate choice" `Quick
             (hints
-               "use `Rational.to_float(…)` and handle `None`, or allow \
-                rounding with `Float.approximate(…)`"
-               "price = 19.99\nmain : Float = price");
+               "use `Float.approximate(…)` to allow rounding; \
+                `Rational.to_float(…)` returns `None` if it would round"
+               "price : Rational = 19.99\nmain : Float = price");
           test_case "make a stored binary fraction exact" `Quick
             (hints
                "use `Float.to_rational(…)` and handle `None` for infinity or \
@@ -1951,13 +1956,91 @@ let () =
                 [
                   "main = Int.to_float(9007199254740993) + 1";
                   "main : Float = Rational.to_float(1 / 3)";
+                  "main = Float.approximate(Rational.to_float(1 / 3))";
                   "main = 1 div Float.to_int(2.5)";
                 ]);
-          test_case "choose an exact integer or round deliberately" `Quick
-            (hints
-               "check for a whole number with `Rational.to_int(…)` or round \
-                with `Rational.round_to_int(…, ~mode = …)`"
-               "price = 19.99\nmain : Int = price");
+          test_case "an integer quotient, including in a named argument" `Quick
+            (fun () ->
+              List.iter
+                (fun source ->
+                  hints
+                    "`/` gives a Rational; use `div` for an Int quotient \
+                     rounded down"
+                    source ())
+                [
+                  {|main = String.take("abcdef", ~count = String.length("abcdef") / 2)|};
+                  "main : Int = -7 / 2";
+                  "n = 3\nmain : List<Int> = [n / 2, n]";
+                  "fun f(d : NonZero<Int>) : Int = 7 / d\nmain = 1";
+                  "fun half(n : Int) : Int = if n == 1 then n else n / 2\n\
+                   main = 1";
+                ]);
+          test_case "don't suggest div for a Rational operand" `Quick (fun () ->
+              List.iter
+                (fun source ->
+                  hints
+                    "use `Rational.round_to_int(…, ~mode = …)` to round, or \
+                     check for a whole number with `Rational.to_int(…)` and \
+                     handle `None`"
+                    source ())
+                [
+                  "price = 19.99\nmain : Int = price";
+                  "main : Int = 7 / 2.0";
+                  "n = 3\nmain : List<Int> = [0.5, n]";
+                  "fun f(x : a) : Int where a : Exact = x / 2\nmain = 1";
+                  "fun f(x : Rational) : Int = x / 2\nmain = 1";
+                  "fun f(d : NonZero<Rational>) : Int = 7 / d\nmain = 1";
+                ]);
+          test_case "a requested Float result points at the exact quotient"
+            `Quick
+            (hints "`/` gives a Rational; use `/.` for a Float"
+               "fun f(n : Int, x : Float) : Float = if n == 0 then n / 2 else x\n\
+                main = 1");
+          test_case "a decimal elsewhere doesn't make the argument a literal"
+            `Quick
+            (hints "convert this Int with `Int.to_rational(…)`"
+               "zero = 0\n\
+                main = List.fold([0.5, 1.5], fn (a, b) -> a + b, ~initial = \
+                zero)");
+          test_case "keep both alternatives exact, in either order" `Quick
+            (fun () ->
+              List.iter
+                (fun expression ->
+                  hints "convert this Int with `Int.to_rational(…)`"
+                    ("n = 3\nr = 0.5\nmain = " ^ expression)
+                    ())
+                [
+                  "[n, r]";
+                  "[r, n]";
+                  "[n, 0.5]";
+                  "[0.5, n]";
+                  "if True then n else n / 2";
+                  "if True then n / 2 else n";
+                  "match True with | True -> n | False -> r end";
+                  "match True with | True -> r | False -> n end";
+                  "n :: [r]";
+                ]);
+          test_case "an exact fraction in front of integers" `Quick
+            (hints "convert the integers with `List.map(…, Int.to_rational)`"
+               "n = 3\nmain = (n / 2) :: [n]");
+          test_case "suggest converting the value that fixed the type" `Quick
+            (rejects
+               ~related:("3:15", "r", "this element is a Rational")
+               "3:12: the elements of a list must have the same type, but this \
+                one is an Int"
+               "n = 3\nr = 0.5\nmain = [1, n, r]");
+          test_case "a later use fixes the type of the first branch" `Quick
+            (hints "convert this Int with `Int.to_rational(…)`"
+               "fun f(x) = if True then x else Int.to_rational(x)\nmain = f(1)");
+          test_case "inferred fields work the same in either order" `Quick
+            (fun () ->
+              List.iter
+                (fun expr ->
+                  hints "convert this Int with `Int.to_rational(…)`"
+                    ("type Item = Item(price : Rational, quantity : Int)\n\
+                      fun line(item) = " ^ expr ^ "\nmain = 1")
+                    ())
+                [ "item.price * item.quantity"; "item.quantity * item.price" ]);
           test_case "both divisions allow decimal literals" `Quick
             (hints "use `/` for an exact quotient or `/.` for a Float"
                "main = 7.0 div 2.0");
@@ -10480,6 +10563,32 @@ main = 0|});
                "1:21: argument 1 of `NonZero.from` must be an exact number, \
                 but this is a Float"
                "main = NonZero.from(0 /. 1)");
+          test_case "a validated divisor doesn't need a checked division" `Quick
+            (hints
+               "use `/` with this divisor for a Rational, or pass \
+                `NonZero.value(…)` to keep the Option"
+               "fun f(d : NonZero<Int>) = Rational.divide(1, d)\nmain = 1");
+          test_case "an integer divisor can be used directly" `Quick
+            (hints
+               "use `mod` with this divisor for an Int, or pass \
+                `NonZero.value(…)` to keep the Option"
+               "fun f(d : NonZero<Int>) = Int.modulo(9, d)\nmain = 0");
+          test_case "unwrapping still wouldn't give a number" `Quick
+            (has_no_hint "fun f(d : NonZero<a>) = d + 1\nmain = 1");
+          test_case
+            "a wrapper isn't enough to establish an abstract payload's type"
+            `Quick
+            (hints "only `Int` and `Rational` are exact"
+               "fun f(d : NonZero<a>) = Rational.divide(1, d)\nmain = 1");
+          test_case "unwrap a validated number for a generic argument" `Quick
+            (hints "use `NonZero.value(…)` to get the number for this operation"
+               "fun f(d : NonZero<Rational>) = Float.approximate(d)\nmain = 1");
+          test_case "approximate division does not accept a validated divisor"
+            `Quick
+            (hints
+               "use `Float.approximate(…)` to allow rounding; \
+                `Rational.to_float(…)` returns `None` if it would round"
+               "fun f(d : NonZero<Int>) : Float = 7 / d\nmain = 1");
           test_case "the divisor type is not numeric" `Quick
             (rejects "1:27: `+` needs a number, but this is a NonZero<Int>"
                "fun f(d : NonZero<Int>) = d + d\nmain = 0");
@@ -10659,6 +10768,37 @@ main = Pair(exact(), fractional())|});
                ]
                "fun pick(x) = if x then 0.5 else 9007199254740993\n\
                 main = pick(False)");
+          test_case "a provider can forward both promises to an inferred helper"
+            `Quick
+            (accepts "Bool"
+               {|type Box<a> = Box(x : a)
+implement Eq for Box<a> where a : Exact, a : Fractional = same?
+fun same?(left : Box<b>, right : Box<b>) : Bool where b : Exact, b : Fractional = step(left.x) == step(right.x)
+fun step(x) = (x + 0.5) / 2
+main = Box(x = 1) == Box(x = 1.0)|});
+          test_case "an intersection has only one concrete choice" `Quick
+            (rejects
+               "3:13: argument 1 of `step` must be a Rational (both `Exact` \
+                and `Fractional`), but this is an Int"
+               "fun step(x) = (x + 0.5) / 2\nn = 1\nmain = step(n)");
+          test_case "a Float needs a checked conversion for the intersection"
+            `Quick
+            (hints
+               "use `Float.to_rational(…)` and handle `None` for infinity or \
+                NaN"
+               "fun step(x) = (x + 0.5) / 2\nn : Float = 1\nmain = step(n)");
+          test_case "the inferred representation must meet every constraint"
+            `Quick
+            (hints "only `Rational` satisfies both `Exact` and `Fractional`"
+               (label_constraint
+              ^ "fun f(x) = Pair(label(x), (x + 0.5) / 2)\nmain = f(1)"));
+          test_case "a written variable isn't an alias for Rational" `Quick
+            (hints
+               "`t` in the signature of `other` stays abstract even with both \
+                `Exact` and `Fractional`; use `Rational` to work with a \
+                concrete fraction"
+               {|fun other(y : t) : Rational where t : Exact, t : Fractional = y
+main = other(1)|});
           test_case "a decimal needs Fractional even under Exact" `Quick
             (hints "add `a : Fractional` to the `where` clause of `hold`"
                "fun hold() : a where a : Exact = 2.0\nmain = 1");

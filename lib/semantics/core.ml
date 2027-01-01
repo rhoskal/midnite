@@ -215,6 +215,31 @@ let record p (expr : Ast.expr) ty =
       ()
   | _ -> Queue.add (expr, ty) p.expressions
 
+(* Only on the way to an error. Look up the operands already checked, without
+   inferring them again or maintaining another index on the successful path. *)
+let inferred_type p (expr : Ast.expr) =
+  let find items at = Seq.find_map at (Queue.to_seq items) in
+  match expr.node with
+  | Number n -> Option.map (fun (ty, _, _) -> ty) (Numbers.find_opt p.numbers n)
+  | String _ -> Some Types.String
+  | Char _ -> Some Types.Char
+  | Var _ | QualifiedVar _ ->
+      find p.uses (fun (use, _, ty, _) -> if use == expr then Some ty else None)
+  | Constructor name | QualifiedConstructor { name; _ } ->
+      find p.constructions (fun (token, _, _, ty) ->
+          if token == name then Some ty else None)
+  | _ ->
+      find p.expressions (fun (node, ty) ->
+          if node == expr then Some ty else None)
+
+let binary_parent p (expr : Ast.expr) =
+  Queue.to_seq p.operators
+  |> Seq.find_map (function
+    | { Ast.node = Ast.Binary (op, left, right); _ }, _
+      when left == expr || right == expr ->
+        Some (op, left, right)
+    | _ -> None)
+
 (* Share a type even when inference made separate copies. A key contains the
    numbers of the immediate children, not their expanded types. The numbers
    and the table are only needed while freezing this file. *)

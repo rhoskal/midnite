@@ -38,6 +38,19 @@ Starting with `Int` gives `List<Int>`, then `List<List<Int>>` and so on.
 No finite set of specialisations covers arbitrary `n`. Passing an element
 comparison keeps that recursion possible without inspecting unknown values.
 
+**Why let a later use choose the type of a local number?** Extracting `2`
+from `price * 2` into `let count = 2 in price * count` shouldn't force an
+integer price. Defaulting at each `let` step would also make `fun twice(x)`
+less general just because it names its multiplier. The cost is that adding
+`Float.to_string(total)` can change earlier arithmetic on `total`. Use a
+[local annotation](language.md#numbers) when the representation matters.
+
+**Why keep `Exact` and `Fractional` on the same parameter?** Only `Rational`
+can fill it today. But inferring `x : Rational` for `fun step(x) = (x + 0.5) / 2`
+would stop a caller with both promises on `a` from passing an `a`. Even
+extracting `step` from the body of that caller could break it. A written
+parameter stays abstract: `Exact` and `Fractional` still don't grant `Eq`.
+
 **Why keep a dot only on `/.`?** `-x` keeps the type of `x`. Even
 `fun before?(x, y) = -x < -y` needn't choose a concrete type: it needs
 `Numeric` and `Comparable` on the same parameter. Division has a different

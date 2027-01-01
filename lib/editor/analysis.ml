@@ -329,7 +329,7 @@ let refactor ~sources ~library ~files ~unsaved ~path ~project ~cancelled run =
 
 type occurrence = {
   location : Location.t;
-  definition : Location.t;
+  definition : Location.t option;
   declaration : string;
   doc : string option;
 }
@@ -389,7 +389,7 @@ let occurrences snapshot =
       let make at definition declaration doc =
         {
           location = physical at;
-          definition = physical definition;
+          definition = Option.map physical definition;
           declaration;
           doc;
         }
@@ -403,7 +403,7 @@ let occurrences snapshot =
             in
             let own =
               Hashtbl.fold
-                (fun at (text, doc) acc -> make at at text doc :: acc)
+                (fun at (text, doc) acc -> make at (Some at) text doc :: acc)
                 local []
             in
             let in_header (at : Location.t) =
@@ -431,9 +431,18 @@ let occurrences snapshot =
                 | None -> general
                 | Some v -> Type_checker.value_signature item.name.node v
               in
-              make at target signature doc
+              make at (Some target) signature doc
             in
-            List.rev_append (List.map use checked.occurrences) own
+            let literal ((n : Ast.number Ast.located), value) =
+              let spelling = Ast.number_source n.node in
+              make n.location None
+                (Type_checker.value_signature spelling value)
+                None
+            in
+            let names =
+              List.rev_append (List.map use checked.occurrences) own
+            in
+            List.rev_append (List.map literal checked.number_types) names
       in
       List.concat_map file (entries snapshot program)
 

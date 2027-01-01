@@ -48,7 +48,8 @@ fun other(step, observe) =
   let fun advance(n) = step(n) + 1 in 1 |> advance() |> observe()
 main = 0|}
   in
-  check bool "no editor index" true (file.occurrences = []);
+  check bool "no editor index" true
+    (file.occurrences = [] && file.number_types = []);
   let inside name =
     let outer = fn file name in
     let binding = Core.binding file.core (Ast.decl_name outer) in
@@ -223,6 +224,23 @@ main = both(0)|}
              provider = impl.binding;
              arguments = [ Representation Rationals; Representation Rationals ];
            }))
+
+let exact_fraction () =
+  let file =
+    entry
+      {|fun step(x) = (x + 0.5) / 2
+fun other(y : t) : Rational where t : Exact, t : Fractional = step(y)
+main = other(1)|}
+  in
+  let body = Ast.decl_body (fn file "other") in
+  let use, _ = named file.core body in
+  check int "one representation despite two constraints" 1
+    (List.length use.binding.parameters);
+  let call, _ = named file.core (Ast.decl_body (List.hd file.values)) in
+  check bool "forwarded abstractly" true
+    (use.evidence = List.map (fun n -> Evidence.Bound n) call.binding.parameters);
+  check bool "only one concrete choice" true
+    (call.evidence = [ Representation Rationals ])
 
 let arithmetic_evidence () =
   let file =
@@ -592,6 +610,8 @@ let () =
           test_case "a parenthesized constrained callee" `Quick evidence;
           test_case "one numeric representation per parameter" `Quick
             numeric_evidence;
+          test_case "exact fractions from a generic caller" `Quick
+            exact_fraction;
           test_case "arithmetic representations in operand order" `Quick
             arithmetic_evidence;
           test_case "a comparison can change the numeric default" `Quick

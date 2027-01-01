@@ -315,6 +315,9 @@ type occurrence = {
 type checked = {
   occurrences : occurrence list;
       (** Resolved names when requested by {!check_program}, empty otherwise. *)
+  number_types : (Ast.number Ast.located * value_type) list;
+      (** Literal types in the same naming context as [occurrences], collected
+          only with them. Literals have no binding or definition. *)
   syntax : Ast.program option;
       (** The input with its original declaration and import sites. Only the
           synthetic file made from doc examples has no syntax of its own. *)
@@ -485,7 +488,7 @@ val check_program :
     imported, and one that it does not have yet as not existing.
 
     [occurrences] selects the files for which to build the editor's index of
-    source names and their types. By default no file builds it.
+    names, numeric literals and their types. By default no file builds it.
 
     [runs] says that the program is going to be run, and defaults to [false]. An
     entry with a header then has to define a [main] and list it. An entry
