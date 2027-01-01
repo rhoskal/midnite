@@ -379,7 +379,7 @@ of a hand-written parser. Layout didn't disambiguate anything in the trials.
   trace could keep successful checks cheap. Reporting independent modules'
   errors wouldn't require recovery within a module.
 - **Documentation and tests.** A constructor or field could carry a `##`
-  above its `|` or name. What should actually *read* tags like `@since`?
+  above its `|` or name.
   Tests beside private code could see more than public examples, but imports
   just for tests could introduce cycles. How would tests of `main` supply
   handlers without importing the entry point?

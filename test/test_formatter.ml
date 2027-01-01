@@ -508,6 +508,9 @@ effect Arguments =
   ##   | Cli.arguments() -> ["--name", "Ada"]
   ##   end == ["--name", "Ada"]
   ## ```
+  ##
+  ## @since 1.0.0
+  ## @stability experimental
     fun arguments() : List<String>
 end
 constraint Code<a> =
@@ -524,6 +527,9 @@ effect Arguments =
     ##   | Cli.arguments() -> ["--name", "Ada"]
     ##   end == ["--name", "Ada"]
     ## ```
+    ##
+    ## @since 1.0.0
+    ## @stability experimental
     fun arguments() : List<String>
 end
 

@@ -116,9 +116,6 @@ let take_doc parser : Ast.doc option =
       in
       let lines = List.map located pending in
       let last = List.nth pending (List.length pending - 1) in
-      let doc : Ast.doc =
-        { lines; location = Location.merge first.location last.location }
-      in
       if List.for_all (fun (line : Lexer.doc_line) -> line.text = "") pending
       then
         Diagnostics.fail first.location
@@ -136,46 +133,8 @@ let take_doc parser : Ast.doc option =
       if last.text = "" then
         Diagnostics.fail last.location ~hint:"remove the empty line"
           "a doc comment ends with text, and the last line of this one is empty";
-      List.iter
-        (fun (part : Doc_comment.part) ->
-          match part with
-          | Prose lines ->
-              List.iter
-                (fun line ->
-                  match Doc_comment.tag line with
-                  | Some (tag, location) ->
-                      Diagnostics.fail location
-                        ~hint:
-                          "a line that starts with `@` and a name is kept for \
-                           them; say it in a sentence, or put another word \
-                           first"
-                        (Printf.sprintf
-                           "`%s` starts a line of this doc comment, and a doc \
-                            comment has no tags yet"
-                           tag)
-                  | None -> ())
-                lines;
-              Option.iter
-                (fun (ty : string Ast.located) ->
-                  Diagnostics.fail ty.location
-                    ~hint:
-                      "Markdown takes a `<` and what follows it for HTML, \
-                       which a page of the reference leaves out; put backticks \
-                       around the type"
-                    (Printf.sprintf
-                       "the type `%s` in this doc comment is not between \
-                        backticks"
-                       ty.node))
-                (Doc_comment.bare_type lines)
-          | Code { fence; closed = false; _ } ->
-              Diagnostics.fail fence.location
-                ~hint:
-                  "a code block in a doc comment ends with a line of three \
-                   backticks"
-                "the code block that starts on this line is not closed"
-          | Code _ -> ())
-        (Doc_comment.parts doc);
-      Some doc
+      let location = Location.merge first.location last.location in
+      Some (Doc_comment.parse ~location lines)
 
 (* Parse with [read] where a [|] that follows an expression [is_read] by what
    is open around it, or is not: between parentheses nothing reads one,

@@ -485,6 +485,71 @@ let has_not label text part =
   if from 0 then
     fail (Printf.sprintf "%s: did not expect\n%s\nin\n%s" label part text)
 
+let test_tagged_docs () =
+  let source =
+    {|## Counting.
+## @stability stable
+## @since 1.0.0
+module Count exposing (one, two, three)
+
+## One.
+## ```
+## Count.one == 1
+## Count.one < 2
+## ```
+##
+## ```midnite
+## first = Count.one
+## ```
+##
+## @since 1.1.0
+one = 1
+
+## Two.
+## @stability experimental
+two = 2
+
+## Three.
+three = 3|}
+  in
+  let pages = pages [ ("Count.nite", source) ] in
+  let page = List.hd pages in
+  let markdown = Markdown.page page in
+  check string "the summary, not the tags, in the index"
+    "# Modules\n\n- [Count](Count.md): Counting.\n"
+    (Markdown.index ~title:"Modules" pages);
+  has "module tags and plain summaries" markdown
+    "Counting.\n\n\
+     **Stable** · Since 1.0.0\n\n\
+     - `one`: One.\n\
+     - `two`: Two.\n\
+     - `three`: Three.\n";
+  has "one heading for a block, none for a program" markdown
+    "One.\n\n\
+     **Example**\n\n\
+     ```midnite\n\
+     Count.one == 1\n\
+     Count.one < 2\n\
+     ```\n\n\
+     ```midnite\n\
+     first = Count.one\n\
+     ```\n\n\
+     **Stable** · Since 1.1.0\n";
+  has "a declaration can override stability without inheriting the version"
+    markdown "Two.\n\n**Experimental**\n";
+  has "a documented declaration inherits only stability" markdown
+    "Three.\n\n**Stable**\n";
+  let html = Html.page ~title:"Modules" pages page in
+  has "one example block as HTML" html
+    "<p><strong>Example</strong></p>\n\
+     <pre><code class=\"language-midnite\">Count.one == 1\n\
+     Count.one &lt; 2\n\
+     </code></pre>";
+  has "the declaration's version" html
+    "<p><strong>Stable</strong> · Since 1.1.0</p>";
+  has_not "no raw tags in HTML" html "@stability";
+  has_not "no raw tags in Markdown" markdown "@since"
+
 (* The reference of the library is in [docs/library], as Markdown. A rule
    there compares a page with what the doc comments give, and this sees to it
    that every page of the library is there and has such a rule, and that
@@ -1248,6 +1313,7 @@ let () =
           test_case "the index" `Quick test_markdown_index;
           test_case "the text is as it was written" `Quick
             test_markdown_keeps_the_text;
+          test_case "API metadata and example blocks" `Quick test_tagged_docs;
           test_case "the reference of the library has every page" `Quick
             test_library_reference_is_there;
         ] );

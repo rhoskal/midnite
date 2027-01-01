@@ -30,21 +30,21 @@ await session(async ({ request, notify, publication }) => {
   // No sleep or save: this request can arrive before the first check finishes.
   assert.deepEqual(await hover(3, 5), {
     range: range(3, 4, 10),
-    contents: { kind: "markdown", value: "```midnite\nfun double(x : Int) : Int\n```\n\nTwice `x`. 😀\n\nPure." },
+    contents: { kind: "markdown", value: "```midnite doc\nfun double(x : Int) : Int\n```\n\nTwice `x`. 😀\n\nPure." },
   });
   assert.equal(result.capabilities.hoverProvider, true);
   assert.equal(result.capabilities.documentSymbolProvider, true);
   assert.equal(await hover(3, 10), null);
   assert.deepEqual(await hover(4, 15), {
     range: range(4, 14, 16),
-    contents: { kind: "markdown", value: "```midnite\nInt\n```" },
+    contents: { kind: "markdown", value: "```midnite doc\nInt\n```" },
   });
   const literal = await request(id++, "textDocument/definition", {
     textDocument, position: { line: 4, character: 15 },
   });
   assert.equal(literal.result, null);
   assert.equal(await hover(0, 4), null);
-  assert.equal((await hover(4, 0)).contents.value, "```midnite\nmain : Int\n```");
+  assert.equal((await hover(4, 0)).contents.value, "```midnite doc\nmain : Int\n```");
   const outline = await symbols();
   assert.deepEqual(outline.map(s => s.name), ["double", "main"]);
   assert.equal(outline[0].kind, 12);
@@ -63,7 +63,7 @@ await session(async ({ request, notify, publication }) => {
   const start = unicode.indexOf("more?");
   assert.deepEqual(await hover(0, start + 4), {
     range: range(0, start, start + 5),
-    contents: { kind: "markdown", value: "```midnite\nfun more?(x : a, ~than : a) : Bool where a : Comparable\n```" },
+    contents: { kind: "markdown", value: "```midnite doc\nfun more?(x : a, ~than : a) : Bool where a : Comparable\n```" },
   });
   assert.deepEqual((await symbols())[1].selectionRange, range(0, start, start + 5));
   assert.equal(await hover(0, unicode.indexOf("😀") + 1), null);
@@ -100,9 +100,9 @@ await session(async ({ request, notify, publication }) => {
   for (const symbol of [box, constructor, constructor.children[0]]) {
     const item = await hover(0, symbol.selectionRange.start.character);
     assert.deepEqual(item.range, symbol.selectionRange);
-    assert.equal(item.contents.value, "```midnite\ntype Box<t> = Box(value : t)\n# derives Eq where t : Eq\n```");
+    assert.equal(item.contents.value, "```midnite doc\ntype Box<t> = Box(value : t)\n# derives Eq where t : Eq\n```");
   }
-  assert.equal((await hover(9, 0)).contents.value, "```midnite\nvalue : Int\n```");
+  assert.equal((await hover(9, 0)).contents.value, "```midnite doc\nvalue : Int\n```");
   assert.match((await hover(3, 6)).contents.value, /fun show\(item : a\) : String where a : Show\n```\n\nShow a value\./);
   assert.match((await hover(7, 21)).contents.value, /fun now\(\) uses Clock : Int/);
 

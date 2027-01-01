@@ -11,18 +11,34 @@ type 'a located = { location : Location.t; node : 'a }
 
     This is used to annotate AST nodes with their origin in the source code. *)
 
+(** The intended stability of a documented API. *)
+type stability = Stable | Experimental
+
+type doc_code =
+  | Examples  (** An unlabelled block of executable examples. *)
+  | Display of string  (** A display-only block, with its label as written. *)
+
+(** A stretch of Markdown. Lines retain the location of their text, without [##]
+    and one space or any trailing blanks. An empty line has the location of its
+    [##]. *)
+type doc_part =
+  | Prose of string located list  (** One or more lines outside a code block. *)
+  | Code of {
+      fence : string located;  (** Opening line, including any indentation. *)
+      indentation : int;  (** Spaces before the opening mark. *)
+      kind : doc_code;
+      lines : string located list;
+      closing : string located;  (** Can be longer than the opening fence. *)
+    }
+
 type doc = {
-  lines : string located list;
-      (** The text of each line, without its [##] and the space after it, and
-          without the blanks at its end. Each has the location of that text, and
-          a line that is [##] alone the location of its [##]. There is at least
-          one, and the first and the last have text. *)
-  location : Location.t;  (** From the first [#] to the end of the last line. *)
+  parts : doc_part list;  (** The body, without the tags at its end. *)
+  stability : stability located option;
+  since : string located option;  (** First version with this name. *)
+  location : Location.t;  (** From the first [#] through the last line. *)
 }
-(** A doc comment: the lines above a declaration that each start with [##]. It
-    says what the declaration is for, to someone who uses it, so unlike a [#]
-    comment it is kept with the declaration. Its text is Markdown, and
-    {!Doc_comment} tells its parts. *)
+(** A doc comment stands directly above what it documents. Its tags describe
+    that API; they are not part of the prose or its summary. *)
 
 type unary_op =
   | Negate  (** [-x] on any numeric type *)

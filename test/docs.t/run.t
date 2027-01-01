@@ -37,19 +37,12 @@ nothing, and a doc comment is not for the end of a line of code.
   midnite: could not compile documented/trailing.nite
   [123]
 
-A line of a doc comment that starts with `@` and a name is kept for tags,
-which it does not have yet.
+The version and stability at the end of a doc comment don't change the
+signature either.
 
   $ midnite check documented/tagged.nite
-  documented/tagged.nite:3:4: error: `@since` starts a line of this doc comment, and a doc comment has no tags yet
-  
-   3 | ## @since 0.1.0
-     |    ^^^^^^
-  
-  hint: a line that starts with `@` and a name is kept for them; say it in a sentence, or put another word first
-  
-  midnite: could not compile documented/tagged.nite
-  [123]
+  fun twice(n : Int) : Int
+  main : Int
 
 `midnite docs` writes the reference of a module from its doc comments: a page
 for the module, one for each module of the program that it reaches, and an
@@ -315,15 +308,15 @@ the library, and a place to write to.
 
 A mistake in a doc comment stops it, as it stops every command.
 
-  $ midnite docs documented/tagged.nite -o reference
-  documented/tagged.nite:3:4: error: `@since` starts a line of this doc comment, and a doc comment has no tags yet
+  $ midnite docs documented/bad_version.nite -o reference
+  documented/bad_version.nite:3:11: error: `@since` needs a version number
   
-   3 | ## @since 0.1.0
-     |    ^^^^^^
+   3 | ## @since 0.1
+     |           ^^^
   
-  hint: a line that starts with `@` and a name is kept for them; say it in a sentence, or put another word first
+  hint: write three numbers separated by dots, without leading zeros, as in `@since 0.1.0`
   
-  midnite: could not compile documented/tagged.nite
+  midnite: could not compile documented/bad_version.nite
   [123]
 
 An example in a doc comment is a line of a code block that says nothing about

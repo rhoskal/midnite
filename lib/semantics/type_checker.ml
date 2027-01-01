@@ -9533,7 +9533,11 @@ let signatures (checked : checked) =
 type documented = { name : string; declaration : string; doc : Ast.doc option }
 
 let documented (checked : checked) name declaration =
-  { name; declaration; doc = List.assoc_opt name checked.docs }
+  let doc =
+    List.assoc_opt name checked.docs
+    |> Option.map (Doc_comment.in_module ~module_doc:checked.module_doc)
+  in
+  { name; declaration; doc }
 
 let declarations (checked : checked) =
   List.map

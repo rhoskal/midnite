@@ -59,17 +59,12 @@ and flush current examples =
 let of_doc (doc : Ast.doc) =
   Diagnostics.catch (fun () ->
       List.concat_map
-        (fun (part : Doc_comment.part) ->
+        (fun (part : Ast.doc_part) ->
           match part with
-          | Code { fence; info = ""; lines; _ } ->
-              let rec indentation index =
-                if index < String.length fence.node && fence.node.[index] = ' '
-                then indentation (index + 1)
-                else index
-              in
-              grouped [] [] (List.map (unindented (indentation 0)) lines)
-          | Code _ | Prose _ -> [])
-        (Doc_comment.parts doc))
+          | Code { indentation; kind = Examples; lines; _ } ->
+              grouped [] [] (List.map (unindented indentation) lines)
+          | Code { kind = Display _; _ } | Prose _ -> [])
+        doc.parts)
 
 let text (example : t) =
   String.concat " "

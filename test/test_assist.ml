@@ -65,7 +65,8 @@ let test_members () =
   let all = imported "main = S.$" in
   only [ "Circle"; "Dot"; "draw"; "read"; "show"; "valid?" ] all;
   let draw = item "draw" all in
-  check (option string) "documentation" (Some "Draw a shape.") draw.doc;
+  check (option string) "documentation" (Some "Draw a shape.")
+    (Option.map Doc_comment.text draw.doc);
   check (option string) "caller vocabulary"
     (Some "fun draw(value : a, ~scale : Int) : String where a : S.Show")
     draw.detail;

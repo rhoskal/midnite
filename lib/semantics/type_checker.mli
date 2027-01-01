@@ -597,7 +597,8 @@ type documented = {
   declaration : string;
       (** Its declaration as {!signatures} writes one, or the signature of an
           operation with its [uses] as a caller sees it. *)
-  doc : Ast.doc option;  (** Its doc comment, if it has one. *)
+  doc : Ast.doc option;
+      (** Its doc comment, with the module's default stability applied. *)
 }
 (** A named declaration with its checked signature. *)
 

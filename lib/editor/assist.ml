@@ -9,7 +9,7 @@ type item = {
   name : string;
   kind : kind;
   detail : string option;
-  doc : string option;
+  doc : Ast.doc option;
   insert : string;
 }
 
@@ -19,7 +19,7 @@ type signature = {
   label : string;
   parameters : string list;
   active : int option;
-  doc : string option;
+  doc : Ast.doc option;
 }
 
 type t = { completion : completion option; signature : signature option }
@@ -33,9 +33,7 @@ type parameter = { text : string; label : label option }
 type candidate = { item : item; params : parameter list option }
 
 let candidate ?detail ?doc ?params kind name =
-  let item =
-    { name; kind; detail; doc = Option.map Doc_comment.text doc; insert = name }
-  in
+  let item = { name; kind; detail; doc; insert = name } in
   { item; params }
 
 let parameter (p : Ast.param) text =
@@ -246,8 +244,11 @@ let suggestions cursor (scope : Check.scope) =
     let expressions = context = `Expression in
     let upper = context = `Upper in
     let file (syntax : Ast.program) ~visible ~visible_upper =
+      let module_doc = Option.bind syntax.header (fun h -> h.doc) in
+      let documentation = Option.map (Doc_comment.in_module ~module_doc) in
       let value doc (name : string Ast.located) params =
         if expressions && visible name.node then begin
+          let doc = documentation doc in
           let key =
             match qualifier with
             | None -> name.node
@@ -260,7 +261,7 @@ let suggestions cursor (scope : Check.scope) =
       in
       let type_name doc (name : string Ast.located) =
         if upper && visible_upper name.node then
-          add (candidate ?doc Type name.node)
+          add (candidate ?doc:(documentation doc) Type name.node)
       in
       let op (o : Ast.operation) = value o.doc o.name (Direct o.params) in
       List.iter
@@ -288,7 +289,8 @@ let suggestions cursor (scope : Check.scope) =
               (fun (c : Ast.constructor_decl) ->
                 if visible c.name.node then
                   Option.iter
-                    (fun types -> add (constructor ?doc:d.doc c types))
+                    (fun types ->
+                      add (constructor ?doc:(documentation d.doc) c types))
                     (Hashtbl.find_opt arguments c.name.location))
               d.constructors)
         syntax.types

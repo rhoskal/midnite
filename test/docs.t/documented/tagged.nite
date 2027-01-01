@@ -1,5 +1,6 @@
 ## Twice a number.
 ##
+## @stability stable
 ## @since 0.1.0
 fun twice(n) = n * 2
 

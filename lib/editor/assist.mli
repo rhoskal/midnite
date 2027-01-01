@@ -9,7 +9,7 @@ type item = {
   name : string;
   kind : kind;
   detail : string option;
-  doc : string option;
+  doc : Ast.doc option;
   insert : string;
 }
 (** A candidate in the vocabulary of this file. [insert] is plain Midnite
@@ -24,7 +24,7 @@ type signature = {
   label : string;
   parameters : string list;
   active : int option;
-  doc : string option;
+  doc : Ast.doc option;
 }
 (** One direct call. [active] counts from zero and includes the argument
     supplied by a pipe. It is [None] when no parameter remains. Each parameter

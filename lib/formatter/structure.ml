@@ -12,7 +12,28 @@ let location : Location.t =
 
 let at node = mk location node
 let name x = at x.node
-let docs = Option.map (fun d -> { location; lines = List.map name d.lines })
+
+let doc_part = function
+  | Prose lines -> Prose (List.map name lines)
+  | Code { fence; indentation; kind; lines; closing } ->
+      Code
+        {
+          fence = name fence;
+          indentation;
+          kind;
+          lines = List.map name lines;
+          closing = name closing;
+        }
+
+let docs =
+  Option.map (fun d ->
+      {
+        location;
+        parts = List.map doc_part d.parts;
+        stability = Option.map name d.stability;
+        since = Option.map name d.since;
+      })
+
 let qualified q = { qualifier = name q.qualifier; name = name q.name }
 
 let capability_name = function

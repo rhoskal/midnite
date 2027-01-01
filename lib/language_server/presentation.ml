@@ -8,6 +8,14 @@ let range position (at : Common.Location.t) =
   let* end_ = position at.span.stop in
   Some (Range.create ~start ~end_)
 
+(* A signature or a block of examples isn't a source file. Clients that
+   use only the first word of the Markdown info string still see Midnite. *)
+let snippet = "midnite doc"
+
+let doc_text ~markdown doc =
+  if markdown then Docs.Comment.markdown ~example_language:snippet doc
+  else Docs.Comment.plain_text doc
+
 let hover ~client document =
   (* Capture the bytes on the protocol domain. The callback can run on the
      worker without touching the mutable text zipper. *)
@@ -20,21 +28,23 @@ let hover ~client document =
     let* range = range position item.location in
     let kind, signature =
       if markdown then
-        (MarkupKind.Markdown, "```midnite\n" ^ item.declaration ^ "\n```")
+        ( MarkupKind.Markdown,
+          "```" ^ snippet ^ "\n" ^ item.declaration ^ "\n```" )
       else (PlainText, item.declaration)
     in
     let value =
       match item.doc with
       | None -> signature
-      | Some doc -> signature ^ "\n\n" ^ doc
+      | Some doc -> signature ^ "\n\n" ^ doc_text ~markdown doc
     in
     let contents = `MarkupContent (MarkupContent.create ~kind ~value) in
     Some (Hover.create ~range ~contents ())
 
-let documentation formats text =
-  if Lsp.Capabilities.supports_markdown formats then
-    `MarkupContent (MarkupContent.create ~kind:Markdown ~value:text)
-  else `String text
+let documentation formats doc =
+  let markdown = Lsp.Capabilities.supports_markdown formats in
+  let value = doc_text ~markdown doc in
+  if markdown then `MarkupContent (MarkupContent.create ~kind:Markdown ~value)
+  else `String value
 
 let completion ~client document =
   let position = Documents.positions document in

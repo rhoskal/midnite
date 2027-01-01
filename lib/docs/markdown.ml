@@ -6,7 +6,7 @@ let extension = ".md"
 (* The text of a doc comment as a paragraph of its own, or nothing. *)
 let add_doc buffer (doc : Ast.doc option) =
   Option.iter
-    (fun doc -> Printf.bprintf buffer "\n%s\n" (Doc_comment.text doc))
+    (fun doc -> Printf.bprintf buffer "\n%s\n" (Comment.markdown doc))
     doc
 
 (* What goes after a name in a list: the summary of its doc comment. *)

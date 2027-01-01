@@ -1,0 +1,4 @@
+## Twice a number.
+##
+## @since 0.1
+fun twice(n) = n * 2
