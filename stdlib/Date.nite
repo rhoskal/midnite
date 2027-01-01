@@ -3,6 +3,8 @@
 ## Write `import Date` or `import Date exposing (Date)`. Dates are
 ## `Comparable`: `a < b` means `a` is earlier than `b`, and
 ## `List.sort(dates)` puts the days in chronological order.
+##
+## @since 0.1.0
 module Date exposing
     ( Date
     , Error(..)
@@ -25,8 +27,10 @@ import Result exposing (Result(..))
 import String
 
 
-## A day from `0001-01-01` through `9999-12-31`. Gregorian rules apply
-## even before the calendar was adopted. There is no year zero.
+## A Gregorian calendar day from `0001-01-01` through `9999-12-31`.
+##
+## Gregorian rules apply even before the calendar was adopted. There
+## is no year zero.
 ##
 ## ```
 ## Date.parse("0001-01-01") == Date.from_epoch_day(-719_162)
@@ -35,6 +39,9 @@ import String
 ##    Ok(b) <- Date.parse("2024-03-01")
 ##  in Ok(List.sort([b, a]) == [a, b])) == Ok(True)
 ## ```
+##
+## @stability stable
+## @since 0.1.0
 type Date = Date(days : Int)
 
 
@@ -48,7 +55,7 @@ fun compare(left : Date, right : Date) : Order =
     Order.compare(left.days, right.days)
 
 
-## Why a date couldn't be made.
+## Why parsing, constructing or shifting a date failed.
 ##
 ## `InvalidFormat` means the text doesn't have the form `YYYY-MM-DD`.
 ## `InvalidYear`, `InvalidMonth` and `InvalidDay` name the first part
@@ -58,6 +65,9 @@ fun compare(left : Date, right : Date) : Order =
 ## ```
 ## Date.from_parts(~year = 0, ~month = 0, ~day = 0) == Err(Date.InvalidYear)
 ## ```
+##
+## @stability stable
+## @since 0.1.0
 type Error =
     | InvalidFormat
     | InvalidYear
@@ -112,13 +122,19 @@ first = day_number(~year = 1, ~month = 1, ~day = 1) - epoch
 last = day_number(~year = 9999, ~month = 12, ~day = 31) - epoch
 
 
-## Make a date from a year, a month (1 through 12) and a day (from 1).
-## A day past the end of the month is an error, not a day in the next month.
+## Make a date from a year, month and day.
+##
+## Years run from 1 through 9999 and months from 1 through 12. Days
+## start at 1. A day past the end of the month gives `Err(Date.InvalidDay)`
+## rather than rolling over into the next month.
 ##
 ## ```
 ## Date.from_parts(~year = 2000, ~month = 2, ~day = 29) == Date.parse("2000-02-29")
 ## Date.from_parts(~year = 1900, ~month = 2, ~day = 29) == Err(Date.InvalidDay)
 ## ```
+##
+## @stability stable
+## @since 0.1.0
 fun from_parts(~year : Int, ~month : Int, ~day : Int) : Result<Date, Error> =
     if year < 1 or year > 9999 then
         Err(InvalidYear)
@@ -149,6 +165,9 @@ fun number(digits : List<Char>) : Result<Int, Error> =
 ## Date.parse("2024-04-31") == Err(Date.InvalidDay)
 ## Date.parse("2024-4-01") == Err(Date.InvalidFormat)
 ## ```
+##
+## @stability stable
+## @since 0.1.0
 fun parse(text : String) : Result<Date, Error> =
     let
         # Look one character past the date to reject trailing text.
@@ -186,6 +205,9 @@ fun year_in_cycle(day : Int) : Int =
 ## ```
 ## Date.parse("0099-03-07") |> Result.map(Date.to_string) == Ok("0099-03-07")
 ## ```
+##
+## @stability stable
+## @since 0.1.0
 fun to_string(date : Date) : String =
     let
         days = date.days + epoch
@@ -208,6 +230,8 @@ fun to_string(date : Date) : String =
 
 ## Move forward by `count` calendar days, or back for a negative count.
 ##
+## Moving outside years 1 through 9999 gives `Err(Date.OutOfRange)`.
+##
 ## ```
 ## Date.parse("2024-03-01")
 ##   |> Result.and_then(fn (date) -> Date.add_days(date, ~count = -1))
@@ -216,6 +240,9 @@ fun to_string(date : Date) : String =
 ##   |> Result.and_then(fn (date) -> Date.add_days(date, ~count = 1))
 ##   == Err(Date.OutOfRange)
 ## ```
+##
+## @stability stable
+## @since 0.1.0
 fun add_days(date : Date, ~count : Int) : Result<Date, Error> =
     # Check before adding: count can be either extreme of Int.
     if count < first - date.days or count > last - date.days then
@@ -232,6 +259,9 @@ fun add_days(date : Date, ~count : Int) : Result<Date, Error> =
 ##    Ok(finish) <- Date.parse("2024-03-01")
 ##  in Ok(Date.days_since(finish, ~start))) == Ok(2)
 ## ```
+##
+## @stability stable
+## @since 0.1.0
 fun days_since(date : Date, ~start : Date) : Int =
     date.days - start.days
 
@@ -242,17 +272,24 @@ fun days_since(date : Date, ~start : Date) : Int =
 ## Date.from_epoch_day(0)
 ##   |> Result.map(fn (d) -> Date.before?(d, d)) == Ok(False)
 ## ```
+##
+## @stability stable
+## @since 0.1.0
 fun before?(left : Date, right : Date) : Bool =
     left < right
 
 
-## Make a date from a count of days since `1970-01-01`. Counts run from
-## `-719_162` through `2_932_896`.
+## Make a date from a signed count of days since `1970-01-01`.
+##
+## Counts outside `-719_162` through `2_932_896` give `Err(Date.OutOfRange)`.
 ##
 ## ```
 ## Date.from_epoch_day(-1) == Date.parse("1969-12-31")
 ## Date.from_epoch_day(2_932_897) == Err(Date.OutOfRange)
 ## ```
+##
+## @stability stable
+## @since 0.1.0
 fun from_epoch_day(days : Int) : Result<Date, Error> =
     if days < first or days > last then
         Err(OutOfRange)
@@ -265,5 +302,8 @@ fun from_epoch_day(days : Int) : Result<Date, Error> =
 ## ```
 ## Date.parse("1970-01-01") |> Result.map(Date.to_epoch_day) == Ok(0)
 ## ```
+##
+## @stability stable
+## @since 0.1.0
 fun to_epoch_day(date : Date) : Int =
     date.days

@@ -288,9 +288,7 @@ let test_library_metadata () =
   let pending =
     [
       "Cli";
-      "Clock";
       "Console";
-      "Date";
       "Env";
       "File";
       "Http";
@@ -298,10 +296,6 @@ let test_library_metadata () =
       "Json";
       "Json.Decode";
       "Task";
-      "Time";
-      "TimeZone";
-      "Timestamp";
-      "Tzdb";
     ]
   in
   List.iter
