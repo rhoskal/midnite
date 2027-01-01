@@ -11051,6 +11051,15 @@ main = 0|});
                  fun text(x) = title\n\
                  main = label(1)\n\
                  title = \"one\""));
+          test_case "implicit and written dependencies share source order"
+            `Quick
+            (orders [ "title"; "n"; "main" ]
+               (label_constraint
+              ^ "implement Label for Int = text\n\
+                 fun text(x) = title\n\
+                 main = label(n)\n\
+                 title = \"one\"\n\
+                 n = 1"));
           test_case "an implicit reference cannot close a value cycle" `Quick
             (rejects
                "4:1: these values are defined in terms of each other: `main`, \

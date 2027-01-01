@@ -315,6 +315,9 @@ let binary_op_symbol op =
   | Cons -> "::"
   | Append -> "++"
 
+let is_value (decl : decl) =
+  match decl.node with Value _ -> true | Function _ -> false
+
 let decl_name (decl : decl) =
   match decl.node with Value { name; _ } | Function { name; _ } -> name
 

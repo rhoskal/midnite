@@ -472,6 +472,9 @@ val unary_op_symbol : unary_op -> string
 val binary_op_symbol : binary_op -> string
 (** [binary_op_symbol op] is the operator as written in source, e.g. ["+"]. *)
 
+val is_value : decl -> bool
+(** Whether the declaration binds a value rather than defining a [fun]. *)
+
 val decl_name : decl -> string located
 (** [decl_name decl] is the name a declaration introduces. *)
 
