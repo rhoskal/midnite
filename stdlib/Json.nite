@@ -1,11 +1,13 @@
-## Read and write JSON without rounding numbers or merging object members (experimental).
+## Read and write JSON without rounding numbers or merging object members.
 ##
-## Write `import Json`. Use `parse` to inspect a document, `to_string` to
-## write compact JSON and `pretty` to indent it. To read a particular shape
-## into a type of your own, use `Json.Decode`.
+## Write `import Json`. Use `Json.parse` to inspect a document,
+## `Json.to_string` to write compact JSON and `Json.pretty` to indent it.
+## To read a known shape into a type of your own, use `Json.Decode`.
 ##
-## This API may change. The parser builds a list of all the characters
-## and a tree of the whole document. Limit the size of untrusted inputs.
+## Limit the size of untrusted inputs. The parser builds a list of all
+## the characters and a tree of the whole document.
+##
+## @since 0.1.0
 module Json exposing
     ( Error(..)
     , Numeral
@@ -31,13 +33,19 @@ import Result exposing (Result(..))
 import String
 
 
-## A JSON value. An object keeps its members in order, including repeated
-## names. Both order and repetition count for equality.
+## A JSON null, boolean, number, string, array or object.
+##
+## An object keeps its members in order, including repeated names.
+## Both order and repetition count for equality. Numbers compare by
+## spelling, so `1` and `1.0` are distinct.
 ##
 ## ```
 ## Json.parse("{\"a\":true,\"a\":null}") ==
 ##   Ok(Json.Object([Pair("a", Json.Boolean(True)), Pair("a", Json.Null)]))
 ## ```
+##
+## @stability experimental
+## @since 0.1.0
 type Value =
     | Null
     | Boolean(Bool)
@@ -47,20 +55,25 @@ type Value =
     | Object(List<Pair<String, Value>>)
 
 
-## The spelling of a valid JSON number, even one outside the range of
-## `Int`, `Dec` or `Float`. Equality compares spellings, not numeric values.
+## The exact spelling of a valid JSON number.
+##
+## The number need not fit in an `Int`, `Dec` or `Float`. Equality compares
+## spellings, not numeric values.
 ##
 ## ```
 ## Json.parse("1.0") /= Json.parse("1")
 ## Json.parse("1E+400") |> Result.map(Json.to_string) == Ok("1E+400")
 ## ```
+##
+## @stability experimental
+## @since 0.1.0
 type Numeral = Numeral(String)
 
 
 implement Eq for Numeral
 
 
-## The original number, including the sign, trailing zeros and exponent.
+## The number as written, including its sign, trailing zeros and exponent.
 ##
 ## ```
 ## (match Json.parse("-0.50e+2") with
@@ -68,6 +81,9 @@ implement Eq for Numeral
 ##  | _ -> None
 ##  end) == Some("-0.50e+2")
 ## ```
+##
+## @stability experimental
+## @since 0.1.0
 fun spelling(numeral : Numeral) : String =
     let
         Numeral(raw) = numeral
@@ -75,34 +91,47 @@ fun spelling(numeral : Numeral) : String =
     raw
 
 
-## Make a JSON number from an `Int`.
+## Make a JSON number from an `Int` without losing precision.
 ##
 ## ```
 ## Json.parse("-42") == Ok(Json.int(-42))
 ## Json.to_string(Json.int(9007199254740993)) == "9007199254740993"
 ## ```
+##
+## @stability experimental
+## @since 0.1.0
 fun int(n : Int) : Value =
     Number(Numeral(Int.to_string(n)))
 
 
-## Make a JSON number with the exact value, using `Dec.to_string` for its
-## spelling. To keep the original spelling instead, keep the parsed number.
+## Make a JSON number with the exact value of `n`.
+##
+## `Dec.to_string` determines the spelling. If the original spelling
+## matters, keep the number returned by `Json.parse` instead.
 ##
 ## ```
 ## Json.to_string(Json.dec(Int.to_dec(42))) == "42.0"
 ## ```
+##
+## @stability experimental
+## @since 0.1.0
 fun dec(n : Dec) : Value =
     Number(Numeral(Dec.to_string(n)))
 
 
-## Write a finite `Float` using its shortest round-trip spelling, including
-## the sign of zero. JSON has no infinities or `NaN`, so those give `None`.
+## Make a JSON number from a finite `Float`, or return `None`.
+##
+## `Float.to_string` gives the shortest round-trip spelling, including
+## the sign of zero. JSON has no infinities or `NaN`.
 ##
 ## ```
 ## Json.float(0.1f64) |> Option.map(Json.to_string) == Some("0.1")
 ## Json.float(-0f64) |> Option.map(Json.to_string) == Some("-0.0")
 ## Json.float(Float.infinity) == None
 ## ```
+##
+## @stability experimental
+## @since 0.1.0
 fun float(n : Float) : Option<Value> =
     if Float.finite?(n) then
         Some(Number(Numeral(Float.to_string(n))))
@@ -110,23 +139,30 @@ fun float(n : Float) : Option<Value> =
         None
 
 
-## Where and why parsing failed. Lines and columns count from one.
-## A column counts source characters, not bytes. CR, LF and CRLF each
-## start one new line.
+## The location and cause of a JSON syntax error.
+##
+## Lines and columns start at 1. Columns count source characters, not
+## bytes. CR, LF and CRLF each start one new line.
 ##
 ## ```
 ## Json.parse("[\r\n  \"🌙\",]") ==
 ##   Err(Json.Error(line = 2, column = 7, message = "expected a JSON value"))
 ## ```
+##
+## @stability experimental
+## @since 0.1.0
 type Error = Error(line : Int, column : Int, message : String)
 
 
-## The line, column and explanation. A caller can put a file name in front.
+## Format a syntax error as `line:column: message`.
 ##
 ## ```
 ## Json.parse("{}\n[]") |> Result.map_error(Json.describe) ==
 ##   Err("2:1: unexpected input after the JSON value")
 ## ```
+##
+## @stability experimental
+## @since 0.1.0
 fun describe(error : Error) : String =
     Int.to_string(error.line)
         <> ":"
@@ -163,9 +199,11 @@ fun locate(text : String, ~failure : Failure) : Error =
     Error(line = List.length(lines), column = String.length(last) + 1, message)
 
 
-## Read exactly one JSON value, with at most 256 nested arrays and objects.
-## Only space, tab, CR and LF count as white space. A surrogate escape must
-## be part of a pair representing one Unicode character.
+## Read exactly one JSON value, allowing surrounding white space.
+##
+## Only space, tab, CR and LF count as white space. A surrogate escape
+## must be part of a pair representing one Unicode character. Arrays and
+## objects can nest up to 256 levels deep in total.
 ##
 ## ```
 ## Json.parse(" [true, null] ") == Ok(Json.Array([Json.Boolean(True), Json.Null]))
@@ -173,6 +211,9 @@ fun locate(text : String, ~failure : Failure) : Error =
 ## Json.parse("01") |> Result.map_error(Json.describe) ==
 ##   Err("1:2: a number cannot have a leading zero")
 ## ```
+##
+## @stability experimental
+## @since 0.1.0
 fun parse(text : String) : Result<Value, Error> =
     let
         fun document(start) =
@@ -544,23 +585,33 @@ fun render(value : Value, ~line : String, ~step : String) : String =
     end
 
 
-## Compact JSON. Both writers escape strings afresh and keep the original
-## spelling of each number. Neither adds a final newline.
+## Write compact JSON without a final newline.
+##
+## Like `Json.pretty`, this escapes strings afresh but preserves the
+## original spelling of numbers, object member order and repeated names.
 ##
 ## ```
 ## Json.parse("{\"a\": -0, \"a\": [1.00, 1E+400]}") |> Result.map(Json.to_string) ==
 ##   Ok("{\"a\":-0,\"a\":[1.00,1E+400]}")
 ## Json.to_string(Json.Text("a\nb")) == "\"a\\nb\""
 ## ```
+##
+## @stability experimental
+## @since 0.1.0
 fun to_string(value : Value) : String =
     render(value, ~line = "", ~step = "")
 
 
-## Multiline JSON. Indent by `indent` spaces per level, leaving empty
-## containers on one line. Zero or negative widths add no spaces.
+## Write multiline JSON with `indent` spaces per level.
+##
+## Empty arrays and objects stay on one line. A zero or negative `indent`
+## keeps the line breaks but adds no indentation. There's no final newline.
 ##
 ## ```
 ## Json.pretty(Json.Array([Json.int(42), Json.Object([])]), ~indent = 2) == "[\n  42,\n  {}\n]"
 ## ```
+##
+## @stability experimental
+## @since 0.1.0
 fun pretty(value : Value, ~indent : Int) : String =
     render(value, ~line = "\n", ~step = String.repeat(" ", ~times = indent))

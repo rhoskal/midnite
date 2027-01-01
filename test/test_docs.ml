@@ -285,7 +285,7 @@ let test_library_pages () =
 let test_library_metadata () =
   (* Remove each exception as its module is migrated. New modules start with
      full coverage, and deleting a module's tags cannot opt it out. *)
-  let pending = [ "Http"; "Http.Server"; "Json"; "Json.Decode" ] in
+  let pending = [ "Http"; "Http.Server" ] in
   List.iter
     (fun (page : Reference.page) ->
       let required = not (List.mem page.name pending) in

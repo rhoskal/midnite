@@ -114,6 +114,7 @@ try {
     assert.deepEqual(hover.range, range(line, 4, 9));
     assert.match(hover.contents.value, /^fun parse\(source : String,/);
     assert.match(hover.contents.value, /Json\.Decode\.parse\("42"/);
+    assert.match(hover.contents.value, /Experimental · Since [\d.]+$/);
 
     // The import that requires this header exists only in the synthetic client.
     change(decode, 2, "");

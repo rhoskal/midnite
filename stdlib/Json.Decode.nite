@@ -1,12 +1,13 @@
-## Read JSON into application types with ordinary functions (experimental).
+## Read JSON into application types with ordinary functions.
 ##
 ## Write `import Json.Decode as Decode`. A reader is a pure function from
 ## `Json.Value` to `Result<a, Decode.Error>`. Pass it to `Decode.parse` for
 ## text or call it directly on a value you already have.
 ##
-## This API may change. It builds the whole `Json` tree before calling any
-## reader. Readers can check fields in any order and stop at the first
-## failure with `<-`.
+## `Decode.parse` builds the whole tree before calling any reader. Readers
+## can check fields in any order and stop at the first failure with `<-`.
+##
+## @since 0.1.0
 module Json.Decode exposing
     ( Error(..)
     , Fields
@@ -36,8 +37,10 @@ import Result exposing (Result(..))
 import String
 
 
-## A syntax failure carries a source location. A reader failure says what
-## was missing, repeated or expected. Each enclosing field or array adds
+## A JSON syntax error or a value that didn't match the reader's expectations.
+##
+## `Syntax` carries a source location. A reader error says what was
+## missing, repeated or expected. Each enclosing field or array adds
 ## its key or zero-based index as the error comes back up.
 ##
 ## ```
@@ -45,6 +48,9 @@ import String
 ## Json.Decode.parse("[", Json.Decode.text) ==
 ##   Err(Json.Decode.Syntax(Json.Error(line = 1, column = 2, message = "expected a JSON value")))
 ## ```
+##
+## @stability experimental
+## @since 0.1.0
 type Error =
     | Syntax(Json.Error)
     | Missing
@@ -74,13 +80,18 @@ fun key_path(key : String) : String =
         "[" <> Json.to_string(Json.Text(key)) <> "]"
 
 
-## Show a source position for a syntax error or a path from `$` for a
-## reader error. Quote keys that could look like paths.
+## Show where decoding failed and why.
+##
+## Syntax errors give a line and column. Reader errors give a path from
+## `$`, quoting keys that could look like paths.
 ##
 ## ```
 ## Json.Decode.describe(Json.Decode.Field("a.b", Json.Decode.Missing)) ==
 ##   "$[\"a.b\"]: missing required field"
 ## ```
+##
+## @stability experimental
+## @since 0.1.0
 fun describe(problem : Error) : String =
     let
         fun at(error, ~path) =
@@ -101,8 +112,9 @@ fun describe(problem : Error) : String =
     at(problem, ~path = "$")
 
 
-## Fail a custom reader. Give the words after "expected". The enclosing
-## readers supply the path.
+## Report what a custom reader expected to find.
+##
+## Give the words after "expected". The enclosing readers supply the path.
 ##
 ## ```
 ## (let
@@ -111,17 +123,25 @@ fun describe(problem : Error) : String =
 ##      if 1 <= n and n <= 65535 then Ok(n) else Json.Decode.expected("a port number")
 ##  in Json.Decode.parse("0", port)) == Err(Json.Decode.Expected("a port number"))
 ## ```
+##
+## @stability experimental
+## @since 0.1.0
 fun expected(what : String) : Result<a, Error> =
     Err(Expected(what))
 
 
-## Check the whole document with `Json.parse`. Only then call `read` on
-## the top-level value. A syntax error anywhere takes precedence.
+## Parse the document and apply `read` to the top-level value.
+##
+## `Json.parse` checks the whole document first. A syntax error anywhere
+## prevents `read` from running.
 ##
 ## ```
 ## Json.Decode.parse("42", Json.Decode.int) == Ok(42)
 ## Json.Decode.parse("\"42\"", Json.Decode.int) == Json.Decode.expected("a signed 64-bit integer")
 ## ```
+##
+## @stability experimental
+## @since 0.1.0
 fun parse(source : String, read : (Json.Value) -> Result<a, Error>) : Result<a, Error> =
     let
         Ok(value) <-
@@ -138,6 +158,9 @@ fun parse(source : String, read : (Json.Value) -> Result<a, Error>) : Result<a, 
 ## Json.Decode.text(Json.Text(" 42 ")) == Ok(" 42 ")
 ## Json.Decode.text(Json.int(42)) == Json.Decode.expected("a string")
 ## ```
+##
+## @stability experimental
+## @since 0.1.0
 fun text(value : Json.Value) : Result<String, Error> =
     match value with
     | Json.Text(raw) -> Ok(raw)
@@ -151,6 +174,9 @@ fun text(value : Json.Value) : Result<String, Error> =
 ## Json.Decode.parse("false", Json.Decode.bool) == Ok(False)
 ## Json.Decode.parse("1", Json.Decode.bool) == Json.Decode.expected("a boolean")
 ## ```
+##
+## @stability experimental
+## @since 0.1.0
 fun bool(value : Json.Value) : Result<Bool, Error> =
     match value with
     | Json.Boolean(flag) -> Ok(flag)
@@ -176,8 +202,10 @@ fun number(
     end
 
 
-## Read a signed 64-bit integer. Don't round or accept fractions,
-## exponents or strings, even when they denote whole numbers.
+## Read a JSON integer in the signed 64-bit range.
+##
+## A decimal point, exponent or surrounding quotes cause an error,
+## even when the value is a whole number.
 ##
 ## ```
 ## Json.Decode.parse("-9223372036854775808", Json.Decode.int) == Ok(-9223372036854775808)
@@ -186,39 +214,57 @@ fun number(
 ## Json.Decode.parse("1.0", Json.Decode.int) == Json.Decode.expected("a signed 64-bit integer")
 ## Json.Decode.parse("1e0", Json.Decode.int) == Json.Decode.expected("a signed 64-bit integer")
 ## ```
+##
+## @stability experimental
+## @since 0.1.0
 fun int(value : Json.Value) : Result<Int, Error> =
     number(value, String.to_int, ~wanted = "a signed 64-bit integer")
 
 
-## Read a JSON number that fits exactly in a `Dec`. A string, a number
-## outside the range and a number that would require rounding all fail.
+## Read a JSON number that fits exactly in a `Dec`.
+##
+## Exponents are allowed. Strings, out-of-range numbers and values that
+## would require rounding all fail.
 ##
 ## ```
 ## Json.Decode.parse("75e2", Json.Decode.dec) == Ok(Int.to_dec(7500))
 ## Json.Decode.parse("1e-19", Json.Decode.dec) == Json.Decode.expected("an exact Dec")
 ## ```
+##
+## @stability experimental
+## @since 0.1.0
 fun dec(value : Json.Value) : Result<Dec, Error> =
     number(value, String.to_dec, ~wanted = "an exact Dec")
 
 
-## Read a JSON number as the nearest `Float`. A tiny magnitude can round
-## to signed zero. Overflow is an error. To keep the exact decimal value
-## instead, use `Json.Decode.dec`.
+## Read a JSON number as the nearest `Float`.
+##
+## A tiny magnitude can round to signed zero. Overflow is an error.
+## To require an exact decimal value, use `Json.Decode.dec` instead.
 ##
 ## ```
 ## Json.Decode.parse("0.1", Json.Decode.float) == Ok(0.1f64)
 ## Json.Decode.parse("1e400", Json.Decode.float) == Json.Decode.expected("a finite Float")
 ## ```
+##
+## @stability experimental
+## @since 0.1.0
 fun float(value : Json.Value) : Result<Float, Error> =
     number(value, String.to_float, ~wanted = "a finite Float")
 
 
 ## Read `null` as `None` and pass any other value to `read`.
 ##
+## If `read` returns `Ok(x)`, the result is `Ok(Some(x))`. To accept
+## a missing key as well, use this reader with `Json.Decode.optional`.
+##
 ## ```
 ## Json.Decode.nullable(Json.Null, Json.Decode.text) == Ok(None)
 ## Json.Decode.nullable(Json.Text("Sam"), Json.Decode.text) == Ok(Some("Sam"))
 ## ```
+##
+## @stability experimental
+## @since 0.1.0
 fun nullable(
     value : Json.Value,
     read : (Json.Value) -> Result<a, Error>
@@ -232,13 +278,18 @@ fun nullable(
     end
 
 
-## Read an array in order. Stop at the first failing element.
+## Read an array in order, stopping at the first failing element.
+##
+## `Element` records the zero-based index and the error from `read`.
 ##
 ## ```
 ## (let fun names(value) = Json.Decode.array(value, Json.Decode.text) in
 ##    Json.Decode.parse("[\"Sam\",0]", names) |> Result.map_error(Json.Decode.describe)) ==
 ##   Err("$[1]: expected a string")
 ## ```
+##
+## @stability experimental
+## @since 0.1.0
 fun array(
     value : Json.Value,
     read : (Json.Value) -> Result<a, Error>
@@ -263,9 +314,11 @@ fun array(
     end
 
 
-## The members of one object. Only requested keys are checked for
-## duplicates. Each lookup can walk all the members. As with `Json.Object`,
-## both order and repetition count for equality.
+## The members of one JSON object, ready for field lookups.
+##
+## Only requested keys are checked for duplicates. Each lookup can walk
+## all the members. As with `Json.Object`, both order and repetition count
+## for equality.
 ##
 ## ```
 ## (let
@@ -274,6 +327,9 @@ fun array(
 ##    Ok(age) <- Json.Decode.optional(user, Json.Decode.int, ~key = "age")
 ##  in Ok(Pair(name, age))) == Ok(Pair("Sam", None))
 ## ```
+##
+## @stability experimental
+## @since 0.1.0
 type Fields = Fields(List<Pair<String, Json.Value>>)
 
 
@@ -282,9 +338,15 @@ implement Eq for Fields
 
 ## Check once that a value is an object before reading its fields.
 ##
+## On success, pass the `Fields` to `Json.Decode.required`,
+## `Json.Decode.optional` or `Json.Decode.defaulted`.
+##
 ## ```
 ## Json.Decode.fields(Json.Array([])) == Json.Decode.expected("an object")
 ## ```
+##
+## @stability experimental
+## @since 0.1.0
 fun fields(value : Json.Value) : Result<Fields, Error> =
     match value with
     | Json.Object(entries) -> Ok(Fields(entries))
@@ -323,8 +385,11 @@ fun field(
     |> Result.map_error(fn (reason) -> Field(key, reason))
 
 
-## Read exactly one occurrence of `key`. All three field readers reject
-## a repeated key before calling `read`, even if the first value is bad.
+## Require exactly one occurrence of `key` and read its value.
+##
+## An absent key gives `Missing`. All three field readers reject a
+## repeated key before calling `read`, even if the first value is bad.
+## `Field` wraps the error with the key.
 ##
 ## ```
 ## (let
@@ -333,6 +398,9 @@ fun field(
 ##      Json.Decode.required(user, Json.Decode.text, ~key = "name")
 ##  in Json.Decode.parse("{}", name)) == Err(Json.Decode.Field("name", Json.Decode.Missing))
 ## ```
+##
+## @stability experimental
+## @since 0.1.0
 fun required(
     object : Fields,
     read : (Json.Value) -> Result<a, Error>,
@@ -341,14 +409,20 @@ fun required(
     field(object, read, ~key, ~absent = Err(Missing))
 
 
-## Only an absent key gives `None`. A present `null` goes to `read`.
-## Pass a reader that uses `nullable` to accept both absence and `null`.
+## Read `key` if present, or return `Ok(None)` if absent.
+##
+## A present `null` goes to `read`. Use `Json.Decode.nullable` to accept
+## it as `Some(None)`, distinct from an absent key. Repeated keys and
+## invalid values are errors.
 ##
 ## ```
 ## (let Ok(user) <- Json.Decode.fields(Json.Object([Pair("name", Json.Null)])) in
 ##    Json.Decode.optional(user, Json.Decode.text, ~key = "name")) ==
 ##   Err(Json.Decode.Field("name", Json.Decode.Expected("a string")))
 ## ```
+##
+## @stability experimental
+## @since 0.1.0
 fun optional(
     object : Fields,
     read : (Json.Value) -> Result<a, Error>,
@@ -363,13 +437,19 @@ fun optional(
     field(object, present, ~key, ~absent = Ok(None))
 
 
-## Use `fallback` only when the key is absent, never when reading failed.
+## Read `key` if present, using `fallback` only when the key is absent.
+##
+## A present `null` goes to `read`. Repeated keys and invalid values
+## are errors, not reasons to use the fallback.
 ##
 ## ```
 ## (let Ok(settings) <- Json.Decode.fields(Json.Object([])) in
 ##    Json.Decode.defaulted(settings, Json.Decode.int, ~key = "port", ~fallback = 8080)) ==
 ##   Ok(8080)
 ## ```
+##
+## @stability experimental
+## @since 0.1.0
 fun defaulted(
     object : Fields,
     read : (Json.Value) -> Result<a, Error>,
