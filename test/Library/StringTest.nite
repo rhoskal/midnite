@@ -63,6 +63,7 @@ fun float_spellings() =
         , Pair("1E+3", Some(1000.0))
         , Pair("1e400", None)
         , Pair("1e-400", Some(0.0))
+        , Pair("1e-10001", Some(0.0))
         ],
         String.to_float
     )

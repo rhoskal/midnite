@@ -985,8 +985,11 @@ function $to_lower(text) {
 |}
   | Read_ratio ->
       (* Read the signed digits together, including the sign in [-0.12].
-         A zero needs no power of ten, however large its exponent. *)
-      {|function $read_ratio(text, ratio, invalid) {
+         A zero needs no power of ten, however large its exponent. Only the
+         exponent is a host number: its spelling is integral and every
+         accepted exponent fits exactly. Reject even a long run of exponent
+         digits without building an arbitrary-precision integer from it. *)
+      {|function $read_ratio(text, ratio, maxExponent, invalid) {
   const parts = /^(-?[0-9]+)\/(-?[0-9]+)$/.exec(text);
   if (parts) return ratio(BigInt(parts[1]), BigInt(parts[2]));
   const decimal = $decimal.exec(text);
@@ -994,7 +997,9 @@ function $to_lower(text) {
   const [, whole, fraction = "", exponent = "0"] = decimal;
   const n = BigInt(whole + fraction);
   if (n === 0n) return ratio(0n, 1n);
-  const places = BigInt(fraction.length) - BigInt(exponent);
+  const shift = Number(exponent);
+  if (Math.abs(shift) > maxExponent) return invalid;
+  const places = BigInt(fraction.length) - BigInt(shift);
   return places > 0n ? ratio(n, 10n ** places) : ratio(n * 10n ** -places, 1n);
 }
 |}

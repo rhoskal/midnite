@@ -10435,6 +10435,42 @@ whole = one()
 decimal = price()
 large = wide()
 main : Pair<Float, Rational> = Pair(one(), wide())|});
+          test_case "default only the counter hidden from a recursive caller"
+            `Quick
+            (signatures
+               [
+                 "fun f(n : a) : Bool where a : Numeric, a : Eq";
+                 "fun g(n : a, acc : Int) : Bool where a : Numeric, a : Eq";
+                 "main : Bool";
+               ]
+               {|fun f(n) = if n == 0 then True else g(n - 1, 0)
+fun g(n, acc) = if acc > 100 then False else f(n)
+main = f(10)|});
+          test_case "a decimal shared by only part of a recursive group" `Quick
+            (signatures
+               [
+                 "fun g(n : a, acc : Rational) : Bool where a : Numeric, a : Eq";
+                 "fun h(n : a, acc : Rational) : Bool where a : Numeric, a : Eq";
+                 "fun f(n : a) : Bool where a : Numeric, a : Eq";
+                 "main : Bool";
+               ]
+               {|fun g(n, acc) = h(n, acc)
+fun h(n, acc) = acc <= 1 and f(n)
+fun f(n) = if n == 0 then True else g(n - 1, 0.5)
+main = f(2.0)|});
+          test_case "a hidden numeric element defaults without a literal" `Quick
+            (has_signature "g" "fun g(xs : List<Int>) : Bool"
+               {|fun f() = g([])
+fun g(xs) = List.sum(xs) == List.product(xs) and f()
+main = f()|});
+          test_case "a late prerequisite decides the recursive default" `Quick
+            (has_signature "g" "fun g(x : Rational, xs : List<a>) : Bool"
+               {|type Box<a> = Box(a)
+implement Eq for Box<a> where a : Fractional = equal?
+fun equal?(_, _) = True
+fun f() = g(0, [])
+fun g(x, xs) = Box(x) == Box(x) or f()
+main = f()|});
           test_case "one variable, even across later local uses" `Quick
             (accepts "Float" "main = let d = 0.1 r = Float.to_int(d) in d");
           test_case "each use of a local function chooses independently" `Quick

@@ -116,8 +116,10 @@ type helper =
   | Decimal
       (** The decimal spelling shared by the rational and float readers. *)
   | Read_ratio
-      (** [$read_ratio(text, ratio, invalid)]: read a decimal or integer ratio
-          without rounding, passing both integers to [ratio] on success. *)
+      (** [$read_ratio(text, ratio, maxExponent, invalid)]: read a decimal or
+          integer ratio without rounding, passing both integers to [ratio] on
+          success. Limit the absolute exponent of nonzero values, not the number
+          of digits written. *)
   | Is_float
       (** [$is_float(text)]: whether a [String] writes a [Float] that is not
           infinite: what [$is_int] reads, then a point with digits after it or

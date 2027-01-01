@@ -170,8 +170,8 @@ in a partition would still type check.
 **A pipe is a rewrite, not a second calling convention.** Trying `f(a)(x)`
 when `f(x, a)` fails would make the meaning of `x |> f(a)` depend on types.
 Evaluating `x` first would change `read() |> choose()()` when rewritten as
-`choose()(read())`, even if the only observable difference is which arithmetic
-error comes first. Keeping the pipe visible for diagnostics matters too:
+`choose()(read())`, even if the only observable difference is which assertion
+fails first. Keeping the pipe visible for diagnostics matters too:
 `xs |> List.length(1)` has *one* argument between the parentheses, not two.
 
 **Why nominal records?** Structural records would make `fun x_of(p) = p.x`
@@ -344,8 +344,9 @@ of a hand-written parser. Layout didn't disambiguate anything in the trials.
   shorthand? Are parameters and record patterns where no shadowing costs too
   much? Real pipelines and callbacks are better tests than isolated calls.
 - **Portability.** Which tail calls should be guaranteed to run in constant
-  stack space? Is binary64 part of the language? Should any arithmetic traps
-  become values? The original aim was to emit native code directly rather
+  stack space? Which results of mathematical functions like `Float.pow`
+  should agree bit for bit across backends? Should negative shift counts
+  stop the program? The original aim was to emit native code directly rather
   than through LLVM. [Deploying one executable](compiler.md) leaves both
   options open. A second backend would also test what a user-declared
   foreign function can safely promise.

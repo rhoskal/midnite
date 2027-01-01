@@ -5332,7 +5332,7 @@ export { both, main };
                [ ("main.nite", {|main = String.repeat("ab", ~times = 2)|}) ]);
           test_case "the module of String" `Quick
             (generates_module "midnite/String.mjs"
-               {|import * as $List from "./List.mjs";
+               ({|import * as $List from "./List.mjs";
 import * as $Option from "./Option.mjs";
 import * as $Rational from "./Rational.mjs";
 
@@ -5413,18 +5413,9 @@ function $is_int(text) {
 
 const $decimal = /^(-?[0-9]+)(?:\.([0-9]+))?(?:[eE]([+-]?[0-9]+))?$/;
 
-function $read_ratio(text, ratio, invalid) {
-  const parts = /^(-?[0-9]+)\/(-?[0-9]+)$/.exec(text);
-  if (parts) return ratio(BigInt(parts[1]), BigInt(parts[2]));
-  const decimal = $decimal.exec(text);
-  if (!decimal) return invalid;
-  const [, whole, fraction = "", exponent = "0"] = decimal;
-  const n = BigInt(whole + fraction);
-  if (n === 0n) return ratio(0n, 1n);
-  const places = BigInt(fraction.length) - BigInt(exponent);
-  return places > 0n ? ratio(n, 10n ** places) : ratio(n * 10n ** -places, 1n);
-}
-
+|}
+               ^ Runtime.source Runtime.Read_ratio
+               ^ {|
 function $is_float(text) {
   return $decimal.test(text) && Number.isFinite(Number(text));
 }
@@ -5459,7 +5450,7 @@ function to_int(text) {
 }
 
 function to_rational(text) {
-  return $read_ratio(text, $Rational.from_ratio, $Option.None);
+  return $read_ratio(text, $Rational.from_ratio, 10000n, $Option.None);
 }
 
 function to_float(text) {
@@ -5484,6 +5475,7 @@ function repeat_onto(text, times, repeated) {
 
 export { at, pad_start, pad_end, replace, trim, to_int, to_rational, to_float, repeat };
 |}
+               )
                [ ("main.nite", {|main = String.repeat("ab", ~times = 2)|}) ]);
           test_case "the length of a String counts its characters" `Quick
             (generates

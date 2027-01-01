@@ -392,6 +392,9 @@ type unfinished = {
           type the function has for everyone. *)
 }
 
+(* Declarations whose types must be settled together. *)
+type group = Top_value of string * Types.t | Functions of unfinished list
+
 type env = {
   modules : modules;
   types : declared Names.t;
@@ -3178,6 +3181,11 @@ let applied_to_unknowns env ~level name =
         (fun _ -> Types.fresh env.variables ~level)
         (Names.find name env.types).parameters )
 
+let belongs_here env ty =
+  match resolve ty with
+  | Variable { contents = Unsolved (own, _) } -> own > env.level
+  | _ -> false
+
 (* Look again at the fields that were read from a value whose type was not
    known at the dot, now that the declarations called [owners] have been
    checked.
@@ -3191,11 +3199,7 @@ let applied_to_unknowns env ~level name =
    something a declaration in here can be generic in. *)
 let settle_reads env ~owners ~are_functions =
   let level = env.level + 1 in
-  let belongs_here ty =
-    match resolve ty with
-    | Variable { contents = Unsolved (own, _) } -> own > env.level
-    | _ -> false
-  in
+  let belongs_here = belongs_here env in
   let value_type (waiting : waiting) =
     match waiting.asker with
     | Read { value_type; _ } -> value_type
@@ -3368,38 +3372,21 @@ let default_number env at ty =
                (constraint_name need))
       | Error _ -> invalid_arg "Type_checker: invalid numeric default")
 
-(* Look again at what is waiting, now that the declarations called [owners]
-   have been checked. [env] is where those are declared, [left_open] gives the
-   variables that their types leave unsolved, and [scopes] is the type
-   variables in scope in each of them that is a [fun], for the messages.
-
-   A type that has been found since is checked. A type variable that is still
-   unknown, and that only [owners] could have settled, is fine where a [fun]
-   is generic in it: what is asked of the variable becomes a constraint of
-   that function, and each caller answers for it. Elsewhere, only a numeric
-   type can default. What belongs to a declaration further out keeps waiting. *)
-let settle env ~owners ~left_open ~scopes ~are_functions =
-  (* The fields first: what a read finds out is what a comparison of its
-     result waits for. *)
-  settle_reads env ~owners ~are_functions;
-  let belongs_here ty =
-    match resolve ty with
-    | Variable { contents = Unsolved (level, _) } -> level > env.level
-    | _ -> false
-  in
-  (* A field or a later use can give the divisor a wrapper. Where the
-     shape is still open at generalization, infer an ordinary number. *)
+(* A field or a later use can give the divisor a wrapper. Where the
+   shape is still open at generalization, infer an ordinary number. *)
+let settle_divisors env =
   let ready, later =
     List.partition
-      (fun (ty, _) -> (not (open_shape ty)) || belongs_here ty)
+      (fun (ty, _) -> (not (open_shape ty)) || belongs_here env ty)
       !(env.divisors)
   in
   env.divisors := later;
-  List.iter (fun (_, decide) -> decide ()) (List.rev ready);
-  (* Asked for only now: a read can leave a type open that was not there
-     before it was settled, as the [a] of a [Box<a>] is. *)
-  let left_open = left_open () in
-  let is_left_open variable = List.exists (is_variable variable) left_open in
+  List.iter (fun (_, decide) -> decide ()) (List.rev ready)
+
+(* Record every prerequisite before trying any defaults. A later comparison
+   can itself require Fractional through an implementation. What belongs to
+   a declaration further out keeps waiting. *)
+let pending_needs env ~scopes =
   let collect (waiting : waiting) =
     let asked =
       match waiting.asker with
@@ -3434,18 +3421,45 @@ let settle env ~owners ~left_open ~scopes ~are_functions =
         asked
     in
     let here, further_out =
-      List.partition (fun (variable, _) -> belongs_here variable) unknown
+      List.partition (fun (variable, _) -> belongs_here env variable) unknown
     in
-    (* Record every prerequisite before trying any defaults. A later
-       comparison can itself require Fractional through an implementation. *)
     List.iter (fun (variable, need) -> Types.add_need variable need) here;
-    let undecided =
-      List.filter (fun (ty, _) -> not (are_functions && is_left_open ty)) here
-    in
-    (waiting, undecided, further_out <> [])
+    (waiting, here, further_out <> [])
   in
-  let pending = List.map collect (List.rev !(env.waiting)) in
-  let default (waiting, undecided, _) =
+  List.map collect (List.rev !(env.waiting))
+
+(* Settle one group after checking all its bodies, before binding evidence.
+   A read can introduce new variables, as in the [a] of a [Box<a>], so wait
+   until the fields and divisors are known to inspect the signatures. *)
+let settle env group =
+  let owners, scopes, are_functions =
+    match group with
+    | Top_value (name, _) -> ([ name ], [], false)
+    | Functions functions ->
+        let scopes =
+          List.map (fun fn -> (fn.name.node, fn.type_variables)) functions
+        in
+        (List.map fst scopes, scopes, true)
+  in
+  settle_reads env ~owners ~are_functions;
+  settle_divisors env;
+  let pending = pending_needs env ~scopes in
+  let signatures =
+    match group with
+    | Top_value (_, ty) -> [ Types.unsolved ty ]
+    | Functions functions ->
+        List.map
+          (fun fn -> Types.unsolved (Effects.typ fn.own_scheme))
+          functions
+  in
+  let mentions variable = List.exists (is_variable variable) in
+  (* Every member of a recursive group must be able to pass the same
+     representation around the cycle. A counter missing from even one
+     signature needs a concrete type, unlike a shared numeric parameter. *)
+  let shared variable =
+    are_functions && List.for_all (mentions variable) signatures
+  in
+  let default (waiting, here, _) =
     let at =
       match waiting.asker with
       | Numeric_use { at; _ } -> at
@@ -3453,19 +3467,30 @@ let settle env ~owners ~left_open ~scopes ~are_functions =
       | Comparison { left; _ } -> left.location
       | Read { whole; _ } -> whole
     in
-    List.iter (fun (ty, _) -> default_number env at ty) undecided
+    List.iter
+      (fun (ty, _) -> if not (shared ty) then default_number env at ty)
+      here
   in
   List.iter default pending;
-  let keep (waiting, undecided, further_out) =
-    let undecided = List.filter (fun (ty, _) -> is_unknown ty) undecided in
+  (* Leave other variables in a signature alone. If a recursive caller can't
+     supply an operation such as equality, Evidence reports it at that call. *)
+  let in_any_signature variable = List.exists (mentions variable) signatures in
+  let keep (waiting, here, further_out) =
+    let undecided =
+      List.filter
+        (fun (ty, _) ->
+          is_unknown ty && not (are_functions && in_any_signature ty))
+        here
+    in
     match (undecided, waiting.asker) with
     | _, Read _ ->
         (* The ones that are left wait for a declaration further out. *)
         Some waiting
     | [], _ -> if further_out then Some waiting else None
     | _, Use _
-      when List.for_all (fun (variable, _) -> is_left_open variable) undecided
-      ->
+      when List.for_all
+             (fun (variable, _) -> in_any_signature variable)
+             undecided ->
         (* A value that leaves part of its own type open is reported as that,
            which says more than this use could. *)
         None
@@ -5897,17 +5922,7 @@ and check_functions env (declarations : Ast.decl list) : env =
     functions;
   (* What a comparison asks of a type that a function leaves open goes into
      the type of that function, so this comes before the types are closed. *)
-  settle env
-    ~owners:(List.map (fun (fn : unfinished) -> fn.name.node) functions)
-    ~left_open:(fun () ->
-      List.concat_map
-        (fun (fn : unfinished) -> Types.unsolved (Effects.typ fn.own_scheme))
-        functions)
-    ~scopes:
-      (List.map
-         (fun (fn : unfinished) -> (fn.name.node, fn.type_variables))
-         functions)
-    ~are_functions:true;
+  settle env (Functions functions);
   (* A complete signature has a separate scheme for callers. Its body
      uses the rigid variables of the definition, not those of the scheme. *)
   List.iter
@@ -6261,9 +6276,7 @@ let check_group env (group : Ast.decl list) : env =
           }
           name annotation body
       in
-      settle env ~owners:[ name.node ]
-        ~left_open:(fun () -> Types.unsolved ty)
-        ~scopes:[] ~are_functions:false;
+      settle env (Top_value (name.node, ty));
       if name.node = "main" then
         main_is_a_value ~declared_with_fun:false name.location ty;
       let variables = Types.unsolved ty in

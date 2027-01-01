@@ -263,12 +263,16 @@ an invalid spelling gives `None`.
 An integer or a decimal with digits on both sides of the point can
 end in `e` or `E` and a signed or unsigned exponent. A ratio takes
 two integers separated by `/`. No spaces, leading `+` or digit
-separators. For untrusted input, bound the exponent as well as the
-length: even `"1e1000000"` needs a million zeros.
+separators.
+
+For a nonzero value the exponent must be between -10,000 and 10,000
+inclusive. This limits how far a short input can move the point, not
+how many digits you can write out. Zero needs no expansion.
 
 ```
 String.to_rational("-2/4") == Some(-0.5)
 String.to_rational("1.25e2") == Some(125)
+String.to_rational("1e10001") == None
 String.to_rational("1/0") == None
 String.to_rational("NaN") == None
 ```

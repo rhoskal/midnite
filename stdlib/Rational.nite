@@ -276,6 +276,22 @@ fun round_to_int(value : Rational, ~mode : Rounding.Mode) : Int =
     |> round_ratio(~over = denominator(value), ~mode)
 
 
+# Try at most the requested places. If we stop earlier at k, then
+# 2^k >= |n|. Doubling k keeps the work bounded by the size of n even
+# when the requested power of ten would be too large to construct.
+fun trial_places(n : Int, ~places : Int) : Int =
+    let
+        fun grow(k, bound : Int) =
+            if k >= places then
+                places
+            else if -bound <= n and n <= bound then
+                k
+            else
+                grow(k * 2, bound * bound)
+    in
+    grow(1, 2)
+
+
 # Round once in integer units. Keep the scale for round, and all the
 # digits (including trailing zeros) for format.
 fun rounded(value : Rational, ~places : Int, ~mode : Rounding.Mode) : Pair<Int, Int> =
@@ -291,10 +307,29 @@ fun rounded(value : Rational, ~places : Int, ~mode : Rounding.Mode) : Pair<Int, 
         in
         Pair(round_ratio(n * scale, ~over = d, ~mode), scale)
     else
+        # If we stopped early, even the smaller step exceeds twice |n|.
+        # The count of steps is the same for either scale, including for
+        # Floor and Ceiling, which can still require a full step.
         let
-            step = 10 ^ -places
+            k = trial_places(n, ~places = -places)
+            assert k >= 0
+            step = 10 ^ k
+            count = round_ratio(n, ~over = d * step, ~mode)
         in
-        Pair(round_ratio(n, ~over = d * step, ~mode) * step, 1)
+        if count == 0 or k == -places then
+            Pair(count * step, 1)
+        else
+            Pair(count * 10 ^ -places, 1)
+
+
+# A terminating decimal has d = 2^a * 5^b. When d <= 2^k, neither
+# exponent can exceed k, so testing divisibility by 10^k suffices.
+fun fits_shorter_scale?(d : Int, ~places : Int) : Bool =
+    let
+        k = trial_places(d, ~places)
+        assert k >= 0 and d > 0
+    in
+    k < places and 10 ^ k mod d == 0
 
 
 ## Round to a multiple of ten to the power `-places`. Use `2` for
@@ -307,7 +342,10 @@ fun rounded(value : Rational, ~places : Int, ~mode : Rounding.Mode) : Pair<Int, 
 ## Rational.round(-1 / 3, ~places = 2, ~mode = Rounding.Floor) == -0.34
 ## ```
 fun round(value : Rational, ~places : Int, ~mode : Rounding.Mode) : Rational =
-    if places >= 0 and denominator(value) == 1 then
+    let
+        d = denominator(value)
+    in
+    if places >= 0 and (d == 1 or fits_shorter_scale?(d, ~places)) then
         value
     else
         let

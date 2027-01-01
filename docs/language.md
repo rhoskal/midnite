@@ -531,11 +531,15 @@ None skips whitespace or accepts `_`, `"Infinity"` or `"NaN"`.
 
 - `String.to_int` reads decimal integers exactly, including a leading `-`
   if present.
-- `String.to_rational` also accepts a decimal point with digits on either
-  side, an exponent (`"1e3"`, `"1.2E-3"`) or a ratio of integers (`"-2/4"`).
-  `"1/0"` gives `None`. Reading `Rational.to_string(x)` gives `Some(x)`.
-- `String.to_float` accepts the same decimal and exponent spellings but not
-  ratios. Infinite results give `None`. A very small number can round to zero.
+- `String.to_rational` also accepts a decimal point with digits on both
+  sides, an exponent (`"1e3"`, `"1.2E-3"`) or a ratio of integers (`"-2/4"`).
+  A zero denominator gives `None`. So does an exponent below −10,000 or
+  above 10,000, unless the number is zero. This limit doesn't count digits
+  written out: reading `Rational.to_string(x)` gives `Some(x)` even for a
+  decimal with more than 10,000 places.
+- `String.to_float` accepts the same decimal and exponent spellings without
+  that exponent limit. It doesn't read ratios. Infinite results give `None`.
+  A very small number can round to zero.
 
 ### Strings
 
@@ -1135,6 +1139,12 @@ Its first call defaults to `Rational`; the second returns a `Float` because
 any digits: in `values` the input list is a `List<Int>`. The default must
 meet **all** the constraints. Midnite doesn't search for another type or
 pick a type for an unrelated unknown like the element of `[]`.
+
+When mutually recursive functions are inferred together, a numeric type
+can stay generic only if it appears in every signature in the group. For
+example, if only one function takes a depth counter and another starts it
+at `0`, the counter defaults to `Int`. A numeric parameter they share can
+still be generic.
 
 #### Giving an opaque type equality
 
@@ -2578,8 +2588,9 @@ use `midnite run` to supply the standard command-line host.
 - JavaScript engines limit the size of a `bigint`. A power or a left shift
   can hit that limit even with small inputs. Bound sizes from untrusted
   input before doing the work, including the number of places when rounding
-  or formatting and the digit counts and exponents when reading exact numbers.
-  A short text like `"1e1000000000"` can request a very large `Rational`.
+  or formatting. For the [number readers](#reading-a-number), bound the text
+  length too: `String.to_rational` limits the exponent, not the number of
+  digits in the input.
 - JavaScript limits string size in UTF-16 units, about 536 million on
   Node.js 24. Midnite still measures positions in characters. A printed
   `Float` can use JavaScript exponent notation like `1e+21`; in source

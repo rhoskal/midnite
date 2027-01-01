@@ -91,8 +91,9 @@
       type, including the requirements of any functions it holds. A local value
       can leave part of its type to the rest of the declaration it is in.
     - Integer literals require [Numeric], or [Exact] when they would round as a
-      [Float]. Literals with a point require [Fractional]. Generalize eligible
-      function variables first. Remaining numeric unknowns default to [Int], or
+      [Float]. Literals with a point require [Fractional]. For functions
+      inferred together, keep a numeric variable generic only if it occurs in
+      every signature. Remaining numeric unknowns default to [Int], or
       [Rational] for [Fractional], subject to every other constraint. Numeric
       patterns also require [Eq]. Check their coverage after resolution.
     - Negation, addition, subtraction and multiplication preserve one [Numeric]
