@@ -2,55 +2,10 @@ open Alcotest
 open Frontend
 open Semantics
 open Docs
+open Compiler_fixture
 
-(* Check a program of several files, which are held in memory: each is its
-   name and its text, the entry is the last, and the standard library is the
-   real one unless [library] is another. *)
-let checked_context ?(library = Standard_library.modules) files =
-  let entry, source = List.nth files (List.length files - 1) in
-  match
-    Result.bind
-      (Loader.load ~library
-         ~files:
-           {
-             read =
-               (fun path ->
-                 Option.to_result ~none:"No such file or directory"
-                   (List.assoc_opt path files));
-             (* A name with a [/] in it is a file in a directory. *)
-             list =
-               (fun directory ->
-                 let prefix = if directory = "." then "" else directory ^ "/" in
-                 List.sort_uniq compare
-                   (List.filter_map
-                      (fun (name, _) ->
-                        if String.starts_with ~prefix name then
-                          let length = String.length prefix in
-                          Some
-                            (List.hd
-                               (String.split_on_char '/'
-                                  (String.sub name length
-                                     (String.length name - length))))
-                        else None)
-                      files));
-           }
-         ~path:entry ~source)
-      (Type_checker.check_with_interfaces ~library)
-  with
-  | Error diagnostic -> fail ("error: " ^ diagnostic.message)
-  | Ok program -> program
-
-let checked_program files = (checked_context files).program
 let pages files = Reference.of_program (checked_program files)
-
-(* The standard library with one more module in it, under a name that is kept
-   for the library and that it has no module for. *)
-let with_bool source = Standard_library.modules @ [ ("Bool", source) ]
-
-let library_program library =
-  match Reference.library_program ~library with
-  | Ok program -> program
-  | Error diagnostic -> fail ("error: " ^ diagnostic.message)
+let library_program library = get (Reference.library_program ~library)
 
 let library_pages library =
   Reference.of_library (library_program library).program

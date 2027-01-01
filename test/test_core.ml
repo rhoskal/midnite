@@ -1,17 +1,11 @@
 open Alcotest
 open Frontend
 open Semantics
-
-let get = function
-  | Ok value -> value
-  | Error (d : Common.Diagnostics.t) -> fail d.message
+open Compiler_fixture
 
 let program ?(rewrite = Fun.id) source =
   let library = Standard_library.modules in
-  let files =
-    { Loader.read = (fun _ -> Error "missing"); list = (fun _ -> []) }
-  in
-  let files = get (Loader.load ~library ~path:"main.nite" ~source ~files) in
+  let files = get (load_files ~library [ ("main.nite", source) ]) in
   let files =
     List.map
       (fun (file : Loader.file) ->

@@ -2,10 +2,7 @@ open Alcotest
 open Frontend
 open Semantics
 open Ordered
-
-let get = function
-  | Ok value -> value
-  | Error (d : Common.Diagnostics.t) -> fail d.message
+open Compiler_fixture
 
 let source path = In_channel.with_open_bin path In_channel.input_all
 

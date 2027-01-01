@@ -1,19 +1,9 @@
 open Alcotest
 open Semantics
-
-let get = function
-  | Ok value -> value
-  | Error (d : Common.Diagnostics.t) -> fail d.message
+open Compiler_fixture
 
 let lint source =
-  let library = Standard_library.modules in
-  let files =
-    Frontend.Loader.load ~library ~path:"main.nite" ~source
-      ~files:{ read = (fun _ -> Error "missing"); list = (fun _ -> []) }
-    |> get
-  in
-  let program = get (Type_checker.check_program ~library files) in
-  Lint.check ~source program.entry
+  Lint.check ~source (checked_program [ ("main.nite", source) ]).entry
 
 let predicate name = ("predicate-suffix", name)
 let unused name = ("unused-parameter", name)

@@ -1,53 +1,14 @@
 open Alcotest
 open Frontend
 open Semantics
-
-(* Check a program of several files, which are held in memory: each is its
-   name and its text, the entry is the last, and the standard library is the
-   real one unless [library] is another. The loader finds the others from the
-   imports, so a file that nothing imports is not part of the program. *)
-let load_files ~library files =
-  let entry, source = List.nth files (List.length files - 1) in
-  Loader.load ~library
-    ~files:
-      {
-        read =
-          (fun path ->
-            Option.to_result ~none:"No such file or directory"
-              (List.assoc_opt path files));
-        (* A name with a [/] in it is a file in a directory. *)
-        list =
-          (fun directory ->
-            let prefix = if directory = "." then "" else directory ^ "/" in
-            List.sort_uniq compare
-              (List.filter_map
-                 (fun (name, _) ->
-                   if String.starts_with ~prefix name then
-                     let length = String.length prefix in
-                     Some
-                       (List.hd
-                          (String.split_on_char '/'
-                             (String.sub name length
-                                (String.length name - length))))
-                   else None)
-                 files));
-      }
-    ~path:entry ~source
-
-let check_files ?(library = Standard_library.modules) ?runs files =
-  Result.bind
-    (load_files ~library files)
-    (Type_checker.check_program ?runs ~library)
+open Compiler_fixture
 
 let check_source source =
   Result.map
     (fun (p : Checked.program) -> p.entry)
     (check_files [ ("test.nite", source) ])
 
-let checked source =
-  match check_source source with
-  | Ok checked -> checked
-  | Error diagnostic -> fail diagnostic.message
+let checked source = get (check_source source)
 
 let diagnostic source =
   match check_source source with
@@ -415,11 +376,6 @@ let has_signature name expected source () =
   | Some line -> check string source expected line
   | None -> fail ("there is no function named " ^ name)
 
-let checked_files ?library ?runs files =
-  match check_files ?library ?runs files with
-  | Ok program -> program
-  | Error diagnostic -> fail diagnostic.message
-
 let test_entry ?(exposing = "it") body =
   let source =
     Printf.sprintf "module SizeTest exposing (%s)\nimport Test\n%s" exposing
@@ -434,7 +390,7 @@ import Test as T exposing (Check(..))
 fun first() = T.equal([Some('a')], ~expected = [])
 fun second() : Check<Unit> = Pass|}
   in
-  let program = checked_files [ ("test/SizeTest.nite", source) ] in
+  let program = checked_program [ ("test/SizeTest.nite", source) ] in
   check
     (list (triple string int string))
     "header order, location and mismatch type"
@@ -447,11 +403,11 @@ fun second() : Check<Unit> = Pass|}
            test.written_at.position.line,
            Signatures.typ test.payload ))
        program.tests);
-  let application = checked_files [ ("src/SizeTest.nite", source) ] in
+  let application = checked_program [ ("src/SizeTest.nite", source) ] in
   check int "a suffix alone doesn't make a suite" 0
     (List.length application.tests);
   let client =
-    checked_files
+    checked_program
       [
         ("test/SizeTest.nite", source);
         ( "test/OtherTest.nite",
@@ -467,7 +423,7 @@ fun second() : Check<Unit> = Pass|}
 
 let test_suite_interface () =
   let program =
-    checked_files
+    checked_program
       (test_entry ~exposing:"second, Size(..), Count(..), first, Show(..)"
          {|type Size = Size(Int)
 effect Count = fun count() : Int end
@@ -505,7 +461,7 @@ let using_clock source = [ device_clock; ("test.nite", source) ]
 
 (* The checked entry, not its imports, decides what to run. *)
 let action_needs expected files () =
-  let program = checked_files ~runs:true files in
+  let program = checked_program ~runs:true files in
   check
     (option (list (pair string string)))
     "the groups of the action" expected
@@ -626,7 +582,7 @@ fun separate(x, y) = Pair(x(), fn () -> y())|}
         (steps @ List.map (fun (_, _, decl) -> decl) cases @ [ "main = 0" ])
   in
   let file =
-    (checked_files [ ("Apply.nite", library); ("test.nite", source) ]).entry
+    (checked_program [ ("Apply.nite", library); ("test.nite", source) ]).entry
   in
   List.iter
     (fun (name, expected, _) ->
@@ -750,7 +706,7 @@ fun skip_log(f : () uses Log, e -> Int) uses e : Int = 0
       ^ String.concat "\n" (List.map define definitions) )
   in
   let inferred = api (Printf.sprintf "fun %s(%s)") in
-  let checked = (checked_files [ device_clock; inferred ]).entry in
+  let checked = (checked_program [ device_clock; inferred ]).entry in
   let signatures = Signatures.file checked in
   let entries = Option.get (Signatures.reference checked) in
   let copied =
@@ -856,7 +812,7 @@ main = Pair(P.split(Wall.now), P.same?(job0, 0) and P.compare?(fn () -> True, Tr
   in
   let check_clients file =
     let files body = [ device_clock; file; ("test.nite", source ^ body) ] in
-    let file = (checked_files (files valid)).entry in
+    let file = (checked_program (files valid)).entry in
     List.iter
       (fun (name, _, expected) ->
         let actual = (List.assoc name file.bindings).typ in
@@ -955,10 +911,6 @@ let library_inference () =
       ( List.map (fun (x, need) -> (rename x, need)) value.constraints,
         value.effect_bounds ) )
   in
-  let get = function
-    | Ok x -> x
-    | Error (d : Common.Diagnostics.t) -> fail d.message
-  in
   let loaded = get (load_files ~library [ ("test.nite", "main = 0") ]) in
   let modules files =
     Checked.files (get (Type_checker.check_program ~library files))
@@ -1010,7 +962,7 @@ let has_no_related source = files_related [] [ ("test.nite", source) ]
 (* The declarations of the entry, as [midnite check] prints them. *)
 let files_have_signatures ?library ?runs expected files () =
   check (list string) "signatures" expected
-    (Signatures.file (checked_files ?library ?runs files).entry)
+    (Signatures.file (checked_program ?library ?runs files).entry)
 
 (* What the entry exposes, as a reference of it shows it: the declaration of
    each name, in the order of the header. *)
@@ -1021,7 +973,7 @@ let files_have_reference ?library expected files () =
     (Option.map
        (List.map (fun (documented : Signatures.documented) ->
             documented.declaration))
-       (Signatures.reference (checked_files ?library files).entry))
+       (Signatures.reference (checked_program ?library files).entry))
 
 (* The doc comments of the files of a program that have any, the entry last:
    the name of each file, the summary of its module, and each name that has a
@@ -1047,7 +999,7 @@ let files_have_docs ?library expected files () =
                List.map
                  (fun (name, doc) -> (name, Doc_comment.summary doc))
                  checked.docs ))
-       (Checked.files (checked_files ?library files)))
+       (Checked.files (checked_program ?library files)))
 
 (* A module to import: two types with their constructors and one without, a
    type that it keeps to itself, and values of each. *)
@@ -1103,12 +1055,6 @@ let geometry_points =
 (* A program whose entry is [source] and imports {!geometry_points}. *)
 let with_points source = [ geometry_points; ("main.nite", source) ]
 
-(* The standard library with one more module in it. [Bool] is a name that is
-   kept for the library and that it has no module for, so a test can say what
-   one holds: a file of the library is the only one that declares a foreign
-   function, and the only one without the default imports. *)
-let with_bool source = Standard_library.modules @ [ ("Bool", source) ]
-
 (* A module of the library whose names are the ones that every file has. *)
 let lookalikes =
   with_bool
@@ -1130,7 +1076,7 @@ let foreign =
    leaves it out as before: a reference shows it, as a [fun]. *)
 let test_foreign_functions_are_typed () =
   let program =
-    checked_files ~library:foreign
+    checked_program ~library:foreign
       [ ("main.nite", "import Bool\nmain = Bool.four_times(1)") ]
   in
   let file =
@@ -1181,7 +1127,7 @@ let boxed =
 
 let test_what_a_file_imports () =
   let program =
-    checked_files
+    checked_program
       [
         shape;
         boxed;
@@ -1262,7 +1208,7 @@ let test_what_a_file_imports () =
          if String.contains import.module_name '.' then
            Some (import.module_name, import.called, import.values)
          else None)
-       (checked_files
+       (checked_program
           (with_geometry
              "import Geometry.Shape as Shape exposing (area)\n\
               import Drawing.Shape\n\
@@ -1274,7 +1220,7 @@ let test_what_a_module_exposes () =
   match
     List.filter
       (fun (file : Checked.file) -> not file.standard)
-      (Checked.files (checked_files [ shape ]))
+      (Checked.files (checked_program [ shape ]))
   with
   | [ shape ] ->
       (* The constructors of a type listed with [(..)], and no others. *)
@@ -1312,7 +1258,7 @@ let all_printed files =
                                    Printf.sprintf "%s : %s" field ty)
                                  fields types))))
               printed.built_by)))
-    (checked_files files).printed
+    (checked_program files).printed
 
 (* The types of the standard library, which every program has, the way every
    file writes them. *)
@@ -5415,7 +5361,7 @@ main = [Device.Clock.now]|}));
           test_case "the checked import and header include the operation names"
             `Quick (fun () ->
               let program =
-                checked_files
+                checked_program
                   (using_clock
                      "import Device.Clock as C exposing (Time(..))\nmain = 0")
               in
