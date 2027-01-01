@@ -39,14 +39,10 @@ let check_files ?(library = Standard_library.modules) ?runs files =
     (load_files ~library files)
     (Type_checker.check_program ?runs ~library)
 
-(* The last of the files of a program, which is its entry. *)
-let entry (program : Type_checker.program) =
-  match List.rev program.modules with
-  | entry :: _ -> entry
-  | [] -> fail "a program without files"
-
 let check_source source =
-  Result.map entry (check_files [ ("test.nite", source) ])
+  Result.map
+    (fun (p : Checked.program) -> p.entry)
+    (check_files [ ("test.nite", source) ])
 
 let checked source =
   match check_source source with
@@ -61,7 +57,7 @@ let diagnostic source =
 (* [source] type checks and its [main] has type [expected]. *)
 let accepts expected source () =
   check string source expected
-    (Type_checker.string_of_ty (Option.get (checked source).main_type))
+    (Signatures.typ (Option.get (Checked.main_type (checked source))))
 
 (* Check the actual text of each span as well as its position and label. *)
 let check_related files expected related =
@@ -104,11 +100,11 @@ let has_no_hint source () =
    [expected]. *)
 let has_type name expected source () =
   check string source expected
-    (Type_checker.string_of_ty (List.assoc name (checked source).types))
+    (Signatures.typ (List.assoc name (checked source).bindings).typ)
 
 (* The declarations of [source], as [midnite check] prints them. *)
 let signatures expected source () =
-  check (list string) source expected (Type_checker.signatures (checked source))
+  check (list string) source expected (Signatures.file (checked source))
 
 (* The module [module_name] of the standard library exposes the functions
    [expected] and no others, each with its type as a file that passes it
@@ -125,15 +121,15 @@ let library_functions ?(constructors = []) module_name expected () =
       in
       check (list string) source
         [ Printf.sprintf "fun it() : %s" ty; "main : Int" ]
-        (Type_checker.signatures (checked source)))
+        (Signatures.file (checked source)))
     expected;
   let exposed =
     List.find_map
-      (fun (file : Type_checker.checked) ->
+      (fun (file : Checked.file) ->
         if file.standard && file.name = Some module_name then file.exposed
         else None)
       (match check_files [ ("test.nite", import ^ "main = 1") ] with
-      | Ok program -> program.modules
+      | Ok program -> program.dependencies
       | Error diagnostic -> fail diagnostic.message)
   in
   check
@@ -267,13 +263,13 @@ let test_library_pipes_through_two_calls () =
 let undocumented library =
   let program =
     match Docs.Reference.library_program ~library with
-    | Ok program -> program
+    | Ok context -> context.program
     | Error diagnostic -> fail diagnostic.message
   in
   let names (page : Docs.Reference.page) =
     (if page.doc = None then [ page.name ] else [])
     @ List.filter_map
-        (fun (item : Type_checker.documented) ->
+        (fun (item : Signatures.documented) ->
           if item.doc = None then Some (page.name ^ "." ^ item.name) else None)
         page.exposes
   in
@@ -414,7 +410,7 @@ let has_signature name expected source () =
   match
     List.find_opt
       (String.starts_with ~prefix)
-      (Type_checker.signatures (checked source))
+      (Signatures.file (checked source))
   with
   | Some line -> check string source expected line
   | None -> fail ("there is no function named " ^ name)
@@ -446,10 +442,10 @@ fun second() : Check<Unit> = Pass|}
       ("SizeTest.second", 4, "Unit"); ("SizeTest.first", 3, "List<Option<Char>>");
     ]
     (List.map
-       (fun (test : Type_checker.test) ->
-         ( Type_checker.test_id test,
+       (fun (test : Checked.test) ->
+         ( Checked.test_id test,
            test.written_at.position.line,
-           Type_checker.string_of_ty test.payload ))
+           Signatures.typ test.payload ))
        program.tests);
   let application = checked_files [ ("src/SizeTest.nite", source) ] in
   check int "a suffix alone doesn't make a suite" 0
@@ -467,7 +463,7 @@ fun second() : Check<Unit> = Pass|}
   check (list string)
     "only the entry registers tests, even with an indirect Check"
     [ "OtherTest.third" ]
-    (List.map Type_checker.test_id client.tests)
+    (List.map Checked.test_id client.tests)
 
 let test_suite_interface () =
   let program =
@@ -486,8 +482,7 @@ fun second() =
     "only directly listed values are tests"
     [ ("SizeTest.second", "Int"); ("SizeTest.first", "Size") ]
     (List.map
-       (fun test ->
-         (Type_checker.test_id test, Type_checker.string_of_ty test.payload))
+       (fun test -> (Checked.test_id test, Signatures.typ test.payload))
        program.tests)
 
 let clock = "effect Time = fun now() : Int end\n"
@@ -515,7 +510,7 @@ let action_needs expected files () =
     (option (list (pair string string)))
     "the groups of the action" expected
     (Option.map
-       (fun (action : Type_checker.action) -> action.requires)
+       (fun (action : Checked.action) -> action.requires)
        program.action)
 
 let timed_command =
@@ -602,7 +597,7 @@ fun separate(x, y) = Pair(x(), fn () -> y())|}
       (fun (left, x) ->
         List.concat_map
           (fun (right, y) ->
-            let open Type_checker in
+            let open Checked in
             let x = List.map fst x and y = List.map fst y in
             let union = List.sort_uniq String.compare (x @ y) in
             let pair a b = Named ("Pair", [ a; b ]) in
@@ -630,17 +625,15 @@ fun separate(x, y) = Pair(x(), fn () -> y())|}
     ^ String.concat "\n"
         (steps @ List.map (fun (_, _, decl) -> decl) cases @ [ "main = 0" ])
   in
-  let types =
-    (entry (checked_files [ ("Apply.nite", library); ("test.nite", source) ]))
-      .types
+  let file =
+    (checked_files [ ("Apply.nite", library); ("test.nite", source) ]).entry
   in
   List.iter
     (fun (name, expected, _) ->
-      let actual = List.assoc name types in
+      let actual = (List.assoc name file.bindings).typ in
       if actual <> expected then
-        failf "%s: expected %s but got %s" name
-          (Type_checker.string_of_ty expected)
-          (Type_checker.string_of_ty actual))
+        failf "%s: expected %s but got %s" name (Signatures.typ expected)
+          (Signatures.typ actual))
     cases
 
 (* Copy the reference entries back onto the original bodies. They must be
@@ -757,14 +750,14 @@ fun skip_log(f : () uses Log, e -> Int) uses e : Int = 0
       ^ String.concat "\n" (List.map define definitions) )
   in
   let inferred = api (Printf.sprintf "fun %s(%s)") in
-  let checked = entry (checked_files [ device_clock; inferred ]) in
-  let signatures = Type_checker.signatures checked in
-  let entries = Option.get (Type_checker.reference checked) in
+  let checked = (checked_files [ device_clock; inferred ]).entry in
+  let signatures = Signatures.file checked in
+  let entries = Option.get (Signatures.reference checked) in
   let copied =
     api (fun name _ ->
         let entry =
           List.find
-            (fun (doc : Type_checker.documented) -> doc.name = name)
+            (fun (doc : Signatures.documented) -> doc.name = name)
             entries
         in
         check string name entry.declaration
@@ -801,7 +794,7 @@ yes = True
     ^ "\n"
   in
   let cases = ref [] in
-  let open Type_checker in
+  let open Checked in
   let call n ty = Function ([], groups n, ty) in
   let pair n = Named ("Pair", [ Int; call n Int ]) in
   let test fn args expected =
@@ -863,13 +856,13 @@ main = Pair(P.split(Wall.now), P.same?(job0, 0) and P.compare?(fn () -> True, Tr
   in
   let check_clients file =
     let files body = [ device_clock; file; ("test.nite", source ^ body) ] in
-    let types = (entry (checked_files (files valid))).types in
+    let file = (checked_files (files valid)).entry in
     List.iter
       (fun (name, _, expected) ->
-        let actual = List.assoc name types in
+        let actual = (List.assoc name file.bindings).typ in
         if actual <> expected then
-          failf "%s: expected %s but got %s" name (string_of_ty expected)
-            (string_of_ty actual))
+          failf "%s: expected %s but got %s" name (Signatures.typ expected)
+            (Signatures.typ actual))
       !cases;
     List.iter
       (fun bad ->
@@ -937,7 +930,7 @@ let library_inference () =
         };
     }
   in
-  let profile (file : Type_checker.checked) name =
+  let profile (file : Checked.file) name =
     let variables = Hashtbl.create 4 in
     let rename x =
       match Hashtbl.find_opt variables x with
@@ -947,7 +940,7 @@ let library_inference () =
           Hashtbl.add variables x n;
           n
     in
-    let rec canonical (ty : Type_checker.ty) : Type_checker.ty =
+    let rec canonical (ty : Checked.ty) : Checked.ty =
       match ty with
       | Function (params, uses, result) ->
           let params = List.map canonical params in
@@ -956,13 +949,11 @@ let library_inference () =
       | Variable x -> Variable (rename x)
       | _ -> ty
     in
-    let ty = canonical (List.assoc name file.types) in
-    let needs =
-      Option.value ~default:[] (List.assoc_opt name file.constraints)
-    in
+    let value = List.assoc name file.bindings in
+    let ty = canonical value.typ in
     ( ty,
-      ( List.map (fun (x, need) -> (rename x, need)) needs,
-        List.assoc_opt name file.effect_bounds ) )
+      ( List.map (fun (x, need) -> (rename x, need)) value.constraints,
+        value.effect_bounds ) )
   in
   let get = function
     | Ok x -> x
@@ -970,10 +961,10 @@ let library_inference () =
   in
   let loaded = get (load_files ~library [ ("test.nite", "main = 0") ]) in
   let modules files =
-    (get (Type_checker.check_program ~library files)).modules
+    Checked.files (get (Type_checker.check_program ~library files))
   in
   List.iter2
-    (fun (written : Type_checker.checked) inferred ->
+    (fun (written : Checked.file) inferred ->
       List.iter
         (fun decl ->
           let name = (Ast.decl_name decl).node in
@@ -981,8 +972,8 @@ let library_inference () =
           if a <> b then
             failf "%s.%s: declared %s but inferred %s (including constraints)"
               (Option.get written.name) name
-              (Type_checker.string_of_ty (fst a))
-              (Type_checker.string_of_ty (fst b)))
+              (Signatures.typ (fst a))
+              (Signatures.typ (fst b)))
         written.functions)
     (modules loaded)
     (modules (List.map erase loaded))
@@ -1019,7 +1010,7 @@ let has_no_related source = files_related [] [ ("test.nite", source) ]
 (* The declarations of the entry, as [midnite check] prints them. *)
 let files_have_signatures ?library ?runs expected files () =
   check (list string) "signatures" expected
-    (Type_checker.signatures (entry (checked_files ?library ?runs files)))
+    (Signatures.file (checked_files ?library ?runs files).entry)
 
 (* What the entry exposes, as a reference of it shows it: the declaration of
    each name, in the order of the header. *)
@@ -1028,9 +1019,9 @@ let files_have_reference ?library expected files () =
     (option (list string))
     "reference" expected
     (Option.map
-       (List.map (fun (documented : Type_checker.documented) ->
+       (List.map (fun (documented : Signatures.documented) ->
             documented.declaration))
-       (Type_checker.reference (entry (checked_files ?library files))))
+       (Signatures.reference (checked_files ?library files).entry))
 
 (* The doc comments of the files of a program that have any, the entry last:
    the name of each file, the summary of its module, and each name that has a
@@ -1041,7 +1032,7 @@ let files_have_docs ?library expected files () =
     (list (triple string (option string) (list (pair string string))))
     "doc comments" expected
     (List.filter_map
-       (fun (checked : Type_checker.checked) ->
+       (fun (checked : Checked.file) ->
          let of_the_library =
            match checked.name with
            | Some name -> List.mem_assoc name Standard_library.modules
@@ -1056,7 +1047,7 @@ let files_have_docs ?library expected files () =
                List.map
                  (fun (name, doc) -> (name, Doc_comment.summary doc))
                  checked.docs ))
-       (checked_files ?library files).modules)
+       (Checked.files (checked_files ?library files)))
 
 (* A module to import: two types with their constructors and one without, a
    type that it keeps to itself, and values of each. *)
@@ -1144,8 +1135,8 @@ let test_foreign_functions_are_typed () =
   in
   let file =
     List.find
-      (fun (checked : Type_checker.checked) -> checked.name = Some "Bool")
-      program.modules
+      (fun (checked : Checked.file) -> checked.name = Some "Bool")
+      program.dependencies
   in
   check
     (list (pair string string))
@@ -1157,14 +1148,17 @@ let test_foreign_functions_are_typed () =
       ("four_times", "(Int) -> Int");
     ]
     (List.map
-       (fun (name, ty) -> (name, Type_checker.string_of_ty ty))
-       file.types);
+       (fun (name, (v : Checked.value_type)) -> (name, Signatures.typ v.typ))
+       file.bindings);
   check (list string) "the functions that ask something of a type"
     [ "same"; "largest" ]
-    (List.map fst file.constraints);
+    (List.filter_map
+       (fun (name, (v : Checked.value_type)) ->
+         if v.constraints = [] then None else Some name)
+       file.bindings);
   check (list string) "the signatures"
     [ "fun four_times(n : Int) : Int" ]
-    (Type_checker.signatures file);
+    (Signatures.file file);
   check
     (option (list string))
     "the reference"
@@ -1176,9 +1170,9 @@ let test_foreign_functions_are_typed () =
          "fun four_times(n : Int) : Int";
        ])
     (Option.map
-       (List.map (fun (documented : Type_checker.documented) ->
+       (List.map (fun (documented : Signatures.documented) ->
             documented.declaration))
-       (Type_checker.reference file))
+       (Signatures.reference file))
 
 (* A module with one type, which it exposes with its constructor. *)
 let boxed =
@@ -1199,15 +1193,20 @@ let test_what_a_file_imports () =
   in
   let names standard =
     List.filter_map
-      (fun (file : Type_checker.checked) ->
+      (fun (file : Checked.file) ->
         if file.standard = standard then Some file.name else None)
-      program.modules
+      (Checked.files program)
   in
   check
     (list (option string))
     "the files"
     [ Some "Shape"; Some "A"; None ]
     (names false);
+  check bool "only modules precede the script" true
+    (program.entry.name = None
+    && List.for_all
+         (fun (file : Checked.file) -> Option.is_some file.name)
+         program.dependencies);
   check
     (list (option string))
     "the modules of the standard library"
@@ -1227,7 +1226,7 @@ let test_what_a_file_imports () =
       Some "Unit";
     ]
     (names true);
-  let main = entry program in
+  let main = program.entry in
   check
     (list (triple string (list string) (list string)))
     "imports"
@@ -1247,7 +1246,7 @@ let test_what_a_file_imports () =
       ("A", [], []);
     ]
     (List.map
-       (fun (import : Type_checker.import) ->
+       (fun (import : Checked.import) ->
          (import.module_name, import.values, import.constructors))
        main.imports);
   check (option (list string)) "a script hides nothing" None main.exposed;
@@ -1259,23 +1258,23 @@ let test_what_a_file_imports () =
       ("Drawing.Shape", "Drawing.Shape", []);
     ]
     (List.filter_map
-       (fun (import : Type_checker.import) ->
+       (fun (import : Checked.import) ->
          if String.contains import.module_name '.' then
            Some (import.module_name, import.called, import.values)
          else None)
-       (entry
-          (checked_files
-             (with_geometry
-                "import Geometry.Shape as Shape exposing (area)\n\
-                 import Drawing.Shape\n\
-                 main = area(Shape.unit)")))
+       (checked_files
+          (with_geometry
+             "import Geometry.Shape as Shape exposing (area)\n\
+              import Drawing.Shape\n\
+              main = area(Shape.unit)"))
+         .entry
          .imports)
 
 let test_what_a_module_exposes () =
   match
     List.filter
-      (fun (file : Type_checker.checked) -> not file.standard)
-      (checked_files [ shape ]).modules
+      (fun (file : Checked.file) -> not file.standard)
+      (Checked.files (checked_files [ shape ]))
   with
   | [ shape ] ->
       (* The constructors of a type listed with [(..)], and no others. *)
@@ -1285,26 +1284,24 @@ let test_what_a_module_exposes () =
         (Some [ "Circle"; "Rectangle"; "area"; "unit"; "big" ])
         shape.exposed;
       check (option string) "name" (Some "Shape") shape.name;
-      check bool "no main" true (Option.is_none shape.main_type)
+      check bool "no main" true (Option.is_none (Checked.main_type shape))
   | _ -> fail "expected one file"
 
 (* Every type of the program, the way the entry writes it and its
    constructors. *)
 let all_printed files =
   List.map
-    (fun (printed : Type_checker.printed_type) ->
+    (fun (printed : Checked.printed_type) ->
       Printf.sprintf "%s = %s" printed.written
         (String.concat " | "
            (List.map
               (fun ({ carried; written; fields; arguments } :
-                     Type_checker.printed_constructor) ->
+                     Checked.printed_constructor) ->
                 Printf.sprintf "%s as %s%s" carried written
                   (match arguments with
                   | [] -> ""
                   | arguments ->
-                      let types =
-                        List.map Type_checker.string_of_ty arguments
-                      in
+                      let types = List.map Signatures.typ arguments in
                       Printf.sprintf "(%s)"
                         (String.concat ", "
                            (match fields with
@@ -1411,6 +1408,9 @@ let test_initialization_order () =
   let names declarations =
     List.map (fun decl -> (Ast.decl_name decl).node) declarations
   in
+  check (list string) "bindings stay in source order"
+    [ "main"; "total"; "helper"; "unrelated"; "base" ]
+    (List.map fst checked.bindings);
   (* [total] reaches [base] both directly and through [helper]. *)
   check (list string) "values"
     [ "base"; "total"; "main"; "unrelated" ]
@@ -1422,7 +1422,7 @@ let test_initialization_order () =
 let value_order source =
   List.map
     (fun decl -> (Ast.decl_name decl).node)
-    (checked source).Type_checker.values
+    (checked source).Checked.values
 
 let orders expected source () =
   check (list string) source expected (value_order source)
@@ -1605,18 +1605,19 @@ let constrains expected source () =
   check
     (list (pair string (list string)))
     source expected
-    (List.map
-       (fun (name, constraints) ->
-         ( name,
-           List.map
-             (fun (variable, (need : Type_checker.need)) ->
-               Printf.sprintf "%s : %s" variable
-                 (match need with
-                 | Eq -> "Eq"
-                 | Comparable -> "Comparable"
-                 | Custom name -> name))
-             constraints ))
-       (checked source).constraints)
+    (List.filter_map
+       (fun (name, (v : Checked.value_type)) ->
+         match v.constraints with
+         | [] -> None
+         | needs ->
+             Some
+               ( name,
+                 List.map
+                   (fun (variable, need) ->
+                     Printf.sprintf "%s : %s" variable
+                       (Types.constraint_name need))
+                   needs ))
+       (checked source).bindings)
 
 (* The program that strings and lists were built for. *)
 let greetings =
@@ -1659,10 +1660,10 @@ let test_type_declarations () =
   let checked =
     checked ("type Slot<a> = Full(a) | Empty\n" ^ shape_type ^ "main = 1")
   in
-  let constructors (declaration : Type_checker.type_declaration) =
+  let constructors (declaration : Checked.type_declaration) =
     List.map
-      (fun ({ name; arguments; _ } : Type_checker.constructor_declaration) ->
-        (name, List.map Type_checker.string_of_ty arguments))
+      (fun ({ name; arguments; _ } : Checked.constructor_declaration) ->
+        (name, List.map Signatures.typ arguments))
       declaration.constructors
   in
   match checked.type_declarations with
@@ -1694,7 +1695,7 @@ let seconds work =
    any machine. *)
 let checks_in_time source () =
   check bool "in less than five seconds" true
-    (seconds (fun () -> Type_checker.signatures (checked source)) < 5.0)
+    (seconds (fun () -> Signatures.file (checked source)) < 5.0)
 
 let many_bindings count declaration use =
   declaration ^ "\nfun big() = let\n"
@@ -5420,9 +5421,8 @@ main = [Device.Clock.now]|}));
               in
               let clock =
                 List.find
-                  (fun (file : Type_checker.checked) ->
-                    file.name = Some "Device.Clock")
-                  program.modules
+                  (fun (file : Checked.file) -> file.name = Some "Device.Clock")
+                  program.dependencies
               in
               check
                 (option (list string))
@@ -5431,8 +5431,8 @@ main = [Device.Clock.now]|}));
                 clock.exposed;
               let imported =
                 List.find
-                  (fun (i : Type_checker.import) -> i.called = "C")
-                  (entry program).imports
+                  (fun (i : Checked.import) -> i.called = "C")
+                  program.entry.imports
               in
               check (list string) "imported functions" [ "after?"; "now" ]
                 imported.values;

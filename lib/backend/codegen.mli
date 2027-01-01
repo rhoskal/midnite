@@ -195,9 +195,7 @@ type compiled = {
 (** A program as ES modules, for JavaScript with [BigInt] support. *)
 
 val generate_program :
-  ?entry_in_place:bool ->
-  Type_checker.program ->
-  (compiled, Diagnostics.t) result
+  ?entry_in_place:bool -> Checked.program -> (compiled, Diagnostics.t) result
 (** [generate_program program] is an ES module for each file of [program], and
     for each module of the standard library that one of them reaches into.
 
@@ -208,9 +206,7 @@ val generate_program :
     [false]. *)
 
 val generate_run :
-  entry:string ->
-  Type_checker.program ->
-  (compiled * string, Diagnostics.t) result
+  entry:string -> Checked.program -> (compiled * string, Diagnostics.t) result
 (** [generate_run ~entry program] compiles [program] as {!generate_program} does
     and gives it a runner for Node.js, including any extra modules of the
     library that the runner needs. It imports the ES module of the entry from
@@ -299,18 +295,14 @@ val sequence : checks list -> runnable
     subsequent batch. *)
 
 val generate_tests :
-  Type_checker.program ->
-  Type_checker.test list ->
-  (checks, Diagnostics.t) result
+  Checked.program -> Checked.test list -> (checks, Diagnostics.t) result
 (** [generate_tests program tests] compiles the ordinary modules of [program]
     and a runner that calls the selected [tests] of its entry once each, in
     order. A failed check reports [fail] and a quoted message (shortened if
     necessary) or [different] and the actual and expected values. *)
 
 val generate_examples :
-  Type_checker.program ->
-  Type_checker.examples list ->
-  (checks, Diagnostics.t) result
+  Checked.program -> Checked.examples list -> (checks, Diagnostics.t) result
 (** [generate_examples program examples] is the ES modules that run [examples],
     which are examples of the doc comments of [program], as
     {!Semantics.Type_checker.check_examples} gives them for each module. Each

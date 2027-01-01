@@ -5,7 +5,8 @@ let entry_file = "midnite-entry.mjs"
 
 let run file read write env listen args : (unit, string) result =
   let ( let* ) = Result.bind in
-  let emit program =
+  let emit (context : Semantics.Type_checker.context) =
+    let program = context.program in
     let* compiled, runner =
       Backend.Codegen.generate_run ~entry:entry_file program
     in

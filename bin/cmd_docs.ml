@@ -27,11 +27,9 @@ let run file library output format : (unit, string) result =
   in
   (* The pages of a program, once every example on them has passed the type
      checker: a reference shows no call that the function no longer takes. *)
-  let documented program pages =
-    Result.map
-      (fun (_ : Semantics.Type_checker.examples list) -> pages)
-      (Docs.Reference.check_examples ~library:Standard_library.modules program
-         pages)
+  let documented pages (context : Semantics.Type_checker.context) =
+    let pages = pages context.program in
+    Result.map (fun _ -> pages) (Docs.Reference.check_examples context pages)
   in
   match (file, library) with
   | Some _, true ->
@@ -45,8 +43,9 @@ let run file library output format : (unit, string) result =
   | None, true -> (
       let library = Standard_library.modules in
       match
-        Result.bind (Docs.Reference.library_program ~library) (fun program ->
-            documented program (Docs.Reference.of_library program))
+        Result.bind
+          (Docs.Reference.library_program ~library)
+          (documented Docs.Reference.of_library)
       with
       | Ok pages ->
           write ~title:"The standard library" ~what:"the standard library" pages
@@ -68,10 +67,7 @@ let run file library output format : (unit, string) result =
                  file)
       in
       match
-        Cli.compile ~refuses
-          ~emit:(fun program ->
-            documented program (Docs.Reference.of_program program))
-          file
+        Cli.compile ~refuses ~emit:(documented Docs.Reference.of_program) file
       with
       | Error message -> Error message
       | Ok pages -> write ~title:"Modules" ~what:file pages)

@@ -151,7 +151,8 @@ let compile_file ?source ?runs ?(refuses = fun _ -> None) ~emit path =
         | None -> (
             match
               Result.bind
-                (Result.bind loaded (Type_checker.check_program ?runs ~library))
+                (Result.bind loaded
+                   (Type_checker.check_with_interfaces ?runs ~library))
                 emit
             with
             | Ok output -> Ok output
@@ -164,9 +165,7 @@ let compile_file ?source ?runs ?(refuses = fun _ -> None) ~emit path =
                 Error (Diagnostic { source; diagnostic })))
 
 let check_source ~source path =
-  let emit (program : Type_checker.program) =
-    Ok (List.hd (List.rev program.modules))
-  in
+  let emit (context : Type_checker.context) = Ok context.program.entry in
   compile_file ~source ~emit (tree_path ~testing:true path)
 
 let compile ?source ?runs ?refuses ~emit path =

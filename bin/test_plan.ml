@@ -10,8 +10,8 @@ type selection = All | Examples | Named of filter
 type 'a batch = { cases : 'a array; compiled : Codegen.checks }
 
 type t = {
-  suites : Type_checker.test batch list;
-  examples : Type_checker.example batch list;
+  suites : Checked.test batch list;
+  examples : Checked.example batch list;
   single : string option;
 }
 
@@ -118,10 +118,9 @@ let targets selection path =
 
 (* A source entry also selects the conventional suite of each module it
    reaches, not other suites which happen to import one of those modules. *)
-let add_companions selection path (program : Type_checker.program) candidates =
-  let entry = List.hd (List.rev program.modules) in
+let add_companions selection path (program : Checked.program) candidates =
   let root =
-    match entry.name with
+    match program.entry.name with
     | None -> Filename.dirname path
     | Some name ->
         List.fold_left
@@ -139,7 +138,7 @@ let add_companions selection path (program : Type_checker.program) candidates =
     if path = test || Paths.mem path paths then paths
     else add (Paths.add path paths) (Filename.dirname path)
   in
-  let include_module found (file : Type_checker.checked) =
+  let include_module found (file : Checked.file) =
     match file.name with
     | Some name when not file.standard ->
         let candidate = under test (Loader.module_path (name ^ "Test")) in
@@ -151,7 +150,7 @@ let add_companions selection path (program : Type_checker.program) candidates =
         else found
     | _ -> found
   in
-  List.fold_left include_module candidates program.modules
+  List.fold_left include_module candidates (Checked.files program)
 
 (* Use the same spelling and link rules as a project run. [Sys.file_exists]
    alone would select SHAPETest for Shape on a case-insensitive file system. *)
@@ -175,7 +174,7 @@ let could_match filter path source =
         (fun name ->
           matches filter
             (Ast.qualified_source { qualifier = header.module_name; name }))
-        (Type_checker.test_names header)
+        (Checked.test_names header)
   | _ -> true
 
 let add_examples batches program = function
@@ -183,21 +182,19 @@ let add_examples batches program = function
   | examples ->
       let* compiled = Codegen.generate_examples program examples in
       let cases =
-        List.concat_map
-          (fun (group : Type_checker.examples) -> group.each)
-          examples
+        List.concat_map (fun (group : Checked.examples) -> group.each) examples
         |> Array.of_list
       in
       Ok ({ cases; compiled } :: batches)
 
-let add_suite selection build suites (program : Type_checker.program) =
+let add_suite selection build suites (program : Checked.program) =
   let tests =
     match selection with
     | Examples -> []
     | All -> program.tests
     | Named filter ->
         List.filter
-          (fun test -> matches filter (Type_checker.test_id test))
+          (fun test -> matches filter (Checked.test_id test))
           program.tests
   in
   match tests with
@@ -208,12 +205,12 @@ let add_suite selection build suites (program : Type_checker.program) =
 
 let library () =
   match
-    let* program = Docs.Reference.library_program ~library:standard in
+    let* context = Docs.Reference.library_program ~library:standard in
     let* examples =
-      Docs.Reference.check_examples ~library:standard program
-        (Docs.Reference.of_library program)
+      Docs.Reference.check_examples context
+        (Docs.Reference.of_library context.program)
     in
-    let* examples = add_examples [] program examples in
+    let* examples = add_examples [] context.program examples in
     Ok { suites = []; examples; single = Some "the standard library" }
   with
   | Ok plan -> Ok plan
@@ -227,7 +224,7 @@ let compile_entries selection ~build (targets, single) =
   let seen = Hashtbl.create 16 in
   (* Examples of a module all come from the same source. Two entry graphs
      may share that source but give other modules the same short name. *)
-  let first_visit (group : Type_checker.examples) =
+  let first_visit (group : Checked.examples) =
     let path = (List.hd group.each).written_at.filename in
     if Hashtbl.mem seen path then false
     else (
@@ -235,7 +232,8 @@ let compile_entries selection ~build (targets, single) =
       true)
   in
   let compile ?source (suites, batches) path =
-    Cli.compile ?source path ~emit:(fun program ->
+    Cli.compile ?source path ~emit:(fun context ->
+        let program = context.program in
         let* suites = add_suite selection build suites program in
         let* batches =
           match selection with
@@ -243,7 +241,7 @@ let compile_entries selection ~build (targets, single) =
           | All | Examples ->
               let* () = Docs.Reference.no_examples_in_a_script program in
               let* examples =
-                Docs.Reference.check_examples ~library:standard program
+                Docs.Reference.check_examples context
                   (Docs.Reference.of_program program)
               in
               add_examples batches program (List.filter first_visit examples)
@@ -304,6 +302,6 @@ let discover selection path =
   Ok { suites; examples; single }
 
 let list_tests filter path =
-  let build _ tests = Ok (List.map Type_checker.test_id tests) in
+  let build _ tests = Ok (List.map Checked.test_id tests) in
   let* names, _, _ = collect (Named filter) ~build path in
   Ok (List.concat names)

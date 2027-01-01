@@ -20,8 +20,8 @@ type 'a batch = { cases : 'a array; compiled : Backend.Codegen.checks }
 (** The runner numbers results from zero in each batch, indexing [cases]. *)
 
 type t = {
-  suites : Type_checker.test batch list;
-  examples : Type_checker.example batch list;
+  suites : Checked.test batch list;
+  examples : Checked.example batch list;
   single : string option;
       (** The subject of an examples-only report for an explicit file or the
           standard library. A directory is never a single file. *)

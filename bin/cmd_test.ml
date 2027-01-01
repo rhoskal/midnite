@@ -60,14 +60,14 @@ let report location { message; details } =
   Cli.report { location; message; related = []; hint = None };
   prerr_string details
 
-let report_test (test : Type_checker.test) failure =
-  let id = Type_checker.test_id test in
+let report_test (test : Checked.test) failure =
+  let id = Checked.test_id test in
   Printf.eprintf "FAIL  %s\n\n" id;
   report test.written_at failure;
   Printf.eprintf "Run again:\n  midnite test --exact %s %s\n\n" id
     (Filename.quote test.written_at.filename)
 
-let report_example (example : Type_checker.example) = report example.written_at
+let report_example (example : Checked.example) = report example.written_at
 
 (* A suite and a batch of examples have different kinds of cases. Keep the
    reader that knows those cases with the code that will report them. *)
@@ -156,7 +156,7 @@ let execute ~verbose plan =
     let total, failed = !counts in
     counts := (total + cases, failed + failures)
   in
-  let suite (batch : Type_checker.test batch) =
+  let suite (batch : Checked.test batch) =
     let what = batch.cases.(0).suite in
     let finish cases failed =
       add tests cases failed;
@@ -168,7 +168,7 @@ let execute ~verbose plan =
     job ~kind:(fun _ -> Test) ~what ~report:report_test ~finish batch
   in
   let examples =
-    let kind (example : Type_checker.example) =
+    let kind (example : Checked.example) =
       match example.check with
       | Is_true _ -> Predicate
       | Are_equal _ -> Equality

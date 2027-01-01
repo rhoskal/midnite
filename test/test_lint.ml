@@ -13,7 +13,7 @@ let lint source =
     |> get
   in
   let program = get (Type_checker.check_program ~library files) in
-  Lint.check ~source (List.hd (List.rev program.modules))
+  Lint.check ~source program.entry
 
 let predicate name = ("predicate-suffix", name)
 let unused name = ("unused-parameter", name)
@@ -38,13 +38,13 @@ let rename ~clash source () =
   | _ -> fail "expected a single predicate"
 
 let library_findings library =
-  let program = get (Docs.Reference.library_program ~library) in
+  let context = get (Docs.Reference.library_program ~library) in
   List.concat_map
-    (fun (file : Type_checker.checked) ->
+    (fun (file : Checked.file) ->
       if file.standard then
         Lint.check ~source:(List.assoc (Option.get file.name) library) file
       else [])
-    program.modules
+    context.program.dependencies
 
 let () =
   run "Lint"

@@ -27,10 +27,10 @@ let overview doc entries =
 
 let of_page (page : Reference.page) =
   overview page.doc
-    (List.map (fun (entry : Type_checker.documented) -> entry.doc) page.exposes)
+    (List.map (fun (entry : Signatures.documented) -> entry.doc) page.exposes)
 
-let of_module (file : Type_checker.checked) =
-  overview file.module_doc (Type_checker.public_docs file)
+let of_module (file : Checked.file) =
+  overview file.module_doc (Signatures.public_docs file)
 
 let stability = function
   | Written { stability = None; _ } -> []

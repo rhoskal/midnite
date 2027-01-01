@@ -19,12 +19,12 @@ let page (page : Reference.page) =
   add_doc buffer (Comment.of_page page);
   if page.exposes <> [] then Buffer.add_char buffer '\n';
   List.iter
-    (fun (documented : Type_checker.documented) ->
+    (fun (documented : Signatures.documented) ->
       Printf.bprintf buffer "- `%s`%s\n" documented.name
         (summary documented.doc))
     page.exposes;
   List.iter
-    (fun (documented : Type_checker.documented) ->
+    (fun (documented : Signatures.documented) ->
       Printf.bprintf buffer "\n## `%s`\n\n```midnite\n%s\n```\n" documented.name
         documented.declaration;
       add_doc buffer (Comment.of_doc documented.doc))

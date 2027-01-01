@@ -152,7 +152,7 @@ let foreign (b : Core.binding) _ args =
 
 let no_turn _ = failwith "turn outside a function"
 
-let run (program : Type_checker.program) =
+let run (program : Checked.program) =
   let globals = Hashtbl.create 128 in
   let read env = function
     | Source ({ scope = Top_level; _ } as b) -> (
@@ -349,7 +349,7 @@ let run (program : Type_checker.program) =
         | None -> result
         | Some (_, current) -> pair result !current)
   in
-  let install (file : Type_checker.checked) =
+  let install (file : Checked.file) =
     let initial = empty file.name in
     let register name params make =
       Hashtbl.add providers (file.name, name) (fun args ->
@@ -364,7 +364,7 @@ let run (program : Type_checker.program) =
       in
       Hashtbl.add globals b.id (Fn invoke)
     in
-    let implement ((i : Type_checker.implementation), provider) =
+    let implement ((i : Checked.implementation), provider) =
       let ids, use = Core.provider file.core provider in
       (* The adapter can pass itself to the generic function. Resolve that
          reference at invocation, not when binding its prerequisites. *)
@@ -391,7 +391,7 @@ let run (program : Type_checker.program) =
     in
     List.iter member file.capabilities;
     List.iter derive file.equalities;
-    List.iter implement (Type_checker.providers file);
+    List.iter implement (Checked.providers file);
     let declare decl =
       let definition = lower file.core decl in
       let live = Liveness.analyze definition in
@@ -405,17 +405,17 @@ let run (program : Type_checker.program) =
     List.iter declare file.functions;
     List.iter declare file.values
   in
-  List.iter install program.modules;
-  let entry = List.hd (List.rev program.modules) in
-  let test (test : Type_checker.test) =
+  List.iter install (Checked.files program);
+  let entry = program.entry in
+  let test (test : Checked.test) =
     let decl =
       List.find (fun d -> (Ast.decl_name d).node = test.runs) entry.functions
     in
     let fn = Core.binding entry.core (Ast.decl_name decl) in
-    Printf.printf "Running %s\n%!" (Type_checker.test_id test);
+    Printf.printf "Running %s\n%!" (Checked.test_id test);
     match apply [] (Hashtbl.find globals fn.id) [] with
     | Data ((Some "Test", "Pass"), []) -> ()
-    | other -> Alcotest.failf "%s: %s" (Type_checker.test_id test) (show other)
+    | other -> Alcotest.failf "%s: %s" (Checked.test_id test) (show other)
   in
   if program.tests = [] then Alcotest.fail "no evaluation tests registered";
   List.iter test program.tests

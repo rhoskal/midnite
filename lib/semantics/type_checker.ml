@@ -8036,158 +8036,8 @@ let check_declarations ?example_of ?(progress = fun _ _ -> ()) ~variables
   in
   (env, values, evidence, local, List.map (Equality.resolve evidence) derived)
 
-(* What the rest of the compiler sees. *)
-
-type ty =
-  | Int
-  | Dec
-  | Float
-  | String
-  | Char
-  | Bytes
-  | Named of string * ty list
-  | Function of ty list * string list * ty
-  | Variable of string
-
-type constructor_declaration = {
-  name : string;
-  fields : string list;
-  arguments : ty list;
-}
-
-type equality =
-  | Derived of (string * Types.need) list
-  | Implemented of Ast.implementation
-
-type type_declaration = {
-  name : string;
-  parameters : string list;
-  invariant_parameters : string list;
-  equality : equality option;
-  constructors : constructor_declaration list;
-  declared_at : Location.t;
-}
-
-type need = Types.need = Eq | Comparable | Custom of string
-
-type import = {
-  module_name : string;
-  called : string;
-  values : string list;
-  constructors : string list;
-}
-
-type implementation = {
-  declaration : Ast.implementation;
-  binding : string;
-  public_on : string option;
-}
-
-type value_type = {
-  typ : ty;
-  params : Ast.param list option;
-  constraints : (string * need) list;
-  effect_bounds : (string * string list) list;
-}
-
-type occurrence = {
-  name : string Ast.located;
-  definition : Location.t;
-  shorthand : Location.t option;
-  value : value_type option;
-}
-
-type checked = {
-  occurrences : occurrence list;
-  syntax : Ast.program option;
-  name : string option;
-  standard : bool;
-  imports : import list;
-  exposed : string list option;
-  listed : Ast.exposed list option;
-  module_doc : Ast.doc option;
-  docs : (string * Ast.doc) list;
-  type_declarations : type_declaration list;
-  effect_declarations : Ast.effect_decl list;
-  capabilities : Ast.capability list;
-  implementations : implementation list;
-  equalities : Equality.t list;
-  core : Core.t;
-  foreign : Ast.foreign_decl list;
-  functions : Ast.decl list;
-  values : Ast.decl list;
-  types : (string * ty) list;
-  constraints : (string * (string * need) list) list;
-  effect_bounds : (string * (string * string list) list) list;
-  main_type : ty option;
-}
-
-let providers (checked : checked) =
-  List.filter_map
-    (fun impl ->
-      Option.map (fun name -> (impl, name)) impl.declaration.provider)
-    checked.implementations
-
-type printed_constructor = {
-  carried : string;
-  written : string;
-  fields : string list;
-  arguments : ty list;
-}
-
-type test_display = By_name | As_a_whole | By_parts
-
-type printed_type = {
-  written : string;
-  test_display : test_display;
-  type_parameters : string list;
-  built_by : printed_constructor list;
-}
-
-type interfaces = interface Names.t
-type action = { main_at : Location.t; requires : (string * string) list }
-
-type test = {
-  suite : string;
-  runs : string;
-  written_at : Location.t;
-  payload : ty;
-}
-
-(* A check can mention a type declared by the suite itself. Its name belongs
-   in the public interface, but only directly listed values are tests. *)
-let test_names (header : Ast.header) =
-  List.filter_map
-    (function Ast.ExposedValue name -> Some name | ExposedUpper _ -> None)
-    header.exposing
-
-let test_id test = test.suite ^ "." ^ test.runs
-
-type program = {
-  modules : checked list;
-  tests : test list;
-  action : action option;
-  printed : printed_type list;
-  interfaces : interfaces;
-}
-
-let rec string_of_ty (ty : ty) =
-  match ty with
-  | Int -> "Int"
-  | Dec -> "Dec"
-  | Float -> "Float"
-  | String -> "String"
-  | Char -> "Char"
-  | Bytes -> "Bytes"
-  | Named (name, []) -> name
-  | Named (name, arguments) ->
-      Printf.sprintf "%s<%s>" name
-        (String.concat ", " (List.map string_of_ty arguments))
-  | Variable name -> name
-  | Function (params, groups, result) ->
-      Printf.sprintf "(%s)%s -> %s"
-        (String.concat ", " (List.map string_of_ty params))
-        (Types.uses groups) (string_of_ty result)
+(* Freeze inference results in the vocabulary of the file. *)
+open Checked
 
 (* The same printer names the variables in a signature and its constraints. *)
 let export_as ?(requirements = fun _ -> []) show (ty : Types.t) : ty =
@@ -8213,6 +8063,14 @@ let export_as ?(requirements = fun _ -> []) show (ty : Types.t) : ty =
 
 let export ty = export_as (Types.printer [ ty ]) ty
 
+let describe_binding env name params scheme =
+  let ty, effect_bounds, show = describe_scheme env name scheme in
+  let constraints =
+    List.map (fun (v, need) -> (show v, need)) (Types.needs ty)
+  in
+  let value = { typ = export_as show ty; params; constraints; effect_bounds } in
+  (value, ty, show)
+
 let export_occurrences ~value (env : env) =
   Occurrences.map
     (fun ~shorthand (item : Occurrences.item) ->
@@ -8226,10 +8084,11 @@ let export_occurrences ~value (env : env) =
 
 (* Freeze uses only after naming the variables of the enclosing signatures.
    In [fun pair(x, y) = Pair(x, y)], [y] has type [b], not [a]. *)
-let typed_occurrences (env : env) ~effect_bounds ~observed =
+let typed_occurrences (env : env) ~bindings ~observed =
   let occurrences = env.modules.occurrences in
   if not (Occurrences.enabled occurrences) then []
   else
+    let bindings = Names.of_list bindings in
     let instance_needs =
       Types.instance_needs ~requirements:(requirements env)
     in
@@ -8255,8 +8114,9 @@ let typed_occurrences (env : env) ~effect_bounds ~observed =
             | Some { obligations = At (site, asked); _ } -> (asked, bounds site)
             | _ ->
                 ( Types.needs ty,
-                  Option.value ~default:[]
-                    (List.assoc_opt item.name.node effect_bounds) ))
+                  match Names.find_opt item.name.node bindings with
+                  | Some value -> value.effect_bounds
+                  | None -> [] ))
       in
       {
         typ = export_as ~requirements show ty;
@@ -8416,7 +8276,7 @@ let suite_tests ~(modules : modules) ~known_as ~functions ~signatures
     let runs = listed.node in
     match Names.find_opt runs declared with
     | Some { node = Function { name; body; _ }; _ } -> (
-        let ty, show = Names.find runs signatures in
+        let _, ty, show = Names.find runs signatures in
         match Types.resolve ty with
         | Function (_ :: _, _, _) ->
             Diagnostics.fail name.location
@@ -8492,7 +8352,7 @@ let suite_tests ~(modules : modules) ~known_as ~functions ~signatures
   List.iter
     (fun decl ->
       let name = Ast.decl_name decl in
-      let ty, _ = Names.find name.node signatures in
+      let _, ty, _ = Names.find name.node signatures in
       match Types.resolve ty with
       | Function ([], Uses ([], _), result)
         when Option.is_some (payload result)
@@ -8520,7 +8380,7 @@ let suite_tests ~(modules : modules) ~known_as ~functions ~signatures
    or its tests and how to write every declared type of the program. *)
 let check_file ?(runs = false) ?progress ~occurrences ~library
     ~(interfaces : interface Names.t) (file : Loader.file) :
-    checked
+    Checked.file
     * interface option
     * (unit -> action option * printed_type list * test list) =
   let standard = file.origin = Standard and program = file.program in
@@ -8579,14 +8439,16 @@ let check_file ?(runs = false) ?progress ~occurrences ~library
   | _ -> ());
   let definitions = Ast.definitions program in
   let declared =
-    let operation (op : Ast.operation) = op.name.node in
+    let operation (op : Ast.operation) = (op.name.node, Some op.params) in
     List.concat_map
       (function
         | Ast.Type _ | Implementation _ -> []
         | Effect group -> List.map operation group.operations
         | Capability c -> [ operation c.member ]
-        | Foreign f -> [ f.name.node ]
-        | Term d -> [ (Ast.decl_name d).node ])
+        | Foreign f -> [ (f.name.node, Some f.params) ]
+        | Term { node = Function { name; params; _ }; _ } ->
+            [ (name.node, Some params) ]
+        | Term { node = Value { name; _ }; _ } -> [ (name.node, None) ])
       definitions
   in
   let docs =
@@ -8603,33 +8465,26 @@ let check_file ?(runs = false) ?progress ~occurrences ~library
         | Term d -> doc (Ast.decl_name d).node (Ast.decl_doc d))
       definitions
   in
-  let signatures, constraints, effect_bounds, pure =
-    let include_if_any name parts rest =
-      match parts with [] -> rest | _ -> (name, parts) :: rest
-    in
+  let signatures, pure =
     List.fold_right
-      (fun name (types, needs, bounds, pure) ->
+      (fun (name, params) (signatures, pure) ->
         let scheme, token = Option.get (type_of name) in
-        let ty, limits, show = describe_scheme env name scheme in
+        let ((_, ty, _) as signature) =
+          describe_binding env name params scheme
+        in
         let pure =
           match ty with
           | Types.Function (_, Uses ([], _), _) -> token :: pure
           | _ -> pure
         in
-        let constraints =
-          List.map
-            (fun (variable, need) -> (show variable, need))
-            (Types.needs ty)
-        in
-        ( (name, (ty, show)) :: types,
-          include_if_any name constraints needs,
-          include_if_any name limits bounds,
-          pure ))
+        ((name, signature) :: signatures, pure))
       declared
-      ([], [], [], Effects.pure_locals env.effects)
+      ([], Effects.pure_locals env.effects)
   in
-  let types =
-    List.map (fun (name, (ty, show)) -> (name, export_as show ty)) signatures
+  (* Suite validation still distinguishes effect groups from parameters.
+     Only the frozen signature leaves the checker. *)
+  let bindings =
+    List.map (fun (name, (value, _, _)) -> (name, value)) signatures
   in
   let written =
     List.fold_left
@@ -8772,7 +8627,7 @@ let check_file ?(runs = false) ?progress ~occurrences ~library
           Names.filter (fun name _ -> Name_set.mem name own_types) upper
         in
         let exposed_names = Name_set.of_list exposed in
-        let declared_values = Name_set.of_list declared in
+        let declared_values = Name_set.of_list (List.map fst bindings) in
         let exposed_values = Name_set.inter declared_values exposed_names in
         ( Some exposed,
           Some
@@ -8887,7 +8742,7 @@ let check_file ?(runs = false) ?progress ~occurrences ~library
   in
   ( {
       syntax = Some program;
-      occurrences = typed_occurrences env ~effect_bounds ~observed;
+      occurrences = typed_occurrences env ~bindings ~observed;
       name =
         Option.map
           (fun (header : Ast.header) -> header.module_name.node)
@@ -8909,10 +8764,7 @@ let check_file ?(runs = false) ?progress ~occurrences ~library
       foreign = program.foreign;
       functions;
       values;
-      types;
-      constraints;
-      effect_bounds;
-      main_type;
+      bindings;
     },
     interface,
     entry )
@@ -8956,29 +8808,40 @@ let check_files ~occurrences ~library (files : Loader.file list) finish =
   in
   check Names.empty [] (other @ clients)
 
-let check_program ?(runs = false) ?(occurrences = fun _ -> false) ~library files
-    =
+type interfaces = interface Names.t
+
+type context = {
+  program : Checked.program;
+  interfaces : interfaces;
+  library : (string * string) list;
+}
+
+let check_with_interfaces ?(runs = false) ?(occurrences = fun _ -> false)
+    ~library files =
   Diagnostics.catch @@ fun () ->
   check_files ~occurrences:(fun ~entry:_ -> occurrences) ~library files
-  @@ fun ~library ~interfaces ~occurrences checked entry ->
+  @@ fun ~library:standard ~interfaces ~occurrences checked entry ->
   let entry, interface, as_entry =
-    check_file ~runs ~occurrences ~library ~interfaces entry
+    check_file ~runs ~occurrences ~library:standard ~interfaces entry
   in
   let action, printed, tests = as_entry () in
   {
-    modules = List.rev (entry :: checked);
-    tests;
-    action;
-    printed;
+    program = { dependencies = List.rev checked; entry; tests; action; printed };
+    library;
     interfaces =
       (match interface with
       | Some interface -> Names.add interface.module_name interface interfaces
       | None -> interfaces);
   }
 
+let check_program ?runs ?occurrences ~library files =
+  Result.map
+    (fun context -> context.program)
+    (check_with_interfaces ?runs ?occurrences ~library files)
+
 type scope = {
   syntax : Ast.program;
-  imported : (import * checked) list;
+  imported : (import * Checked.file) list;
   bindings : (string * value_type) list;
   constructor_arguments : (Location.t * ty list) list;
   uses : occurrence list;
@@ -9011,23 +8874,22 @@ let scope ?incomplete ~library files =
   let imported =
     List.map
       (fun (i : import) ->
-        (i, List.find (fun (c : checked) -> c.name = Some i.module_name) checked))
+        ( i,
+          List.find
+            (fun (c : Checked.file) -> c.name = Some i.module_name)
+            checked ))
       (imported_by env file.program.imports)
   in
   let binding (name, (entry : entry)) =
     match entry.binding with
     | Unresolved -> None
     | Value scheme ->
-        let ty, effect_bounds, show = describe_scheme env name scheme in
-        let constraints =
-          List.map (fun (v, n) -> (show v, n)) (Types.needs ty)
-        in
         let params =
           Occurrences.declared_parameters occurrences
             ~from:(imported_from entry) name
         in
-        Some
-          (name, { typ = export_as show ty; params; constraints; effect_bounds })
+        let value, _, _ = describe_binding env name params scheme in
+        Some (name, value)
   in
   let arguments (name, (c : constructor)) =
     Option.map
@@ -9043,37 +8905,19 @@ let scope ?incomplete ~library files =
     uses;
   }
 
-type example_check =
-  | Is_true of string
-  | Are_equal of {
-      left : string;
-      right : string;
-      equal : string;
-      compared : ty;
-    }
-
-type example = { written_at : Location.t; check : example_check }
-
-type examples = {
-  of_module : string;
-  file : checked;
-  each : example list;
-  printed : printed_type list;
-}
-
 (* An example is checked as the one declaration of a client. For a program
    it imports just the module being documented. For --library the client is
    the one that imports the whole library, so an example can use two of its
    modules together, both under their full names. *)
-let check_examples ?(occurrences = false) ~library (program : program)
+let check_examples ?(occurrences = false) { program; library; interfaces }
     ~module_name (examples : Ast.expr list) =
   let sources =
     lazy
       (Occurrences.sources
          (List.filter_map
-            (fun (file : checked) ->
+            (fun (file : Checked.file) ->
               Option.map (fun syntax -> (file.name, syntax)) file.syntax)
-            program.modules))
+            (Checked.files program)))
   in
   let client =
     if List.mem_assoc module_name library then List.map fst library
@@ -9149,7 +8993,7 @@ let check_examples ?(occurrences = false) ~library (program : program)
     let env, _, evidence, _, _ =
       check_declarations ~variables ~example_of:module_name ~occurrences
         ~standard:(Name_set.of_list (List.map fst library))
-        ~interfaces:program.interfaces syntax
+        ~interfaces syntax
     in
     (match Names.find_opt name env.names with
     | Some { binding = Value scheme; _ } -> (
@@ -9174,7 +9018,8 @@ let check_examples ?(occurrences = false) ~library (program : program)
      never checked: its body has been, as an example or as a part of one. *)
   let function_ (env : env) params result name (body : Ast.expr) =
     let name = Ast.mk body.location name in
-    let typ = Types.Function (List.map snd params, pure, result) in
+    let params, types = List.split params in
+    let typ = Types.Function (types, pure, result) in
     Core.define ~scope:Top_level env.core name Function typ;
     let decl =
       Ast.mk body.location
@@ -9182,14 +9027,22 @@ let check_examples ?(occurrences = false) ~library (program : program)
            {
              doc = None;
              name;
-             params = List.map fst params;
+             params;
              uses = [];
              return_type = None;
              constraints = [];
              body;
            })
     in
-    (decl, export typ)
+    let value =
+      {
+        typ = export typ;
+        params = Some params;
+        constraints = [];
+        effect_bounds = [];
+      }
+    in
+    (decl, (name.node, value))
   in
   let file checked =
     let each =
@@ -9254,8 +9107,7 @@ let check_examples ?(occurrences = false) ~library (program : program)
       match checked with
       | [] -> ([], [])
       | (_, imports, env, _) :: _ ->
-          ( imported_by env imports,
-            printed_types ~interfaces:program.interfaces env [] )
+          (imported_by env imports, printed_types ~interfaces env [])
     in
     {
       of_module = module_name;
@@ -9280,13 +9132,7 @@ let check_examples ?(occurrences = false) ~library (program : program)
           foreign = [];
           functions = List.map fst functions;
           values = [];
-          types =
-            List.map
-              (fun (decl, typ) -> ((Ast.decl_name decl).node, typ))
-              functions;
-          constraints = [];
-          effect_bounds = [];
-          main_type = None;
+          bindings = List.map snd functions;
         };
       each = List.map fst each;
       printed;
@@ -9295,286 +9141,3 @@ let check_examples ?(occurrences = false) ~library (program : program)
   Result.map_error
     (Diagnostics.map_messages in_words)
     (Diagnostics.catch (fun () -> file (List.map check examples)))
-
-(* A name applied to what it takes, the way a call is written. *)
-let applied name arguments =
-  match arguments with
-  | [] -> name
-  | _ -> Printf.sprintf "%s(%s)" name (String.concat ", " arguments)
-
-(* A type declaration, whole or without what follows its name. One with a
-   single constructor is a line. One with more has a line for each below its
-   own, with the [|] that starts it, which is how a file is laid out. *)
-let type_signature ~constructors (declaration : type_declaration) =
-  let name =
-    match declaration.parameters with
-    | [] -> declaration.name
-    | parameters ->
-        Printf.sprintf "%s<%s>" declaration.name (String.concat ", " parameters)
-  in
-  let written ({ name; fields; arguments } : constructor_declaration) =
-    let types = List.map string_of_ty arguments in
-    applied name
-      (match fields with
-      | [] -> types
-      | _ ->
-          List.map2
-            (fun field ty -> Printf.sprintf "%s : %s" field ty)
-            fields types)
-  in
-  let signature =
-    match declaration.constructors with
-    | _ when not constructors -> Printf.sprintf "type %s" name
-    | [ only ] -> Printf.sprintf "type %s = %s" name (written only)
-    | several ->
-        String.concat "\n"
-          (Printf.sprintf "type %s =" name
-          :: List.map (fun each -> "  | " ^ written each) several)
-  in
-  match declaration.invariant_parameters with
-  | [] -> signature
-  | parameters -> signature ^ "\n# invariant: " ^ String.concat ", " parameters
-
-let where constraints bounds =
-  let need (variable, need) =
-    Printf.sprintf "%s : %s" variable (constraint_name need)
-  in
-  let fits (variable, groups) =
-    Printf.sprintf "%s fits (%s)" variable (String.concat ", " groups)
-  in
-  match List.map need constraints @ List.map fits bounds with
-  | [] -> ""
-  | clauses -> " where " ^ String.concat ", " clauses
-
-let written_type ~constructors (declaration : type_declaration) =
-  let signature = type_signature ~constructors declaration in
-  match declaration.equality with
-  | Some (Derived needs) -> signature ^ "\n# derives Eq" ^ where needs []
-  | Some (Implemented _) | None -> signature
-
-let parameter_signature (param : Ast.param) ty =
-  Printf.sprintf "%s%s : %s"
-    (if param.named then "~" else "")
-    param.name.node (string_of_ty ty)
-
-let write_value name params (ty : ty) =
-  match (params, ty) with
-  | Some params, Function (param_types, groups, result) ->
-      Printf.sprintf "fun %s(%s)%s : %s" name
-        (String.concat ", " (List.map2 parameter_signature params param_types))
-        (Types.uses groups) (string_of_ty result)
-  | _, ty -> Printf.sprintf "%s : %s" name (string_of_ty ty)
-
-let value_signature name (value : value_type) =
-  write_value name value.params value.typ
-  ^ where value.constraints value.effect_bounds
-
-type written = {
-  name : string;
-  starts : int; (* where its declaration starts in the file *)
-  standalone : bool; (* a declaration of its own in [check] *)
-  line : string;
-}
-
-(* All but the type declarations. Write an operation from its checked type
-   in both places, so that the same names appear in its group and in its
-   own entry in the reference. Only the latter needs the outer [uses]. *)
-let written_declarations (checked : checked) =
-  let types = Hashtbl.of_seq (List.to_seq checked.types) in
-  let constraints = Hashtbl.of_seq (List.to_seq checked.constraints) in
-  let bounds = Hashtbl.of_seq (List.to_seq checked.effect_bounds) in
-  let line ?(in_group = false) name params =
-    let for_name table =
-      Option.value ~default:[] (Hashtbl.find_opt table name)
-    in
-    match Hashtbl.find types name with
-    | Function (args, _, result) when in_group ->
-        write_value name params (Function (args, [], result))
-    | ty ->
-        write_value name params ty
-        ^ where (for_name constraints) (for_name bounds)
-  in
-  let write ~standalone (location : Location.t) name params =
-    { name; starts = location.span.start; standalone; line = line name params }
-  in
-  let declaration (decl : Ast.decl) =
-    let params =
-      match decl.node with
-      | Function { params; _ } -> Some params
-      | Value _ -> None
-    in
-    write ~standalone:true decl.location (Ast.decl_name decl).node params
-  in
-  let foreign (fn : Ast.foreign_decl) =
-    write ~standalone:false fn.location fn.name.node (Some fn.params)
-  in
-  let effect_group (group : Ast.effect_decl) =
-    let name = group.name.node in
-    let signatures, operations =
-      List.split
-        (List.map
-           (fun (op : Ast.operation) ->
-             let params = Some op.params in
-             ( "  " ^ line ~in_group:true op.name.node params,
-               write ~standalone:false op.location op.name.node params ))
-           group.operations)
-    in
-    let line =
-      match signatures with
-      | [] -> "foreign effect " ^ name
-      | _ ->
-          String.concat "\n"
-            ((("effect " ^ name ^ " =") :: signatures) @ [ "end" ])
-    in
-    { name; starts = group.location.span.start; standalone = true; line }
-    :: operations
-  in
-  let capability (decl : Ast.capability) =
-    let name = decl.name.node and member = decl.member in
-    let params = Some member.params in
-    let line =
-      Printf.sprintf "constraint %s<%s> =\n  %s\nend" name decl.parameter.node
-        (line ~in_group:true member.name.node params)
-    in
-    [
-      { name; starts = decl.location.span.start; standalone = true; line };
-      write ~standalone:false member.location member.name.node params;
-    ]
-  in
-  List.map declaration (checked.functions @ checked.values)
-  @ List.map foreign checked.foreign
-  @ List.concat_map effect_group checked.effect_declarations
-  @ List.concat_map capability checked.capabilities
-
-let written_implementation (impl : Ast.implementation) =
-  let where =
-    match impl.constraints with
-    | [] -> ""
-    | constraints ->
-        let clause = function
-          | Ast.TypeConstraint { variable; constraint_name } ->
-              variable.node ^ " : "
-              ^ (Ast.constraint_source constraint_name).node
-          | Fits _ -> assert false
-        in
-        " where " ^ String.concat ", " (List.map clause constraints)
-  in
-  Printf.sprintf "implement %s for %s%s"
-    (Ast.constraint_source impl.capability).node
-    (Ast.type_expr_source impl.target)
-    where
-
-let signatures (checked : checked) =
-  (* Each line with where its declaration starts, to put them in source
-     order: types are kept apart from functions and values until here. *)
-  let of_types =
-    List.map
-      (fun (declaration : type_declaration) ->
-        ( declaration.declared_at.span.start,
-          written_type ~constructors:true declaration ))
-      checked.type_declarations
-  in
-  let of_declarations =
-    List.filter_map
-      (fun written ->
-        if written.standalone then Some (written.starts, written.line) else None)
-      (written_declarations checked)
-  in
-  let implementations =
-    List.map
-      (fun { declaration = impl; _ } ->
-        ( impl.location.span.start,
-          written_implementation impl
-          ^
-          match impl.provider with
-          | None -> ""
-          | Some provider -> " = " ^ provider.node ))
-      checked.implementations
-  in
-  List.map snd
-    (List.sort
-       (fun (first, _) (second, _) -> compare first second)
-       (of_types @ of_declarations @ implementations))
-
-type documented = { name : string; declaration : string; doc : Ast.doc option }
-
-let documented (checked : checked) name declaration =
-  { name; declaration; doc = List.assoc_opt name checked.docs }
-
-let declarations (checked : checked) =
-  List.map
-    (fun (written : written) -> documented checked written.name written.line)
-    (written_declarations checked)
-  @ List.map
-      (fun (decl : type_declaration) ->
-        let signature = written_type ~constructors:true decl in
-        let local =
-          match decl.equality with
-          | Some (Implemented impl) ->
-              signature ^ "\n" ^ written_implementation impl
-          | _ -> signature
-        in
-        documented checked decl.name local)
-      checked.type_declarations
-
-(* A type has one entry regardless of its constructors. An operation or a
-   constraint member has its own entry, in addition to the group's. *)
-let map_reference (checked : checked) ~entry ~typ listed =
-  let expand = function
-    | Ast.ExposedValue name -> [ entry name.node ]
-    | ExposedUpper { name; members; _ } -> (
-        let name = name.node in
-        let capability (c : Ast.capability) = c.name.node = name in
-        let group (e : Ast.effect_decl) = e.name.node = name in
-        match
-          ( List.find_opt capability checked.capabilities,
-            List.find_opt group checked.effect_declarations )
-        with
-        | Some c, _ -> [ entry name; entry c.member.name.node ]
-        | None, Some group ->
-            entry name
-            :: List.map
-                 (fun (op : Ast.operation) -> entry op.name.node)
-                 group.operations
-        | None, None -> [ typ name ~constructors:members ])
-  in
-  List.concat_map expand listed
-
-let public_docs (checked : checked) =
-  let docs = Hashtbl.of_seq (List.to_seq checked.docs) in
-  let entry = Hashtbl.find_opt docs in
-  map_reference checked ~entry
-    ~typ:(fun name ~constructors:_ -> entry name)
-    (Option.value ~default:[] checked.listed)
-
-let reference (checked : checked) =
-  Option.map
-    (fun listed ->
-      let declarations = Hashtbl.create 16 in
-      List.iter
-        (fun (written : written) ->
-          Hashtbl.replace declarations written.name written.line)
-        (written_declarations checked);
-      let document name declaration =
-        let implementations =
-          List.filter_map
-            (fun impl ->
-              if impl.public_on = Some name then
-                Some (written_implementation impl.declaration)
-              else None)
-            checked.implementations
-        in
-        documented checked name
-          (String.concat "\n" (declaration :: implementations))
-      in
-      let entry name = document name (Hashtbl.find declarations name) in
-      let typ name ~constructors =
-        let declaration =
-          List.find
-            (fun (decl : type_declaration) -> decl.name = name)
-            checked.type_declarations
-        in
-        document name (written_type ~constructors declaration)
-      in
-      map_reference checked ~entry ~typ listed)
-    checked.listed

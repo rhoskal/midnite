@@ -117,11 +117,11 @@ let check ~expect ~at wrap probe main =
   | Error d -> fail (report d)
   | Ok _ when not expect -> fail "unexpected success"
   | Ok program ->
-      let entry = List.hd (List.rev program.modules) in
+      let entry = program.entry in
       let file =
         List.find
-          (fun (m : Type_checker.checked) -> m.name = Some "Probe")
-          program.modules
+          (fun (m : Checked.file) -> m.name = Some "Probe")
+          program.dependencies
       in
       let ask =
         Core.binding file.core (Ast.decl_name (List.hd file.functions))
@@ -166,12 +166,9 @@ let test wrap value available (wanted, body) =
           (fun op -> List.for_all (List.mem op) allowed)
           [ Eq; Comparable ]
       in
-      let needs =
-        List.assoc_opt "ask" file.constraints
-        |> Option.value ~default:[] |> List.map snd
-      in
+      let needs = List.map snd (List.assoc "ask" file.bindings).constraints in
       let signature =
-        (List.hd (Option.get (Type_checker.reference file))).declaration
+        (List.hd (Option.get (Signatures.reference file))).declaration
       in
       if
         List.sort compare needs <> spell least

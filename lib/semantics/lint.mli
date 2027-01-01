@@ -11,7 +11,7 @@ val id : rule -> string
 
 type finding = { rule : rule; diagnostic : Common.Diagnostics.t }
 
-val check : ?source:string -> Type_checker.checked -> finding list
+val check : ?source:string -> Checked.file -> finding list
 (** Findings in this file, in source order. Pass the original [source] to
     include checks on literal spellings. Imports inform the checks but are not
     themselves linted. *)

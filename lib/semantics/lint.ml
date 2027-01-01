@@ -29,9 +29,7 @@ let overlap one other =
 
 let predicate_suffix imports predicates =
   let taken scope proposed =
-    List.exists
-      (fun (i : Type_checker.import) -> List.mem proposed i.values)
-      imports
+    List.exists (fun (i : Checked.import) -> List.mem proposed i.values) imports
     || List.exists
          (fun (other, (name : string Ast.located)) ->
            name.node = proposed && overlap scope other)
@@ -78,10 +76,10 @@ let unused_parameters owner params body =
 (* A generic provider can get its own comparison as an implicit input.
    That's fine on children. Warn only about comparing the original operands,
    not every recursive use, and don't try to prove a branch is reachable. *)
-let recursive_equality (file : Type_checker.checked) =
+let recursive_equality (file : Checked.file) =
   let providers =
-    Type_checker.providers file
-    |> List.filter_map (fun ((impl : Type_checker.implementation), name) ->
+    Checked.providers file
+    |> List.filter_map (fun ((impl : Checked.implementation), name) ->
         match impl.declaration.capability with
         | Constraint { node = "Eq"; _ } -> Some name.Ast.node
         | _ -> None)
@@ -159,7 +157,7 @@ let hex_float_suffix ~filename source =
     in
     scan []
 
-let check ?source (file : Type_checker.checked) =
+let check ?source (file : Checked.file) =
   let spellings =
     match (source, file.syntax) with
     | Some source, Some syntax ->

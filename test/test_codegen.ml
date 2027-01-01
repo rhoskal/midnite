@@ -32,7 +32,7 @@ let primitive_order =
 (* Check a program of several files, which are held in memory: each is its
    name and its text, the entry is the last, and the standard library is the
    real one unless [library] is another. *)
-let checked_program ?(library = Standard_library.modules) ?runs files =
+let checked_context ?(library = Standard_library.modules) ?runs files =
   let entry, source = List.nth files (List.length files - 1) in
   match
     Result.bind
@@ -61,10 +61,13 @@ let checked_program ?(library = Standard_library.modules) ?runs files =
                       files));
            }
          ~path:entry ~source)
-      (Type_checker.check_program ?runs ~library)
+      (Type_checker.check_with_interfaces ?runs ~library)
   with
   | Error diagnostic -> fail ("error: " ^ diagnostic.message)
   | Ok program -> program
+
+let checked_program ?library ?runs files =
+  (checked_context ?library ?runs files).program
 
 (* A generated module without its header comment. *)
 let body javascript =
@@ -230,21 +233,19 @@ let library_modules () =
   in
   let modules =
     List.filter
-      (fun (file : Type_checker.checked) -> file.standard)
-      program.modules
+      (fun (file : Checked.file) -> file.standard)
+      program.dependencies
   in
   check (list string) "the modules of the library"
     (List.sort compare (List.map fst Standard_library.modules))
     (List.sort compare
-       (List.filter_map
-          (fun (file : Type_checker.checked) -> file.name)
-          modules));
+       (List.filter_map (fun (file : Checked.file) -> file.name) modules));
   modules
 
 let test_foreign_functions_have_code () =
   let declared =
     List.concat_map
-      (fun (file : Type_checker.checked) ->
+      (fun (file : Checked.file) ->
         List.map
           (fun (foreign : Ast.foreign_decl) ->
             Option.get file.name ^ "." ^ foreign.name.node)
@@ -259,7 +260,7 @@ let test_foreign_functions_have_code () =
 let test_host_answers () =
   let declared =
     List.concat_map
-      (fun (file : Type_checker.checked) ->
+      (fun (file : Checked.file) ->
         List.map
           (fun (group : Ast.effect_decl) ->
             ( Option.get file.name ^ "." ^ group.name.node,
@@ -957,13 +958,12 @@ let test_doc_comments () =
 
 (* The ES modules that run the examples of the program [files]. *)
 let examples files =
-  let library = Standard_library.modules in
-  let program = checked_program files in
+  let context = checked_context files in
   match
     Result.bind
-      (Docs.Reference.check_examples ~library program
-         (Docs.Reference.of_program program))
-      (Codegen.generate_examples program)
+      (Docs.Reference.check_examples context
+         (Docs.Reference.of_program context.program))
+      (Codegen.generate_examples context.program)
   with
   | Error diagnostic -> fail diagnostic.message
   | Ok compiled -> compiled

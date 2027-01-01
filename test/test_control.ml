@@ -13,9 +13,9 @@ let checked ?(path = "main.nite") source =
   in
   let files = get (Loader.load ~library ~path ~source ~files) in
   let program = get (Type_checker.check_program ~library files) in
-  List.hd (List.rev program.modules)
+  program.entry
 
-let inspect (entry : Type_checker.checked) name =
+let inspect (entry : Checked.file) name =
   let fn = List.find (fun d -> (Ast.decl_name d).node = name) entry.functions in
   let self = (Core.binding entry.core (Ast.decl_name fn)).id in
   Control.function_body entry.core ~self (Ast.decl_body fn)

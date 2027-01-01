@@ -22,9 +22,9 @@ let program ?(path = "main.nite") text =
   in
   get (Type_checker.check_program ~library files)
 
-let checked ?path text = List.hd (List.rev (program ?path text).modules)
+let checked ?path text = (program ?path text).entry
 
-let lower_function (file : Type_checker.checked) name =
+let lower_function (file : Checked.file) name =
   let decl =
     List.find (fun d -> (Ast.decl_name d).node = name) file.functions
   in
@@ -48,7 +48,7 @@ let implicit scope id = Scope.add (Evidence id) scope
 (* Walk forwards. Enter a closure with only its captures and inputs. At every
    potential wait, drop everything but the reported payload. A missing value
    will fail at its next use. Check all paths, not just the ones tests run. *)
-let verify (file : Type_checker.checked) =
+let verify (file : Checked.file) =
   let declarations = file.functions @ file.values in
   let global scope token = add scope (Core.binding file.core token) in
   let globals =
@@ -316,16 +316,14 @@ let verify (file : Type_checker.checked) =
 
 let library () =
   let library = Standard_library.modules in
-  let program = get (Docs.Reference.library_program ~library) in
+  let context = get (Docs.Reference.library_program ~library) in
   let examples =
     get
-      (Docs.Reference.check_examples ~library program
-         (Docs.Reference.of_library program))
+      (Docs.Reference.check_examples context
+         (Docs.Reference.of_library context.program))
   in
-  List.iter verify program.modules;
-  List.iter
-    (fun (examples : Type_checker.examples) -> verify examples.file)
-    examples
+  List.iter verify (Checked.files context.program);
+  List.iter (fun (examples : Checked.examples) -> verify examples.file) examples
 
 let fixture path = checked ~path (source path)
 let evaluation = lazy (fixture "Language/Evaluation.nite")

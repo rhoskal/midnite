@@ -97,7 +97,7 @@ something easier to explain, verify or optimise.
 
 ## Intermediate representations
 
-A [checked file](../lib/semantics/type_checker.mli) keeps the source tree.
+A [checked file](../lib/semantics/checked.mli) keeps the source tree.
 [Core](../lib/semantics/core.mli) gives its nodes types and resolves their
 names. For a pipe, [`Ast.children`](../lib/frontend/ast.mli) visits the input
 first as written. `Ast.call_inputs` gives the callee first as evaluated.

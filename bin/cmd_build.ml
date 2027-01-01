@@ -4,8 +4,9 @@ let run file output : (unit, string) result =
   (* Without a place to write to, the output goes where the source is: the
      ES module of every file beside the file. With one, the entry is written
      there under the name given, and the other modules from its directory. *)
-  let emit =
+  let emit (context : Semantics.Type_checker.context) =
     Backend.Codegen.generate_program ~entry_in_place:(Option.is_none output)
+      context.program
   in
   let refuses (entry : Frontend.Loader.file) =
     if entry.origin = Test && Option.is_none output then

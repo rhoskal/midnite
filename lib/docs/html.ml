@@ -90,7 +90,7 @@ let page ~title pages (page : Reference.page) =
   if page.exposes <> [] then begin
     Buffer.add_string buffer "<dl class=\"contents\">\n";
     List.iter
-      (fun (documented : Type_checker.documented) ->
+      (fun (documented : Signatures.documented) ->
         Printf.bprintf buffer "<dt><a href=\"#%s\"><code>%s</code></a></dt>\n"
           (escaped documented.name) (escaped documented.name);
         Option.iter
@@ -102,7 +102,7 @@ let page ~title pages (page : Reference.page) =
     Buffer.add_string buffer "</dl>\n"
   end;
   List.iter
-    (fun (documented : Type_checker.documented) ->
+    (fun (documented : Signatures.documented) ->
       Printf.bprintf buffer
         "<section id=\"%s\">\n\
          <h2><a href=\"#%s\"><code>%s</code></a></h2>\n\

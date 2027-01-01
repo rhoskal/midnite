@@ -30,7 +30,7 @@ type error =
 type t = private {
   entry : string;  (** The file checked, or the standard library directory. *)
   library_sources : library_sources option;
-  result : (Type_checker.program, error) result;
+  result : (Checked.program, error) result;
   reads : string list;
       (** File paths requested, in order. Includes unsaved files and failed
           reads, but not the embedded library. *)

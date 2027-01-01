@@ -136,7 +136,7 @@ let standard_file name = Loader.standard_directory ^ "/" ^ name ^ ".mjs"
    program: a module of the program under its own name, in the directories
    that the dots in the name spell, and a module of the standard library in a
    directory of its own, which no module of a program can be called. *)
-let module_file (file : Type_checker.checked) =
+let module_file (file : Checked.file) =
   match file.name with
   | Some module_name when file.standard -> standard_file module_name
   | Some module_name ->
@@ -1140,8 +1140,8 @@ and declaration context (decl : Ast.decl) : Js.stmt =
 (* A constructor that takes arguments is a function that builds the object. One
    that takes none is that object, built once. *)
 let constructor
-    ({ name = identifier; arguments; _ } : Type_checker.constructor_declaration)
-    : Js.stmt =
+    ({ name = identifier; arguments; _ } : Checked.constructor_declaration) :
+    Js.stmt =
   let built_by = (tag, Js.String identifier) in
   match arguments with
   | [] -> Js.Const (name identifier, Js.Object [ built_by ])
@@ -1177,7 +1177,7 @@ let member context (decl : Ast.capability) =
 
 (* Most [implement] declarations are aliases. When the function needs
    different evidence, adapt it here, not in every module that uses it. *)
-let provider context ((impl : Type_checker.implementation), name) =
+let provider context ((impl : Checked.implementation), name) =
   let parameters, fn = Core.provider context.core name in
   let params = List.map implicit_name parameters in
   let args = List.map (evidence context) fn.evidence in
@@ -1272,7 +1272,7 @@ let structural context (eq : Equality.t) =
 (* Export public providers whether or not today's caller happens to use
    them. Emit private ones only if reached, once per definition even for
    polymorphic recursion. No inspection of any client module is needed. *)
-let structural_providers (file : Type_checker.checked) =
+let structural_providers (file : Checked.file) =
   let available = Hashtbl.create 16 and pending = Queue.create () in
   let use id =
     match Hashtbl.find_opt available id with
@@ -1310,8 +1310,8 @@ let structural_providers (file : Type_checker.checked) =
    [others] includes the indirect imports that can supply evidence. [down]
    is how many directories the ES module is written below the one that holds
    the program, which is where its imports start from. *)
-let program ~locations ~(others : Type_checker.checked list) ~down
-    (checked : Type_checker.checked) : Js.stmt list * string list =
+let program ~locations ~(others : Checked.file list) ~down
+    (checked : Checked.file) : Js.stmt list * string list =
   let use_provider, emit, equality_exports = structural_providers checked in
   let context =
     {
@@ -1328,15 +1328,14 @@ let program ~locations ~(others : Type_checker.checked list) ~down
   in
   let constructors =
     List.concat_map
-      (fun (declaration : Type_checker.type_declaration) ->
-        declaration.constructors)
+      (fun (declaration : Checked.type_declaration) -> declaration.constructors)
       checked.type_declarations
   in
   let operations =
     List.concat_map (operations context) checked.effect_declarations
   in
   let members = List.map (member context) checked.capabilities in
-  let supplied = Type_checker.providers checked in
+  let supplied = Checked.providers checked in
   let bindings = List.map (provider context) supplied in
   let declarations = checked.functions @ checked.values in
   let compiled =
@@ -1353,11 +1352,10 @@ let program ~locations ~(others : Type_checker.checked list) ~down
      used. *)
   let imported =
     List.filter_map
-      (fun (import : Type_checker.import) ->
+      (fun (import : Checked.import) ->
         let other =
           List.find
-            (fun (other : Type_checker.checked) ->
-              other.name = Some import.module_name)
+            (fun (other : Checked.file) -> other.name = Some import.module_name)
             others
         in
         if other.standard && not (Hashtbl.mem context.used import.module_name)
@@ -1369,14 +1367,13 @@ let program ~locations ~(others : Type_checker.checked list) ~down
      signature of an import. Such a module is still a dependency here. *)
   let indirect =
     List.filter
-      (fun (other : Type_checker.checked) ->
+      (fun (other : Checked.file) ->
         match other.name with
         | Some module_name ->
             Hashtbl.mem context.used module_name
             && not
                  (List.exists
-                    (fun (direct : Type_checker.checked) ->
-                      direct.name = other.name)
+                    (fun (direct : Checked.file) -> direct.name = other.name)
                     imported)
         | None -> false)
       others
@@ -1395,7 +1392,7 @@ let program ~locations ~(others : Type_checker.checked list) ~down
         [
           Js.Import
             (List.map
-               (fun (other : Type_checker.checked) ->
+               (fun (other : Checked.file) ->
                  let module_name = Option.get other.name in
                  ( namespace module_name,
                    (* The modules of the standard library are side by side. *)
@@ -1427,7 +1424,7 @@ let program ~locations ~(others : Type_checker.checked list) ~down
   in
   let exports =
     List.filter_map
-      (fun (c : Type_checker.constructor_declaration) -> export c.name)
+      (fun (c : Checked.constructor_declaration) -> export c.name)
       constructors
     @ List.filter_map (fun (id, _) -> export id) operations
     @ List.filter_map
@@ -1437,7 +1434,7 @@ let program ~locations ~(others : Type_checker.checked list) ~down
   in
   let providers =
     List.filter_map
-      (fun ((instance : Type_checker.implementation), _) ->
+      (fun ((instance : Checked.implementation), _) ->
         Option.map
           (fun _ -> (instance.binding, instance.binding))
           instance.public_on)
@@ -1458,9 +1455,7 @@ let program ~locations ~(others : Type_checker.checked list) ~down
     @ List.map constructor constructors
     @ List.map snd operations @ members @ bindings @ equalities @ compiled
     @ exports,
-    List.map
-      (fun (other : Type_checker.checked) -> Option.get other.name)
-      imported )
+    List.map (fun (other : Checked.file) -> Option.get other.name) imported )
 
 type compiled = {
   entry : string;
@@ -1477,11 +1472,11 @@ type compiled = {
    is part of it imports it. [roots] are the modules that the runner itself
    imports. A file comes after the modules it imports, so going from the last
    backwards meets every importer before what it imports. *)
-let sources ?(locations = false) ~roots ~(others : Type_checker.checked list)
-    ~down (files : Type_checker.checked list) =
+let sources ?(locations = false) ~roots ~(others : Checked.file list) ~down
+    (files : Checked.file list) =
   let sources =
     List.map
-      (fun (file : Type_checker.checked) ->
+      (fun (file : Checked.file) ->
         let statements, imported =
           program ~locations ~others ~down:(down file) file
         in
@@ -1491,7 +1486,7 @@ let sources ?(locations = false) ~roots ~(others : Type_checker.checked list)
   let needed = Hashtbl.create 16 in
   List.iter (fun name -> Hashtbl.replace needed name ()) roots;
   List.fold_left
-    (fun kept ((file : Type_checker.checked), source, imported) ->
+    (fun kept ((file : Checked.file), source, imported) ->
       let wanted =
         (not file.standard)
         ||
@@ -1508,16 +1503,12 @@ let sources ?(locations = false) ~roots ~(others : Type_checker.checked list)
       else kept)
     [] (List.rev sources)
 
-let compile ?locations ~entry_in_place ~roots (checked : Type_checker.program) =
-  let entry_file =
-    match List.rev checked.modules with
-    | entry :: _ -> entry
-    | [] -> invalid_arg "Codegen: a program has at least one file"
-  in
+let compile ?locations ~entry_in_place ~roots (checked : Checked.program) =
+  let entry_file = checked.entry in
   (* How far down each ES module is written. A module is where the dots
      in its name put it. The entry is where the command says, which is
      with the other modules unless it is to be in its own place too. *)
-  let down (file : Type_checker.checked) =
+  let down (file : Checked.file) =
     match file.name with
     | Some module_name
       when (not file.standard) && (file != entry_file || entry_in_place) ->
@@ -1526,7 +1517,8 @@ let compile ?locations ~entry_in_place ~roots (checked : Type_checker.program) =
   in
   match
     List.rev
-      (sources ?locations ~roots ~others:checked.modules ~down checked.modules)
+      (sources ?locations ~roots ~others:checked.dependencies ~down
+         (Checked.files checked))
   with
   | [] -> invalid_arg "Codegen: a program has at least one file"
   | (_, entry) :: others ->
@@ -1535,8 +1527,7 @@ let compile ?locations ~entry_in_place ~roots (checked : Type_checker.program) =
         entry_down = down entry_file;
         modules =
           List.rev_map
-            (fun ((file : Type_checker.checked), source) ->
-              (module_file file, source))
+            (fun ((file : Checked.file), source) -> (module_file file, source))
             others;
       }
 
@@ -1643,8 +1634,7 @@ let server_launcher = command_launcher ~listens:true
 (* A type as [$show] reads it: a string for a type that is built in, a list of
    the name and the arguments for a declared type or for a list, and for a
    parameter of the type being declared, its place among [parameters]. *)
-let rec described ?(example = false) ~parameters (ty : Type_checker.ty) :
-    Js.expr =
+let rec described ?(example = false) ~parameters (ty : Checked.ty) : Js.expr =
   match ty with
   | Int -> Js.String "Int"
   | Dec -> Js.String "Dec"
@@ -1669,13 +1659,13 @@ let rec described ?(example = false) ~parameters (ty : Type_checker.ty) :
 
 (* The declared types that a value of one of [types] can hold, as [$show]
    reads them, by the names that [printed] writes them with. *)
-let shown_types ?(for_test = false) (printed : Type_checker.printed_type list)
-    (types : Type_checker.ty list) : Js.expr =
-  let hidden (ty : Type_checker.printed_type) =
+let shown_types ?(for_test = false) (printed : Checked.printed_type list)
+    (types : Checked.ty list) : Js.expr =
+  let hidden (ty : Checked.printed_type) =
     for_test && ty.test_display = By_name
   in
   let reached = Hashtbl.create 16 in
-  let rec reach (ty : Type_checker.ty) =
+  let rec reach (ty : Checked.ty) =
     match ty with
     | Int | Dec | Float | String | Char | Bytes | Variable _ -> ()
     | Function (parameters, _, result) ->
@@ -1686,17 +1676,17 @@ let shown_types ?(for_test = false) (printed : Type_checker.printed_type list)
         if not (Hashtbl.mem reached identifier) then begin
           Hashtbl.replace reached identifier ();
           List.iter
-            (fun (printed : Type_checker.printed_type) ->
+            (fun (printed : Checked.printed_type) ->
               if printed.written = identifier && not (hidden printed) then
                 List.iter
-                  (fun (constructor : Type_checker.printed_constructor) ->
+                  (fun (constructor : Checked.printed_constructor) ->
                     List.iter reach constructor.arguments)
                   printed.built_by)
             printed
         end
   in
   List.iter reach types;
-  let constructor parameters (c : Type_checker.printed_constructor) =
+  let constructor parameters (c : Checked.printed_constructor) =
     let parts = Js.Array (List.map (described ~parameters) c.arguments) in
     let names =
       match c.fields with
@@ -1705,7 +1695,7 @@ let shown_types ?(for_test = false) (printed : Type_checker.printed_type list)
     in
     (c.carried, Js.Array (Js.String c.written :: parts :: names))
   in
-  let describe (ty : Type_checker.printed_type) =
+  let describe (ty : Checked.printed_type) =
     if not (Hashtbl.mem reached ty.written) then None
     else if hidden ty then Some (ty.written, Js.String ("<" ^ ty.written ^ ">"))
     else
@@ -1737,11 +1727,11 @@ let helper_sources helpers =
 (* What the runner calls the ES module of the entry. *)
 let entry_namespace = "$entry"
 
-let print_main ~entry (checked : Type_checker.program) =
+let print_main ~entry (checked : Checked.program) =
   let main_type =
-    match List.rev checked.modules with
-    | { main_type = Some main_type; _ } :: _ -> main_type
-    | _ -> invalid_arg "Codegen: the entry has no main to print"
+    match Checked.main_type checked.entry with
+    | Some main_type -> main_type
+    | None -> invalid_arg "Codegen: the entry has no main to print"
   in
   let main = Js.Member (Js.Ident entry_namespace, "main") in
   let formatted printer =
@@ -1851,7 +1841,7 @@ let provided =
 (* Invoke through the library, not by looking inside its private [Program].
    The runner signals when it can take an interrupt. The launcher reports
    bound endpoints and the text of a [Cli.Failure]. *)
-let run_main ~entry (action : Type_checker.action) =
+let run_main ~entry (action : Checked.action) =
   let supply (group, written) =
     match List.assoc_opt group providers with
     | Some provider -> (group, provider)
@@ -1944,7 +1934,7 @@ let run_main ~entry (action : Type_checker.action) =
               [] );
         ]) )
 
-let generate_run ~entry (checked : Type_checker.program) =
+let generate_run ~entry (checked : Checked.program) =
   Diagnostics.catch (fun () ->
       let roots, runner =
         match checked.action with
@@ -2054,15 +2044,14 @@ let run_tests =
 });
 |}
 
-let generate_tests (checked : Type_checker.program)
-    (tests : Type_checker.test list) =
+let generate_tests (checked : Checked.program) (tests : Checked.test list) =
   Diagnostics.catch (fun () ->
-      let entry = module_file (List.hd (List.rev checked.modules)) in
+      let entry = module_file checked.entry in
       let compiled = compile ~entry_in_place:true ~roots:[] checked in
       let payloads =
-        List.map (fun (test : Type_checker.test) -> test.payload) tests
+        List.map (fun (test : Checked.test) -> test.payload) tests
       in
-      let case (test : Type_checker.test) =
+      let case (test : Checked.test) =
         Js.Array
           [
             Js.Member (Js.Ident entry_namespace, exported test.runs);
@@ -2099,18 +2088,18 @@ let run_examples =
 });
 |}
 
-let examples_runner (examples : Type_checker.examples list) =
+let examples_runner (examples : Checked.examples list) =
   let numbered =
     List.mapi
-      (fun index (examples : Type_checker.examples) ->
+      (fun index (examples : Checked.examples) ->
         ( Printf.sprintf "$examples%d" (index + 1),
           Printf.sprintf "$types%d" (index + 1),
           examples ))
       examples
   in
-  let compared (examples : Type_checker.examples) =
+  let compared (examples : Checked.examples) =
     List.filter_map
-      (fun (example : Type_checker.example) ->
+      (fun (example : Checked.example) ->
         match example.check with
         | Is_true _ -> None
         | Are_equal { compared; _ } -> Some compared)
@@ -2122,7 +2111,7 @@ let examples_runner (examples : Type_checker.examples list) =
          "Runs the examples of a program that the Midnite compiler made.";
        Js.Import
          (List.map
-            (fun (namespace, _, (examples : Type_checker.examples)) ->
+            (fun (namespace, _, (examples : Checked.examples)) ->
               (namespace, "./" ^ examples_file examples.of_module))
             numbered);
      ]
@@ -2131,7 +2120,7 @@ let examples_runner (examples : Type_checker.examples list) =
     (* The types that the sides of the examples of a module are made of, by
        the names that those examples write them with. *)
     @ List.filter_map
-        (fun (_, types, (examples : Type_checker.examples)) ->
+        (fun (_, types, (examples : Checked.examples)) ->
           match compared examples with
           | [] -> None
           | compared ->
@@ -2144,10 +2133,10 @@ let examples_runner (examples : Type_checker.examples list) =
           ( "$examples",
             Js.Array
               (List.concat_map
-                 (fun (namespace, types, (examples : Type_checker.examples)) ->
+                 (fun (namespace, types, (examples : Checked.examples)) ->
                    let from name = Js.Member (Js.Ident namespace, name) in
                    List.map
-                     (fun (example : Type_checker.example) ->
+                     (fun (example : Checked.example) ->
                        match example.check with
                        | Is_true name -> Js.Array [ from name ]
                        | Are_equal { left; right; equal; compared } ->
@@ -2164,34 +2153,31 @@ let examples_runner (examples : Type_checker.examples list) =
         Js.Raw run_examples;
       ])
 
-let generate_examples (checked : Type_checker.program)
-    (examples : Type_checker.examples list) =
+let generate_examples (checked : Checked.program)
+    (examples : Checked.examples list) =
   Diagnostics.catch (fun () ->
       (* A script is no part of this: no example sees it. *)
       let modules =
         List.filter
-          (fun (file : Type_checker.checked) -> file.name <> None)
-          checked.modules
+          (fun (file : Checked.file) -> file.name <> None)
+          (Checked.files checked)
       in
-      let down (file : Type_checker.checked) =
+      let down (file : Checked.file) =
         match file.name with
         | Some module_name when not file.standard -> directories module_name
         | Some _ | None -> 0
       in
       let files =
-        List.map
-          (fun (examples : Type_checker.examples) -> examples.file)
-          examples
+        List.map (fun (examples : Checked.examples) -> examples.file) examples
       in
       {
         runner = examples_runner examples;
         modules =
           List.map
-            (fun ((file : Type_checker.checked), source) ->
+            (fun ((file : Checked.file), source) ->
               match
                 List.find_opt
-                  (fun (examples : Type_checker.examples) ->
-                    examples.file == file)
+                  (fun (examples : Checked.examples) -> examples.file == file)
                   examples
               with
               | Some examples -> (examples_file examples.of_module, source)

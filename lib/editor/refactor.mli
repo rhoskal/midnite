@@ -32,9 +32,9 @@ val source : t -> string -> string option
 (** The original source of a returned location. *)
 
 type checked = {
-  files : Type_checker.checked list;
+  files : Checked.file list;
   physical : Location.t -> Location.t;
-  examples : (Type_checker.checked list, string) result;
+  examples : (Checked.file list, string) result;
 }
 
 val inspect :
