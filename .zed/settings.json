@@ -1,0 +1,9 @@
+{
+  "lsp": {
+    "midnite": {
+      "initialization_options": {
+        "standardLibrarySources": "stdlib"
+      }
+    }
+  }
+}
