@@ -340,7 +340,7 @@ let precedence = function
   | Cons | Append -> 4
   | Concat -> 5
   | Add | Sub -> 6
-  | Mul | Div | Mod | Quotient -> 7
+  | Mul | Div | IntDiv | Mod -> 7
   | Pow -> 8
 
 let frame c opening condition closing =

@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import * as dec from "./decimal.mjs";
 
-// The exported value is the signed count of ticks, not a JS number.
+// Only the explicit Float keeps the JavaScript number representation.
+assert.equal(dec.rate, 1250000000000000000n);
+assert.equal(dec.binary_rate, 1.25);
 const unit = 10n ** 18n;
 const low = -(2n ** 127n);
 const high = -low - 1n;
@@ -52,30 +54,61 @@ function check(op, a, b, expected) {
   answers.push(String(expected));
 }
 
+function arithmetic(a, b) {
+  check("add", a, b, a + b);
+  check("subtract", a, b, a - b);
+  check("multiply", a, b, nearest(a * b, unit));
+  check("divide", a, b, nearest(a * unit, b));
+}
+
+function rounding(a, places) {
+  const step = 10n ** (18n - places);
+  const below = (a >= 0n ? a : a - step + 1n) / step * step;
+  const above = below === a ? a : below + step;
+  check("round", a, places, nearest(a, step) * step);
+  check("round_away", a, places, nearest(a, step, true) * step);
+  check("floor", a, places, below);
+  check("ceiling", a, places, above);
+  check("truncate", a, places, a < 0n ? above : below);
+}
+
 const values = [low, low + 1n, -2n * unit, -unit, -unit / 2n, -3n, -1n, 0n,
   1n, 3n, unit / 2n, unit, unit + 1n, 2n * unit, 100n * unit, high - 1n, high];
 for (const a of values) {
   assert.deepEqual(dec.read(dec.write(a)), { $: "Some", $0: a });
   check("negate", a, 0n, -a);
-  for (const b of values) {
-    check("add", a, b, a + b);
-    check("subtract", a, b, a - b);
-    check("multiply", a, b, nearest(a * b, unit));
-    check("divide", a, b, nearest(a * unit, b));
-  }
-  for (let places = 0n; places <= 18n; places++) {
-    const step = 10n ** (18n - places);
-    check("round", a, places, nearest(a, step) * step);
-    check("round_away", a, places, nearest(a, step, true) * step);
-  }
+  for (const b of values) arithmetic(a, b);
+  for (let places = 0n; places <= 18n; places++) rounding(a, places);
   check("power", a, 0n, unit);
   check("power", a, 1n, a); // No unused final square.
   check("power", a, -1n, nearest(unit * unit, a));
 }
 
 for (const places of [-(2n ** 63n), -1n, 19n, 2n ** 63n - 1n]) {
-  check("round", unit, places, "InvalidPlaces");
-  check("round_away", unit, places, "InvalidPlaces");
+  for (const mode of ["round", "round_away", "floor", "ceiling", "truncate"]) {
+    check(mode, unit, places, "InvalidPlaces");
+  }
+}
+
+// Reproducible operands across the full range. Vary their widths too:
+// the product of two full-width samples would almost always overflow.
+let seed = 0x5eed1234;
+function word() {
+  seed ^= seed << 13;
+  seed ^= seed >>> 17;
+  seed ^= seed << 5;
+  return seed >>> 0;
+}
+function ticks() {
+  let n = 0n;
+  for (let i = 0; i < 4; i++) n = (n << 32n) | BigInt(word());
+  return BigInt.asIntN(1 + word() % 128, n);
+}
+for (let i = 0; i < 1024; i++) {
+  const a = ticks(), b = ticks();
+  assert.deepEqual(dec.read(dec.write(a)), { $: "Some", $0: a });
+  arithmetic(a, b);
+  rounding(a, BigInt(word() % 19));
 }
 
 // Golden results from exact fractions rounded at each step, not from the

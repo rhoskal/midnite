@@ -1,12 +1,17 @@
 open Common
 open Frontend
 
-type rule = Predicate_suffix | Unused_parameter | Recursive_equality
+type rule =
+  | Predicate_suffix
+  | Unused_parameter
+  | Recursive_equality
+  | Hex_float_suffix
 
 let id = function
   | Predicate_suffix -> "predicate-suffix"
   | Unused_parameter -> "unused-parameter"
   | Recursive_equality -> "recursive-equality"
+  | Hex_float_suffix -> "hex-float-suffix"
 
 type finding = { rule : rule; diagnostic : Diagnostics.t }
 
@@ -117,7 +122,50 @@ let recursive_equality (file : Type_checker.checked) =
   in
   List.concat_map check file.functions
 
-let check (file : Type_checker.checked) =
+(* In hex, [f64] is three valid digits. Don't change the value of a valid
+   literal, but point out an apparent suffix after a complete number. The
+   syntax tree keeps the value, not the spelling. Only scan candidate files. *)
+let hex_float_suffix ~filename source =
+  if
+    not
+      (String.includes ~affix:"0x" source && String.includes ~affix:"f64" source)
+  then []
+  else
+    let lexer = Lexer.create source filename in
+    let rec scan findings =
+      let { Token.kind; lexeme; location } = Lexer.next_token lexer in
+      match kind with
+      | EOF -> findings
+      | Int n
+        when String.starts_with ~prefix:"0x" lexeme
+             && String.ends_with ~suffix:"f64" lexeme
+             && String.length lexeme > 5
+             && lexeme.[String.length lexeme - 4] <> '_' ->
+          let prefix = String.sub lexeme 0 (String.length lexeme - 3) in
+          let message =
+            Printf.sprintf
+              "`%s` is the hexadecimal spelling of `%Ld`; `f64` is part of the \
+               number"
+              lexeme n
+          in
+          let hint =
+            Printf.sprintf
+              "write `%s_f64` to keep all the digits, or `%Ldf64` for the \
+               Float value of `%s`"
+              prefix (Int64.of_string prefix) prefix
+          in
+          scan (finding Hex_float_suffix location message hint :: findings)
+      | _ -> scan findings
+    in
+    scan []
+
+let check ?source (file : Type_checker.checked) =
+  let spellings =
+    match (source, file.syntax) with
+    | Some source, Some syntax ->
+        hex_float_suffix ~filename:syntax.eof.filename source
+    | _ -> []
+  in
   let predicates = ref [] and unused = ref [] in
   let signature scope name =
     if Core.is_predicate (Core.binding file.core name) then
@@ -163,4 +211,4 @@ let check (file : Type_checker.checked) =
   List.sort
     (fun a b -> Int.compare (start a) (start b))
     (predicate_suffix file.imports !predicates
-    @ !unused @ recursive_equality file)
+    @ !unused @ spellings @ recursive_equality file)

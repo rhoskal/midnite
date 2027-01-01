@@ -57,8 +57,14 @@ implement Multiplicative for Float
 A type whose values can be multiplied together. `Int`, `Dec` and
 `Float` each start with their own one and multiply from left to right.
 
+Implement this when a product has the same type as the elements and
+there's a natural result for `[]`. It gives you `List.product`, not the
+`*` operator, and doesn't require `List.Summable`.
+
+A gain of 5%, a loss of 10% and a gain of 10% compound to a gain of 3.95%.
+
 ```
-List.product([]) == 1
+List.product([1.05, 0.90, 1.10]) == 1.0395
 ```
 
 ## `product`
@@ -90,10 +96,15 @@ implement Summable for Float
 A type whose values can be totalled. `Int`, `Dec` and `Float` each
 start with their own zero and add from left to right.
 
+Implement this for your own type when there's a natural total, including
+a zero for `[]`. It gives you `List.sum`, not the `+` operator. If the
+starting value depends on the caller, use `List.fold` instead.
+
 ```
 (let
-   fun twice(n : a) : a where a : List.Summable = List.sum([n, n])
- in twice(1.25)) == 2.5
+   fun totals(groups : List<List<a>>) : List<a> where a : List.Summable =
+       List.map(groups, List.sum)
+ in totals([[1.25, 2], [], [3.75]])) == [3.25, 0, 3.75]
 ```
 
 ## `sum`

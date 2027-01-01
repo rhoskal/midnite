@@ -14,9 +14,9 @@ Each result must fit. For errors as values, `import Checked`.
 1.0 / 3 * 3 == 0.999999999999999999
 ```
 
-- `Rounding`: When exactly halfway, choose the neighbour with an even last digit or the one farther from zero. Both modes choose the nearer neighbour in all other cases.
-- `abs`: The magnitude. Only the smallest `Dec` overflows. Use `Checked.abs` to handle that case without stopping the program.
-- `round`: Round to `places` digits after the point. This rounds the value given, not the calculation that produced it. The program stops if `places` is outside 0 through 18 or the rounded value overflows. `Checked.round` returns the error instead.
+- `Rounding`: `TiesToEven` and `TiesAwayFromZero` choose the nearest value. When exactly halfway, choose the neighbour with an even last digit or the one farther from zero, respectively.
+- `abs`: The magnitude. Only the smallest `Dec` overflows. Use `Checked.abs_dec` to handle that case without stopping the program.
+- `round`: Round to `places` digits after the point. This rounds the value given, not the calculation that produced it. The program stops if `places` is outside 0 through 18 or the rounded value overflows. `Checked.round_dec` returns the error instead.
 - `to_float`: The nearest `Float`, rounding once, with ties to even. This can lose precision even for small numbers such as `0.1`.
 - `to_int`: The same value as an `Int`, or `None` for a fraction or a whole number outside the `Int` range. Use `Dec.round` first if you want to round.
 - `to_string`: The exact decimal digits. A whole number ends in `.0`. Other numbers have no trailing zeros after the point.
@@ -27,15 +27,24 @@ Each result must fit. For errors as values, `import Checked`.
 type Rounding =
   | TiesToEven
   | TiesAwayFromZero
+  | Floor
+  | Ceiling
+  | Truncate
 # derives Eq
 ```
 
-When exactly halfway, choose the neighbour with an even last digit
-or the one farther from zero. Both modes choose the nearer neighbour
-in all other cases.
+`TiesToEven` and `TiesAwayFromZero` choose the nearest value. When
+exactly halfway, choose the neighbour with an even last digit or the
+one farther from zero, respectively.
+
+`Floor` rounds towards negative infinity, `Ceiling` towards positive
+infinity and `Truncate` towards zero. Exact values stay unchanged.
 
 ```
 Dec.round(-2.5, ~places = 0, ~mode = Dec.TiesAwayFromZero) == -3.0
+Dec.round(-1.21, ~places = 1, ~mode = Dec.Floor) == -1.3
+Dec.round(1.21, ~places = 1, ~mode = Dec.Ceiling) == 1.3
+Dec.round(-1.29, ~places = 1, ~mode = Dec.Truncate) == -1.2
 ```
 
 ## `abs`
@@ -44,7 +53,7 @@ Dec.round(-2.5, ~places = 0, ~mode = Dec.TiesAwayFromZero) == -3.0
 fun abs(n : Dec) : Dec
 ```
 
-The magnitude. Only the smallest `Dec` overflows. Use `Checked.abs`
+The magnitude. Only the smallest `Dec` overflows. Use `Checked.abs_dec`
 to handle that case without stopping the program.
 
 ```
@@ -60,7 +69,7 @@ fun round(n : Dec, ~places : Int, ~mode : Rounding) : Dec
 
 Round to `places` digits after the point. This rounds the value given,
 not the calculation that produced it. The program stops if `places` is
-outside 0 through 18 or the rounded value overflows. `Checked.round`
+outside 0 through 18 or the rounded value overflows. `Checked.round_dec`
 returns the error instead.
 
 ```

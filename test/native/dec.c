@@ -78,11 +78,21 @@ static result calculate(const char *op, dec a, dec b) {
     if (!strcmp(op, "multiply")) return ratio(a, b, unit, false);
     if (!strcmp(op, "divide")) return ratio(a, unit, b, false);
     if (!strcmp(op, "power")) return power(a, b);
-    bool ties_away = !strcmp(op, "round_away");
-    assert(ties_away || !strcmp(op, "round"));
     if (b < 0 || b > 18) return (result){0, "InvalidPlaces"};
     dec step = unit;
     while (b-- > 0) step /= 10;
+    dec remainder = a % step, truncated = a - remainder;
+    if (!strcmp(op, "truncate")) return ok(truncated);
+    if (!strcmp(op, "floor")) {
+        if (remainder >= 0) return ok(truncated);
+        return __builtin_sub_overflow(truncated, step, &n) ? overflow : ok(n);
+    }
+    if (!strcmp(op, "ceiling")) {
+        if (remainder <= 0) return ok(truncated);
+        return __builtin_add_overflow(truncated, step, &n) ? overflow : ok(n);
+    }
+    bool ties_away = !strcmp(op, "round_away");
+    assert(ties_away || !strcmp(op, "round"));
     result rounded = ratio(a, 1, step, ties_away);
     return __builtin_mul_overflow(rounded.value, step, &n) ? overflow : ok(n);
 }

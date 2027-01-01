@@ -23,7 +23,7 @@ module Dec exposing
 import Option exposing (Option(..))
 
 
-## The magnitude. Only the smallest `Dec` overflows. Use `Checked.abs`
+## The magnitude. Only the smallest `Dec` overflows. Use `Checked.abs_dec`
 ## to handle that case without stopping the program.
 ##
 ## ```
@@ -37,21 +37,30 @@ fun abs(n : Dec) : Dec =
         n
 
 
-## When exactly halfway, choose the neighbour with an even last digit
-## or the one farther from zero. Both modes choose the nearer neighbour
-## in all other cases.
+## `TiesToEven` and `TiesAwayFromZero` choose the nearest value. When
+## exactly halfway, choose the neighbour with an even last digit or the
+## one farther from zero, respectively.
+##
+## `Floor` rounds towards negative infinity, `Ceiling` towards positive
+## infinity and `Truncate` towards zero. Exact values stay unchanged.
 ##
 ## ```
 ## Dec.round(-2.5, ~places = 0, ~mode = Dec.TiesAwayFromZero) == -3.0
+## Dec.round(-1.21, ~places = 1, ~mode = Dec.Floor) == -1.3
+## Dec.round(1.21, ~places = 1, ~mode = Dec.Ceiling) == 1.3
+## Dec.round(-1.29, ~places = 1, ~mode = Dec.Truncate) == -1.2
 ## ```
 type Rounding =
     | TiesToEven
     | TiesAwayFromZero
+    | Floor
+    | Ceiling
+    | Truncate
 
 
 ## Round to `places` digits after the point. This rounds the value given,
 ## not the calculation that produced it. The program stops if `places` is
-## outside 0 through 18 or the rounded value overflows. `Checked.round`
+## outside 0 through 18 or the rounded value overflows. `Checked.round_dec`
 ## returns the error instead.
 ##
 ## ```

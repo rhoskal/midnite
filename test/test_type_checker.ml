@@ -1322,7 +1322,8 @@ let all_printed files =
 let standard_types =
   [
     "Dec.Rounding = TiesToEven as Dec.TiesToEven | TiesAwayFromZero as \
-     Dec.TiesAwayFromZero";
+     Dec.TiesAwayFromZero | Floor as Dec.Floor | Ceiling as Dec.Ceiling | \
+     Truncate as Dec.Truncate";
     "Option = Some as Some(a) | None as None";
     "Order.Order = Less as Order.Less | Equal as Order.Equal | Greater as \
      Order.Greater";
@@ -1796,6 +1797,57 @@ main = audit(False)|}
      Dec.to_string(n) else \"\""
     ()
 
+(* Vary how an unsolved type survives a definition and how deeply it is
+   used. A later use may agree or fail, but only an annotation on the
+   calculation itself may change its default. *)
+let test_nested_defaults () =
+  let carriers =
+    [
+      ( "pick = if True then fn (x) -> x else fn (x) -> x",
+        fun n -> "pick(" ^ n ^ ")" );
+      ("rule = Rule(apply = fn (x) -> x)", fun n -> "(rule.apply)(" ^ n ^ ")");
+      ( "rest = List.filter([], fn (_) -> True)",
+        fun n -> "List.sum((" ^ n ^ ") :: rest)" );
+      ( "empty = [] fun push(x) = x :: empty",
+        fun n -> "List.sum(push(" ^ n ^ "))" );
+    ]
+  in
+  let contexts =
+    [
+      Fun.id;
+      (fun e -> "let report = " ^ e ^ " in report");
+      (fun e -> "let fun report() = " ^ e ^ " in report()");
+      (fun e -> "let outer = let fun inner() = " ^ e ^ " in inner() in outer");
+    ]
+  in
+  let check (binding, use) context (expr, default, article) =
+    let program annotation printer =
+      let body =
+        Printf.sprintf
+          "let amount%s = %s in if False then %s.to_string(amount) else \"\""
+          annotation (use expr) printer
+      in
+      Printf.sprintf
+        "type Rule<a> = Rule(apply : (a) -> a)\nmain = let %s in %s" binding
+        (context body)
+    in
+    accepts "String" (program "" default) ();
+    accepts "String" (program " : Float" "Float") ();
+    hints
+      (Printf.sprintf
+         "`Float.to_string` takes a Float; for %s %s, use `%s.to_string(…)`"
+         article default default)
+      (program "" "Float") ()
+  in
+  List.iter
+    (fun carrier ->
+      List.iter
+        (fun context ->
+          List.iter (check carrier context)
+            [ ("2 ^ 53 + 1", "Int", "an"); ("1 / 3", "Dec", "a") ])
+        contexts)
+    carriers
+
 let () =
   run "Type checker tests"
     [
@@ -1803,6 +1855,113 @@ let () =
         [
           test_case "later uses cannot change a closed value" `Quick
             test_numeric_boundaries;
+          test_case "later uses cannot choose the type across nesting shapes"
+            `Quick test_nested_defaults;
+          test_case "a finished callback cannot defer a nested calculation"
+            `Quick
+            (hints
+               "`Float.to_string` takes a Float; for an Int, use \
+                `Int.to_string(…)`"
+               {|fun audit(debug : Bool) =
+    let
+        pick = if debug then fn (x) -> x else fn (x) -> x
+        report =
+            let
+                amount = pick(2 ^ 53 + 1)
+                bigger = amount > 2 ^ 53
+            in
+            Pair(bigger, if debug then Float.to_string(amount) else "")
+    in
+    report
+main = audit(False)|});
+          test_case "a nested quotient defaults to Dec before formatting" `Quick
+            (hints
+               "`Float.to_string` takes a Float; for a Dec, use \
+                `Dec.to_string(…)`"
+               {|main =
+    let
+        pick = if True then fn (x) -> x else fn (x) -> x
+        report = let ratio = pick(1 / 3) in Float.to_string(ratio)
+    in
+    report|});
+          test_case "a callback stored in a record cannot hide overflow" `Quick
+            (hints
+               "`Dec.to_string` takes a Dec; for an Int, use `Int.to_string(…)`"
+               {|type Rule<a> = Rule(apply : (a) -> a)
+main =
+    let
+        rule = Rule(apply = fn (x) -> x)
+        report =
+            let amount = (rule.apply)(4_000_000_000) * 4_000_000_000 in
+            Dec.to_string(amount)
+    in
+    report|});
+          test_case "a filtered empty list cannot defer its next element" `Quick
+            (rejects
+               "9:58: argument 2 of `List.map` must be a function of type \
+                `(Int) -> a`, but this is a function of type `(Float) -> \
+                String`"
+               {|fun audit(debug : Bool) =
+    let
+        none = List.filter([], fn (x) -> True)
+        report =
+            let
+                amounts = (2 ^ 53 + 1) :: none
+                bigger = List.any?(amounts, fn (a) -> a > 2 ^ 53)
+            in
+            Pair(bigger, if debug then List.map(amounts, Float.to_string) else [])
+    in
+    report
+main = audit(False)|});
+          test_case "a local function settles numbers at its own boundary"
+            `Quick
+            (hints
+               "`Float.to_string` takes a Float; for an Int, use \
+                `Int.to_string(…)`"
+               {|fun audit(debug : Bool) =
+    let
+        pick = if debug then fn (x) -> x else fn (x) -> x
+        fun bigger() = pick(2 ^ 53 + 1) > 2 ^ 53
+    in
+    Pair(bigger(), Float.to_string(pick(1)))
+main = audit(False)|});
+          test_case "a captured variable outlives its local function" `Quick
+            (hints
+               "`Float.to_string` takes a Float; for an Int, use \
+                `Int.to_string(…)`"
+               {|main =
+    let
+        empty = []
+        fun push(x) = x :: empty
+        fun report() =
+            let amount = List.sum(push(2 ^ 53 + 1)) in
+            Float.to_string(amount)
+    in
+    report()|});
+          test_case "a filtered parameter stays open across nested definitions"
+            `Quick
+            (has_type "total" "(List<Dec>) -> Dec"
+               {|fun total(xs) : Dec =
+    let
+        kept = List.filter(xs, fn (x) -> True)
+        fun report() = let n = List.sum(1 :: kept) in n
+    in
+    report()
+main = 0|});
+          test_case "a new callback owns its parameter at the same depth" `Quick
+            (accepts "List<Dec>"
+               {|main =
+    let
+        none = List.filter([], fn (x) -> True)
+        mapped = List.map(none, fn (y) -> let m = y + 1 in m + 0.25)
+    in
+    mapped|});
+          test_case "an empty sum has no number to default" `Quick
+            (hints "give `main` a type that implements `List.Summable`"
+               "main = List.sum([])");
+          test_case "an empty product has no number to default" `Quick
+            (hints "give `main` a type that implements `List.Multiplicative`"
+               "main = List.product([])");
           test_case "an annotation can choose Dec" `Quick
             (accepts "Dec" "main : Dec = 4_000_000_000 * 4_000_000_000");
           test_case "arithmetic follows the other operand" `Quick
@@ -1856,6 +2015,38 @@ let () =
                 -> 0 end");
           test_case "a hexadecimal literal follows its context" `Quick
             (accepts "Float" "main = 0x10 + 1.0f64");
+          test_case "whole literals can fit a Float even above 2^53" `Quick
+            (accepts "List<Float>"
+               "main : List<Float> = [9007199254740992, 9007199254740994, \
+                0x7fff_ffff_ffff_fc00, -9223372036854775808]");
+          test_case "a Float annotation cannot silently round whole digits"
+            `Quick
+            (rejects
+               "1:16: the whole number `9007199254740993` doesn't fit exactly \
+                in a Float"
+               "main : Float = 9_007_199_254_740_993");
+          test_case "show the rounded value even beyond the Int range" `Quick
+            (hints
+               "write `9223372036854775807f64` to round to \
+                `9223372036854775808`, or use `Int` or `Dec` to keep the exact \
+                value"
+               "main = Float.sqrt(9223372036854775807)");
+          test_case "a hexadecimal literal needs a decimal spelling for f64"
+            `Quick
+            (hints
+               "write `9007199254740993f64` to round to `9007199254740992`, or \
+                use `Int` or `Dec` to keep the exact value"
+               "main = [-0x20_0000_0000_0001, 0f64]");
+          test_case "check literal precision after a shared choice settles"
+            `Quick
+            (rejects
+               "2:17: the whole number `9007199254740993` doesn't fit exactly \
+                in a Float"
+               "fun add(x) : Float =\n\
+               \    let y = x + 9007199254740993 in y\n\
+                main = add(1)");
+          test_case "an explicit Float permits rounding" `Quick
+            (accepts "Float" "main = 9007199254740993f64 + 1");
           test_case "a point is decimal" `Quick
             (accepts "Dec" "main = 0x10 + 1.0");
           test_case "float arithmetic" `Quick
@@ -3738,9 +3929,62 @@ main = 0|});
                "2:15: argument 1 of `double` must be an Int, but this is a \
                 Float"
                "fun double(x) = x * 2\nmain = double(1.5f64)");
-          test_case "an inferred type keeps the conversion hint" `Quick
-            (hints float_to_int_hint
+          test_case "suggest an annotation for defaulted integer arithmetic"
+            `Quick
+            (hints
+               "`x` in `double` defaulted to `Int`; to calculate with `Float`, \
+                write `x : Float` in its definition"
                "fun double(x) = x * 2\nmain = double(1.5f64)");
+          test_case "a Dec argument should not be truncated to suit a default"
+            `Quick
+            (hints
+               "`x` in `double` defaulted to `Int`; to calculate with `Dec`, \
+                write `x : Dec` in its definition"
+               "fun double(x) = x + x\nmain = double(1.5)");
+          test_case "a callback can need a parameter annotation" `Quick
+            (hints
+               "`x` in `double` defaulted to `Int`; to calculate with `Dec`, \
+                write `x : Dec` in its definition"
+               "fun double(x) = x + x\nmain = List.map([1.5], double)");
+          test_case "a list element can default through List.sum" `Quick
+            (hints
+               "`xs` in `total` defaulted to `List<Int>`; to calculate with \
+                `Dec`, write `xs : List<Dec>` in its definition"
+               "fun total(xs) = List.sum(xs) + 1\nmain = total([1.5])");
+          test_case "a callback can default a list element across an import"
+            `Quick
+            (files_hint
+               "`xs` in `Math.half` defaulted to `List<Dec>`; to calculate \
+                with `Float`, write `~xs : List<Float>` in its definition"
+               [
+                 ( "Math.nite",
+                   "module Math exposing (half)\n\
+                    fun half(~xs) = List.sum(xs) / 2" );
+                 ( "main.nite",
+                   "import Math\nmain = List.map([[3f64]], Math.half)" );
+               ]);
+          test_case "a fixed callback parameter is not a numeric default" `Quick
+            (has_no_hint "fun half(x) = x div 2\nmain = List.map([1.5], half)");
+          test_case "a fixed list element type is not a numeric default" `Quick
+            (has_no_hint "fun half(xs) = List.sum(xs) div 2\nmain = half([1.5])");
+          test_case "a defaulted parameter keeps its label across an import"
+            `Quick
+            (files_hint
+               "`n` in `Math.half` defaulted to `Dec`; to calculate with \
+                `Float`, write `~n : Float` in its definition"
+               [
+                 ( "Math.nite",
+                   "module Math exposing (half)\nfun half(~n) = n / 2" );
+                 ("main.nite", "import Math\nmain = Math.half(~n = 3f64)");
+               ]);
+          test_case "a fixed operator is not a numeric default" `Quick
+            (hints float_to_int_hint
+               "fun half(x) = x div 2\nmain = half(1.5f64)");
+          test_case "a field can settle a parameter before defaulting" `Quick
+            (hints float_to_int_hint
+               "type Box = Box(n : Int)\n\
+                fun add(b, x) = b.n + x\n\
+                main = add(Box(n = 1), 1.5f64)");
           test_case "an inferred return type is checked where it is used" `Quick
             (rejects "2:17: `and` needs a Bool on each side, but this is an Int"
                "fun double(x) = x * 2\nmain = True and double(1)");

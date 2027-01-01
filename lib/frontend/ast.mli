@@ -32,9 +32,9 @@ type binary_op =
   | Add  (** [+] *)
   | Sub  (** [-] *)
   | Mul  (** [*] *)
-  | Div  (** [div]: [Int] division, rounded down *)
+  | Div  (** [/] on [Dec] or [Float] *)
+  | IntDiv  (** [div]: [Int] division, rounded down *)
   | Mod  (** [mod]: the remainder that goes with [div] *)
-  | Quotient  (** [/] on [Dec] or [Float] *)
   | Pow  (** [^] with an [Int] exponent *)
   | Eq  (** [==] *)
   | NotEq  (** [/=] *)
@@ -431,7 +431,7 @@ val unary_op_symbol : unary_op -> string
 (** [unary_op_symbol op] is the operator as written in source, e.g. ["not"]. *)
 
 val binary_op_symbol : binary_op -> string
-(** [binary_op_symbol op] is the operator as written in source, e.g. ["+."]. *)
+(** [binary_op_symbol op] is the operator as written in source, e.g. ["+"]. *)
 
 val decl_name : decl -> string located
 (** [decl_name decl] is the name a declaration introduces. *)

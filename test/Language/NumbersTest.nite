@@ -134,9 +134,9 @@ fun suspended_checked() =
     let
         fun total() =
             let
-                Ok(product) <- Checked.multiply(take(), take())
+                Ok(product) <- Checked.multiply_dec(take(), take())
             in
-            Checked.add(product, take())
+            Checked.add_dec(product, take())
 
         fun run() =
             handle total() with count = 0

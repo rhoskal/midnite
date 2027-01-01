@@ -9,8 +9,8 @@ type binary_op =
   | Sub
   | Mul
   | Div
+  | IntDiv
   | Mod
-  | Quotient
   | Pow
   | Eq
   | NotEq
@@ -247,9 +247,9 @@ let binary_op_symbol op =
   | Add -> "+"
   | Sub -> "-"
   | Mul -> "*"
-  | Div -> "div"
+  | Div -> "/"
+  | IntDiv -> "div"
   | Mod -> "mod"
-  | Quotient -> "/"
   | Pow -> "^"
   | Eq -> "=="
   | NotEq -> "/="

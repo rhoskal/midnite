@@ -215,14 +215,19 @@ let test_lint_entry () =
   let unsaved =
     [
       (shape, area "41" ^ "fun ignored(n) = True\n");
-      (main, caller ^ "fun positive(n) = n > 0\n");
+      (main, caller ^ "fun positive(n) = n > 0\nmask = 0x1Ff64\n");
     ]
   in
   let snapshot = analyze ~unsaved main in
   match Analysis.lint snapshot with
-  | Ok [ { rule = Predicate_suffix; diagnostic } ] ->
-      check_location snapshot "src/Main.nite:3:5" "positive" diagnostic.location
-  | _ -> fail "expected only the entry's predicate warning"
+  | Ok
+      [
+        { rule = Predicate_suffix; diagnostic };
+        { rule = Hex_float_suffix; diagnostic = hex };
+      ] ->
+      check_location snapshot "src/Main.nite:3:5" "positive" diagnostic.location;
+      check_location snapshot "src/Main.nite:4:8" "0x1Ff64" hex.location
+  | _ -> fail "expected only the entry's predicate and literal warnings"
 
 (* The same three spellings refer to different types, constructors and
    fields. The first read even precedes the pattern that settles its type. *)

@@ -17,11 +17,12 @@ let uses = function [] -> "" | names -> " uses " ^ String.concat ", " names
 type binder = { spelling : string; declared_by : string option }
 type supply = int ref
 type domain = Any | Number | Fractional
+type number_scope = { depth : int; mutable closed : bool }
 
 type parameter = {
   number : int;
   needs : need list;
-  default_at : (int * int) option;
+  default_at : number_scope option;
   domain : domain;
   rank : int;
 }
@@ -35,11 +36,13 @@ let parameter ?default_at ?(domain = Any) supply needs =
 
 (* An ordinary unknown, e.g. the element of [], doesn't delay a numeric
    choice. An enclosing parameter or calculation does, even through data
-   or a callback. The outermost such definition settles the choice. *)
+   or a callback. A variable can outlive that callback, though: once its
+   definition closes, it is an ordinary unknown again. *)
 let outer a b =
-  match (a, b) with
-  | None, depth | depth, None -> depth
-  | Some x, Some y -> Some (min x y)
+  let live = function Some { closed = true; _ } -> None | scope -> scope in
+  match (live a, live b) with
+  | None, scope | scope, None -> scope
+  | Some x, Some y -> if x.depth <= y.depth then a else b
 
 type t =
   | Int

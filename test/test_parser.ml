@@ -1179,6 +1179,12 @@ let () =
             (parses_as "(- -9223372036854775808)" "--9223372036854775808");
           test_case "a minus after a comparison" `Quick
             (parses_as "(< n -9223372036854775808)" "n<-0x8000000000000000");
+          test_case "a larger whole Dec needs a point even with an annotation"
+            `Quick
+            (hints "write `9223372036854775808.0` for an exact Dec"
+               "main : Dec = 9223372036854775808");
+          test_case "a prefixed magnitude cannot take a decimal point" `Quick
+            (has_no_hint "main = 0x8000_0000_0000_0000");
           test_case "a power suggests grouping the signed base" `Quick
             (hints
                "a power binds more tightly than `-`; write \
@@ -1188,7 +1194,8 @@ let () =
           test_case "one below the minimum" `Quick
             (fails_with
                "1:9: the integer `9223372036854775809` is too large; the \
-                largest Int is 9223372036854775807"
+                largest Int is 9223372036854775807; write \
+                `9223372036854775809.0` for an exact Dec"
                "main = -9223372036854775809");
           test_case "a larger magnitude in a negative pattern" `Quick
             (fails_with

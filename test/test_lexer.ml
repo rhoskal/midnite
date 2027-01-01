@@ -621,6 +621,25 @@ let test_decimal_literals () =
     (kinds
        "170141183460469231731.687303715884105728 \
         170141183460469231731.687303715884105729 1.0e-19 0.0000000000000000001");
+  let precision =
+    "a Dec has at most 18 fractional places; round the input before writing it"
+  in
+  let overflow =
+    "the largest Dec is 170141183460469231731.687303715884105727"
+  in
+  let alternative = "; for an approximate Float, add `f64`" in
+  check string "offer a Float for a tiny measurement"
+    ("`1.0e-19` is not a valid number: " ^ precision ^ alternative)
+    (error_message "1.0e-19");
+  check string "offer a Float above the decimal range"
+    ("the decimal `1.0e30` is too large; " ^ overflow ^ alternative)
+    (error_message "1.0e30");
+  check string "no suggestion if the Float would be zero"
+    ("`1.0e-400` is not a valid number: " ^ precision)
+    (error_message "1.0e-400");
+  check string "no suggestion if the Float would overflow"
+    ("the decimal `1.0e400` is too large; " ^ overflow)
+    (error_message "1.0e400");
   let huge = String.make 10_000 '9' in
   check (list string) "no exponent expansion"
     [ "Error"; "Error"; "Dec" ]
@@ -1167,12 +1186,21 @@ let test_integer_too_large () =
     (kinds "9223372036854775807");
   check string "too large even with a minus"
     "the integer `9223372036854775809` is too large; the largest Int is \
-     9223372036854775807"
+     9223372036854775807; write `9223372036854775809.0` for an exact Dec"
     (error_message "9223372036854775809");
   check string "too large even as an unsigned number"
     "the integer `18446744073709551616` is too large; the largest Int is \
+     9223372036854775807; write `18446744073709551616.0` for an exact Dec"
+    (error_message "18446744073709551616");
+  check string "preserve separators up to the largest whole Dec"
+    "the integer `170_141_183_460_469_231_731` is too large; the largest Int \
+     is 9223372036854775807; write `170_141_183_460_469_231_731.0` for an \
+     exact Dec"
+    (error_message "170_141_183_460_469_231_731");
+  check string "no decimal suggestion beyond the Dec range"
+    "the integer `170141183460469231732` is too large; the largest Int is \
      9223372036854775807"
-    (error_message "18446744073709551616")
+    (error_message "170141183460469231732")
 
 let test_min_int_magnitude () =
   List.iter
@@ -1378,6 +1406,9 @@ let test_hexadecimal_literals () =
     (ints "0xFF_FF 0x12_34_56");
   check (list int64) "an `e` is a digit, not an exponent" [ 483L; 14L ]
     (ints "0x1e3 0xe");
+  check (list int64) "f64 is three digits, not a suffix"
+    [ 130916L; 130916L; 3940L ]
+    (ints "0x1Ff64 0x1F_f64 0xf64");
   check (list int64) "the largest Int" [ Int64.max_int ]
     (ints "0x7FFFFFFFFFFFFFFF");
   check (list int64) "zeros in front do not make it too large" [ 1L ]

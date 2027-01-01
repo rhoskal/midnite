@@ -5,6 +5,7 @@ module Library.FloatTest exposing
     , exact_dec
     , exact_int
     , magnitudes
+    , powers
     , roots_and_logs
     )
 
@@ -63,6 +64,24 @@ fun magnitudes() =
       |> Float.close?(5, ~within = 1.0e-14f64)
     ]
     |> Test.equal(~expected = [True, True, True, True, True])
+
+
+fun powers() =
+    let
+        power = Float.power
+        infinity = Float.infinity
+    in
+    [ power(1, Float.nan) == 1
+    , power(Float.nan, -0f64) == 1
+    , power(1, infinity) == 1
+    , power(1, -infinity) == 1
+    , power(-1, infinity) == 1
+    , power(-1, -infinity) == 1
+    , Float.nan?(power(-1, Float.nan))
+    , Float.nan?(power(-1, 0.5f64))
+    , power(-0f64, -3) == -infinity
+    ]
+    |> Test.equal(~expected = [True, True, True, True, True, True, True, True, True])
 
 
 fun roots_and_logs() =

@@ -1,8 +1,8 @@
 type token_kind =
   | Int of int64
-  | MinIntMagnitude of string
+  | MinIntMagnitude of string * string option
   | Dec of Decimal.t
-  | MinDecMagnitude of string
+  | MinDecMagnitude of string * string option
   | Float of float
   | String of string
   | Char of Uchar.t

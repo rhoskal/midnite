@@ -47,7 +47,7 @@ fun magnitudes() =
     in
     Pair(
         List.map([low, -high, 0, high], Checked.abs_int),
-        List.map([smallest, -1.25, 0, 1.25], Checked.abs)
+        List.map([smallest, -1.25, 0, 1.25], Checked.abs_dec)
     )
     |> Test.equal(
         ~expected =
@@ -137,7 +137,7 @@ fun mixed_steps() =
             let
                 Ok(count) <- Checked.multiply_int(items, per_box)
             in
-            Checked.multiply(price, Int.to_dec(count))
+            Checked.multiply_dec(price, Int.to_dec(count))
     in
     Test.equal(
         [total(2, 3, 1.25), total(high, 2, 0.0), total(high, 1, 100.0)],

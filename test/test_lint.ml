@@ -13,7 +13,7 @@ let lint source =
     |> get
   in
   let program = get (Type_checker.check_program ~library files) in
-  Lint.check (List.hd (List.rev program.modules))
+  Lint.check ~source (List.hd (List.rev program.modules))
 
 let predicate name = ("predicate-suffix", name)
 let unused name = ("unused-parameter", name)
@@ -41,12 +41,37 @@ let library_findings library =
   let program = get (Docs.Reference.library_program ~library) in
   List.concat_map
     (fun (file : Type_checker.checked) ->
-      if file.standard then Lint.check file else [])
+      if file.standard then
+        Lint.check ~source:(List.assoc (Option.get file.name) library) file
+      else [])
     program.modules
 
 let () =
   run "Lint"
     [
+      ( "hex-float-suffix",
+        [
+          test_case "a suffix after hex digits is part of the value" `Quick
+            (fun () ->
+              match lint "main = 0x1Ff64" with
+              | [ { rule = Hex_float_suffix; diagnostic } ] ->
+                  check string "the number as read"
+                    "`0x1Ff64` is the hexadecimal spelling of `130916`; `f64` \
+                     is part of the number"
+                    diagnostic.message;
+                  check (option string) "unambiguous spellings"
+                    (Some
+                       "write `0x1F_f64` to keep all the digits, or `31f64` \
+                        for the Float value of `0x1F`")
+                    diagnostic.hint
+              | _ -> fail "expected one ambiguous literal");
+          test_case "only full tokens, not comments or strings" `Quick
+            (findings
+               [ ("hex-float-suffix", "0x1_2f64") ]
+               "main = Pair(\"0x1Ff64\", -(0x1_2f64)) # 0x2f64");
+          test_case "no preceding number or an explicit separator" `Quick
+            (findings [] "main = [0xf64, 0x1F_f64, 0x1FF64, 0x1Ff640, 31f64]");
+        ] );
       ( "predicate-suffix",
         [
           test_case "inferred, constrained, higher-order and recursive" `Quick

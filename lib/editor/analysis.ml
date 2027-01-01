@@ -184,8 +184,15 @@ let entries snapshot (program : Type_checker.program) =
         program.modules
 
 let lint snapshot =
+  let check (file : Type_checker.checked) =
+    let source =
+      Option.bind file.syntax (fun syntax ->
+          snapshot.source syntax.eof.filename)
+    in
+    Lint.check ?source file
+  in
   Result.map
-    (fun program -> List.concat_map Lint.check (entries snapshot program))
+    (fun program -> List.concat_map check (entries snapshot program))
     snapshot.result
 
 let assist ~sources ~library ~files ~unsaved ~path ~offset =

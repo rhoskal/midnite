@@ -38,10 +38,22 @@ Starting with `Int` gives `List<Int>`, then `List<List<Int>>` and so on.
 No finite set of specialisations covers arbitrary `n`. Passing an element
 comparison keeps that recursion possible without inspecting unknown values.
 
-**Why distinguish `-` and `-.` even for negation?** Allowing both types
-would *break* `fun before?(x, y) = -x < -y`: today the minus settles the
-type. The convenience spelling `-1.5` needs no such choice. Making the sign
-part of the literal instead would change `-2.0 ^. 2.0` from `-4.0` to `4.0`.
+**Why share arithmetic without making it generic?** `price * 3` works
+whether `price` is an `Int`, a `Dec` or a `Float`. That needn't turn
+`fun double(x) = x + x` into three different calculations chosen by its
+callers. With no other information it takes `Int`s, as does
+`fun before?(x, y) = -x < -y`. An annotation can choose otherwise. Only
+`/` rules out `Int` among the shared operators: `7 / 2` defaults to `Dec`,
+and `7 div 2` explicitly asks for integer division.
+
+**Where does context end?** In `fun next(x) : Dec = let n = x + 1 in n`,
+the type of `n` is also the type of the enclosing parameter. Settling it
+at the `let` would reject the function. But `amount = 2 ^ 53 + 1` needs
+nothing from outside. If a later `Float.to_string(amount)` could choose
+its arithmetic, adding a debug branch that never runs could change
+`amount > 2 ^ 53` from `True` to `False`. Passing the sum through a
+local value holding an identity function doesn't change that boundary.
+The value's type may still be unknown, but its definition is finished.
 
 ## Extending constraints
 
@@ -68,6 +80,13 @@ values, inheritance or a syntax for groups of methods. It doesn't decide
 how to parse JSON, or which representation a protocol should choose.
 Different wire formats for the same type still call for explicit functions
 or distinct wrappers.
+
+**Why two list constraints?** Distances can have a total without having a
+product that's a distance. A sequence of scale factors can have a natural
+product. `List.Summable` and `List.Multiplicative` each ask for one operation
+on a whole list, including the empty case. Neither grants arithmetic on the
+elements or a licence to regroup a calculation. A different starting value
+or a combination chosen at the call site belongs in `List.fold`.
 
 **Why restrict who can implement one?** An unrelated import mustn't change
 what an existing call means. Only the owners of the type and constraint
@@ -196,6 +215,21 @@ avoids a choice of representation at every generic comparison and callback.
 Truncation to 64 bits would silently introduce wrapping. The minimum integer
 also needs special care in source: its positive magnitude doesn't fit, but
 making `-` part of the token would change subtraction and power precedence.
+
+**Why a fixed decimal point?** `0.1` and `0.2` should add up to `0.3`
+without choosing a tolerance. Exact fractions would also do that, but
+repeatedly applying an interest rate could make a single balance take ever
+more space. With 18 places and 128 bits, every `Int` fits exactly. The cost
+is a rounding rule even for ordinary arithmetic: `1.0 / 3 * 3` falls one
+step short of one. Round each product and quotient once, nearest with ties
+to even, before checking the range. Choosing when to round to cents still
+belongs to the application.
+
+**Why mark a binary approximation?** A `Float` is binary64 even on a
+backend with wider registers. A literal without `f64` must keep the value
+of its digits. Even a whole number can lose a unit: `9007199254740993`
+would become `9007199254740992`. The next integer fits again, so a simple
+magnitude limit would reject useful exact values too.
 
 **Why scalar values?** Code units expose the backend: JavaScript orders
 `"\u{1F600}"` before `"\u{FF5E}"`, UTF-8 the other way round. Allowing half
@@ -328,8 +362,8 @@ of a hand-written parser. Layout didn't disambiguate anything in the trials.
   shorthand? Are parameters and record patterns where no shadowing costs too
   much? Real pipelines and callbacks are better tests than isolated calls.
 - **Portability.** Which tail calls should be guaranteed to run in constant
-  stack space? Is binary64 part of the language? Should any arithmetic traps
-  become values? The original aim was to emit native code directly rather
+  stack space? How closely should transcendental functions agree across
+  backends? The original aim was to emit native code directly rather
   than through LLVM. [Deploying one executable](compiler.md) leaves both
   options open. A second backend would also test what a user-declared
   foreign function can safely promise.

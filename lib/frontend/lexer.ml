@@ -223,21 +223,38 @@ type exponent = {
   has_point : bool;
 }
 
+let with_hint message = function
+  | None -> message
+  | Some hint -> message ^ "; " ^ hint
+
 (* Read every base as unsigned: [0u] for decimal, the source prefix for
    the others. OCaml returns a negative [int64] when the top bit is set.
    Of those only 2^63 can be used, and only after a prefix minus. *)
-let integer ~largest lexeme value =
+let integer ~base lexeme value =
   match value with
   | Some n when n >= 0L -> Token.Int n
   | _ ->
+      let largest, alternative =
+        match base with
+        | `Prefixed largest -> (largest, None)
+        | `Decimal ->
+            let mantissa = without_underscores lexeme ^ ".0" in
+            let alternative =
+              match Decimal.literal ~mantissa ~exponent:"" with
+              | Ok _ ->
+                  Some (Printf.sprintf "write `%s.0` for an exact Dec" lexeme)
+              | Error _ -> None
+            in
+            (Int64.to_string Int64.max_int, alternative)
+      in
       let message =
         Printf.sprintf "the integer `%s` is too large; the largest Int is %s"
           lexeme largest
       in
-      if value = Some Int64.min_int then Token.MinIntMagnitude message
-      else Token.Error message
+      if value = Some Int64.min_int then
+        Token.MinIntMagnitude (message, alternative)
+      else Token.Error (with_hint message alternative)
 
-let largest_int = Int64.to_string Int64.max_int
 let largest_float = "1.7976931348623157e308f64"
 let smallest_float = "5.0e-324f64"
 
@@ -328,24 +345,37 @@ let number lexer =
       in
       let fractional exponent =
         let mantissa = without_underscores mantissa in
-        if suffix = "f64" then
+        let as_float () =
           float_of
             (if exponent = "" then mantissa else mantissa ^ "e" ^ exponent)
+        in
+        if suffix = "f64" then as_float ()
         else
           match Decimal.literal ~mantissa ~exponent with
           | Ok n -> Token.Dec n
-          | Error Precision ->
-              invalid
-                "a Dec has at most 18 fractional places; round the input \
-                 before writing it"
-          | Error ((Overflow | Min_magnitude) as error) ->
-              let message =
-                Printf.sprintf
-                  "the decimal `%s` is too large; the largest Dec is %s" lexeme
-                  (Decimal.to_string Decimal.max_value)
+          | Error error -> (
+              let alternative =
+                match as_float () with
+                | Token.Float _ -> Some "for an approximate Float, add `f64`"
+                | _ -> None
               in
-              if error = Min_magnitude then Token.MinDecMagnitude message
-              else Token.Error message
+              match error with
+              | Precision ->
+                  invalid
+                    (with_hint
+                       "a Dec has at most 18 fractional places; round the \
+                        input before writing it"
+                       alternative)
+              | Overflow | Min_magnitude ->
+                  let message =
+                    Printf.sprintf
+                      "the decimal `%s` is too large; the largest Dec is %s"
+                      lexeme
+                      (Decimal.to_string Decimal.max_value)
+                  in
+                  if error = Min_magnitude then
+                    Token.MinDecMagnitude (message, alternative)
+                  else Token.Error (with_hint message alternative))
       in
       let well_formed =
         List.for_all well_formed_digits (String.split_on_char '.' mantissa)
@@ -359,7 +389,7 @@ let number lexer =
               invalid "underscores can only go between digits"
             else if has_point || suffix = "f64" then fractional ""
             else
-              integer ~largest:largest_int lexeme
+              integer ~base:`Decimal lexeme
                 (Int64.of_string_opt ("0u" ^ mantissa))
         | Some { letter; sign; power; has_point = point_in_power } ->
             let digits = without_underscores power in
@@ -496,7 +526,7 @@ let based_number lexer base =
                  base.digit_names)
         | None when not well_formed ->
             invalid "underscores can only go between digits"
-        | None -> integer ~largest:base.largest lexeme value)
+        | None -> integer ~base:(`Prefixed base.largest) lexeme value)
 
 (* A name or a keyword. One [?] can end a name, as in [empty?], and it is part
    of the token. What such a name can be the name of is for the parser to say:

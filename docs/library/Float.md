@@ -30,7 +30,7 @@ if the result is not a finite number in the `Int` range.
 - `nan`: Not a number. Use `Float.nan?` to test for it, not `==`.
 - `nan?`: Whether the value is `NaN`.
 - `pi`: The nearest `Float` to the ratio of a circle's circumference to its diameter.
-- `power`: A floating-point power, including fractional exponents. For an integer exponent use `^` instead.
+- `power`: A floating-point power, including fractional exponents. For an integer exponent use `^` instead. A zero exponent or a base of one gives one, even if the other input is `NaN`. A base of `-1` with either infinite exponent also gives one.
 - `round`: The nearest `Int`. Halves go away from zero.
 - `sin`: The sine of an angle in radians.
 - `sqrt`: The square root, keeping the sign of zero. A negative input gives `NaN`.
@@ -301,10 +301,13 @@ fun power(base : Float, ~exponent : Float) : Float
 ```
 
 A floating-point power, including fractional exponents. For an integer
-exponent use `^` instead.
+exponent use `^` instead. A zero exponent or a base of one gives one,
+even if the other input is `NaN`. A base of `-1` with either infinite
+exponent also gives one.
 
 ```
 Float.power(4.0f64, ~exponent = 0.5f64) == 2.0f64
+Float.power(1, ~exponent = Float.nan) == 1
 ```
 
 ## `round`

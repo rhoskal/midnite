@@ -199,10 +199,10 @@ let not_a_range =
    reads the token directly instead of asking for it here. *)
 let peek parser =
   match parser.current.kind with
-  | Token.Error message
-  | Token.MinIntMagnitude message
-  | Token.MinDecMagnitude message ->
-      Diagnostics.fail parser.current.location message
+  | Token.Error message -> Diagnostics.fail parser.current.location message
+  | Token.MinIntMagnitude (message, hint) | Token.MinDecMagnitude (message, hint)
+    ->
+      Diagnostics.fail parser.current.location ?hint message
   | Token.Dot ->
       Diagnostics.fail parser.current.location "unexpected character `.`"
   | Token.DotDot -> Diagnostics.fail parser.current.location not_a_range
@@ -505,9 +505,9 @@ let infix_operator (kind : Token.token_kind) =
   | Plus -> Some (Ast.Add, 17, 18)
   | Minus -> Some (Ast.Sub, 17, 18)
   | Times -> Some (Ast.Mul, 19, 20)
-  | Div -> Some (Ast.Div, 19, 20)
+  | Div -> Some (Ast.IntDiv, 19, 20)
   | Mod -> Some (Ast.Mod, 19, 20)
-  | Slash -> Some (Ast.Quotient, 19, 20)
+  | Slash -> Some (Ast.Div, 19, 20)
   | Power -> Some (Ast.Pow, 24, 23)
   | _ -> None
 
@@ -1450,7 +1450,7 @@ and parse_prefix parser : Ast.expr =
       ignore (advance parser);
       let next = after_minus parser in
       match next.kind with
-      | MinIntMagnitude message | MinDecMagnitude message ->
+      | MinIntMagnitude (message, _) | MinDecMagnitude (message, _) ->
           let name, literal =
             match next.kind with
             | MinDecMagnitude _ -> ("Dec", Ast.Dec Decimal.min_value)

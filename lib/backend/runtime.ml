@@ -1,15 +1,19 @@
 type helper =
   | In_range
   | Panic
+  | Arithmetic_value
+  | Int_check
   | Checked
   | Div
   | Mod
   | Power
   | Pow
-  | Float_pow
+  | Float_pow_int
+  | Float_power
   | Shift_count
   | To_int
   | Round
+  | Float_to_int
   | Float_to_dec
   | Float_to_string
   | Dec_scale
@@ -20,7 +24,6 @@ type helper =
   | Dec_power
   | Dec_round
   | Arithmetic_result
-  | Dec_value
   | Dec_to_int
   | Dec_to_string
   | Read_dec
@@ -81,10 +84,11 @@ type helper =
 
 let all =
   [
-    In_range; Panic; Checked; Div; Mod; Power; Pow; Float_pow; Shift_count;
-    To_int; Round; Float_to_dec; Float_to_string;
+    In_range; Panic; Arithmetic_value; Int_check; Checked; Div; Mod; Power; Pow;
+    Float_pow_int; Float_power; Shift_count;
+    To_int; Round; Float_to_int; Float_to_dec; Float_to_string;
     Dec_scale; Dec_check; Dec_ratio; Dec_multiply; Dec_divide; Dec_power;
-    Dec_round; Arithmetic_result; Dec_value; Dec_to_int; Dec_to_string; Read_dec;
+    Dec_round; Arithmetic_result; Dec_to_int; Dec_to_string; Read_dec;
     Equal_scalar; Equal_bytes; Equal_list; Equal_tail;
     Empty; Cons; List; Append; Bytes;
     Length; Offset; Show; Difference; Take; Drop; Split; Unescape; Space; Trim_start; Trim_end;
@@ -101,15 +105,19 @@ let name helper =
   match helper with
   | In_range -> "$in_range"
   | Panic -> "$panic"
+  | Arithmetic_value -> "$arithmetic_value"
+  | Int_check -> "$int_check"
   | Checked -> "$checked"
   | Div -> "$div"
   | Mod -> "$mod"
   | Power -> "$power"
   | Pow -> "$pow"
-  | Float_pow -> "$float_pow"
+  | Float_pow_int -> "$float_pow_int"
+  | Float_power -> "$float_power"
   | Shift_count -> "$shift_count"
   | To_int -> "$int"
   | Round -> "$round"
+  | Float_to_int -> "$float_to_int"
   | Float_to_dec -> "$float_to_dec"
   | Float_to_string -> "$float_to_string"
   | Dec_scale -> "$dec_scale"
@@ -120,7 +128,6 @@ let name helper =
   | Dec_power -> "$dec_power"
   | Dec_round -> "$dec_round"
   | Arithmetic_result -> "$arithmetic_result"
-  | Dec_value -> "$dec_value"
   | Dec_to_int -> "$dec_to_int"
   | Dec_to_string -> "$dec_to_string"
   | Read_dec -> "$read_dec"
@@ -181,11 +188,12 @@ let name helper =
 
 let requires helper =
   match helper with
-  | To_int | Is_int -> [ In_range ]
-  | Checked -> [ In_range; Panic ]
-  | Mod | Dec_value -> [ Panic ]
-  | Div -> [ Checked; Panic ]
-  | Pow -> [ Checked; Power; Panic ]
+  | Is_int | Int_check | Float_to_int -> [ In_range ]
+  | To_int -> [ In_range; Panic ]
+  | Arithmetic_value | Shift_count -> [ Panic ]
+  | Checked -> [ Int_check; Arithmetic_value ]
+  | Div -> [ Int_check ]
+  | Pow -> [ Int_check; Power ]
   | Round -> [ To_int ]
   | Dec_ratio | Read_dec | Float_to_dec -> [ Dec_check ]
   | Dec_multiply | Dec_divide -> [ Dec_scale; Dec_ratio ]
@@ -211,11 +219,11 @@ let requires helper =
   | Listen -> [ Host_request; List; Step ]
   | Env_get | File_kind | File_read | File_write | File_create | File_publish ->
       [ Host_request ]
-  | Host_request | Now | In_range | Panic | Power | Float_pow | Shift_count
-  | Float_to_string | Equal_scalar | Equal_bytes | Equal_list | Equal_tail
-  | Empty | Cons | Bytes | Length | Offset | Unescape | Space | Case_map
-  | Is_float | Compare | Perform | Step | Relation | Together | Race | Pause
-  | Delay | Line_reader ->
+  | Host_request | Now | In_range | Panic | Mod | Power | Float_pow_int
+  | Float_power | Float_to_string | Equal_scalar | Equal_bytes | Equal_list
+  | Equal_tail | Empty | Cons | Bytes | Length | Offset | Unescape | Space
+  | Case_map | Is_float | Compare | Perform | Step | Relation | Together | Race
+  | Pause | Delay | Line_reader ->
       []
 
 let source helper =
@@ -232,36 +240,39 @@ let source helper =
   throw new Error(at ? message + " at " + at : message);
 }
 |}
+  | Arithmetic_value ->
+      (* Each Int or Dec operation returns a bigint or a failure. Only the
+         caller decides between a panic and a Midnite Result. *)
+      {|function $arithmetic_value(answer, at) {
+  if (typeof answer !== "bigint") $panic(answer.message, at);
+  return answer;
+}
+|}
+  | Int_check ->
+      {|function $int_check(value) {
+  return $in_range(value) ? value : { error: "Overflow", message: "integer overflow" };
+}
+|}
   | Checked ->
-      {|function $checked(value, recover, at) {
-  if (!$in_range(value)) {
-    if (recover) return "Overflow";
-    $panic("integer overflow", at);
-  }
-  return value;
+      {|function $checked(value, at) {
+  return $arithmetic_value($int_check(value), at);
 }
 |}
   | Div ->
       (* A [bigint] division rounds towards zero. For a negative quotient
          with a fraction, rounding down takes one more step. *)
-      {|function $div(a, b, recover, at) {
-  if (b === 0n) {
-    if (recover) return "DivisionByZero";
-    $panic("division by zero", at);
-  }
+      {|function $div(a, b) {
+  if (b === 0n) return { error: "DivisionByZero", message: "division by zero" };
   const quotient = a / b;
   const down = (a < 0n) !== (b < 0n) && a % b !== 0n;
-  return $checked(down ? quotient - 1n : quotient, recover, at);
+  return $int_check(down ? quotient - 1n : quotient);
 }
 |}
   | Mod ->
       (* The remainder always fits, even when the quotient does not. Adjust
          JavaScript's remainder, which takes the sign of [a], to that of [b]. *)
-      {|function $mod(a, b, recover, at) {
-  if (b === 0n) {
-    if (recover) return "DivisionByZero";
-    $panic("mod by zero", at);
-  }
+      {|function $mod(a, b) {
+  if (b === 0n) return { error: "DivisionByZero", message: "mod by zero" };
   const remainder = a % b;
   if (remainder !== 0n && (remainder < 0n) !== (b < 0n)) {
     return remainder + b;
@@ -288,47 +299,53 @@ let source helper =
 }
 |}
   | Pow ->
-      {|function $pow(base, exponent, recover, at) {
-  if (exponent < 0n) {
-    if (recover) return "NegativeExponent";
-    $panic("negative exponent", at);
-  }
-  return $power(base, exponent, 1n, (a, b) => $checked(a * b, recover, at));
+      {|function $pow(base, exponent) {
+  if (exponent < 0n) return { error: "NegativeExponent", message: "negative exponent" };
+  return $power(base, exponent, 1n, (a, b) => $int_check(a * b));
 }
 |}
-  | Float_pow ->
+  | Float_pow_int ->
       (* A binary64 exponent loses the low bit of a large odd Int. Keep
          the sign decision exact, including for negative zero. *)
-      {|function $float_pow(base, exponent) {
+      {|function $float_pow_int(base, exponent) {
   const magnitude = Math.abs(base) ** Number(exponent);
   const negative = base < 0 || Object.is(base, -0);
   return negative && (exponent & 1n) !== 0n ? -magnitude : magnitude;
 }
 |}
+  | Float_power ->
+      (* Unlike IEEE pow, JavaScript gives NaN for 1 ** NaN and for
+         either sign of one raised to either infinity. *)
+      {|function $float_power(base, exponent) {
+  if (base === 1 || (base === -1 && Math.abs(exponent) === Infinity)) return 1;
+  return base ** exponent;
+}
+|}
   | Shift_count ->
       (* Check before shifting: a negative count reverses a JavaScript shift,
          and a large left shift would try to build a huge [bigint]. *)
-      {|function $shift_count(count) {
+      {|function $shift_count(count, at) {
   if (count < 0n || count > 63n) {
-    throw new Error("shift count must be between 0 and 63");
+    $panic("shift count must be between 0 and 63", at);
   }
   return count;
 }
 |}
   | To_int ->
-      {|function $int(value, some, none) {
-  if (!Number.isInteger(value) || !$in_range(value)) {
-    if (some) return none;
-    throw new Error("cannot convert " + value + " to an Int");
-  }
-  const n = BigInt(value);
-  return some ? some(n) : n;
+      {|function $int(value, at) {
+  if (!$in_range(value)) $panic("cannot convert " + value + " to an Int", at);
+  return BigInt(value);
 }
 |}
   | Round ->
       (* [Math.round] rounds halves up, so [-2.5] would become [-2]. *)
-      {|function $round(value) {
-  return $int(value < 0 ? -Math.round(-value) : Math.round(value));
+      {|function $round(value, at) {
+  return $int(value < 0 ? -Math.round(-value) : Math.round(value), at);
+}
+|}
+  | Float_to_int ->
+      {|function $float_to_int(value, some, none) {
+  return Number.isInteger(value) && $in_range(value) ? some(BigInt(value)) : none;
 }
 |}
   | Float_to_dec ->
@@ -356,24 +373,30 @@ let source helper =
   | Dec_scale -> {|const $dec_scale = 1000000000000000000n;
 |}
   | Dec_check ->
-      (* Internally one operation returns either a signed count of ticks or
-         an error tag. Only the caller decides how to report the failure. *)
       {|const $dec_limit = 1n << 127n;
 function $dec_check(n) {
-  return -$dec_limit <= n && n < $dec_limit ? n : "Overflow";
+  if (-$dec_limit <= n && n < $dec_limit) return n;
+  return { error: "Overflow", message: "decimal overflow" };
 }
 |}
   | Dec_ratio ->
       (* Form the full numerator before rounding. Take magnitudes in the
          wider representation: even the smallest Dec can be negated here. *)
-      {|function $dec_ratio(n, d, tiesAway = false) {
-  if (d === 0n) return "DivisionByZero";
+      {|function $dec_ratio(n, d, mode = "TiesToEven") {
+  if (d === 0n) return { error: "DivisionByZero", message: "division by zero" };
   const negative = (n < 0n) !== (d < 0n);
   if (n < 0n) n = -n;
   if (d < 0n) d = -d;
   let q = n / d;
-  const twice = (n % d) * 2n;
-  if (twice > d || (twice === d && (tiesAway || q % 2n !== 0n))) q++;
+  const r = n % d;
+  if (mode === "Floor") {
+    if (negative && r !== 0n) q++;
+  } else if (mode === "Ceiling") {
+    if (!negative && r !== 0n) q++;
+  } else if (mode !== "Truncate") {
+    const twice = r * 2n;
+    if (twice > d || (twice === d && (mode === "TiesAwayFromZero" || q % 2n !== 0n))) q++;
+  }
   return $dec_check(negative ? -q : q);
 }
 |}
@@ -401,9 +424,11 @@ function $dec_check(n) {
       (* The number of steps always fits. Rounding outwards to a multiple
          of the step can cross either endpoint. *)
       {|function $dec_round(n, places, mode) {
-  if (places < 0n || places > 18n) return "InvalidPlaces";
+  if (places < 0n || places > 18n) {
+    return { error: "InvalidPlaces", message: "decimal places must be between 0 and 18" };
+  }
   const step = 10n ** (18n - places);
-  const count = $dec_ratio(n, step, mode.$ === "TiesAwayFromZero");
+  const count = $dec_ratio(n, step, mode.$);
   return $dec_check(count * step);
 }
 |}
@@ -411,15 +436,7 @@ function $dec_check(n) {
       {|function $arithmetic_result(answer) {
   return typeof answer === "bigint"
     ? { $: "Ok", $0: answer }
-    : { $: "Err", $0: { $: answer } };
-}
-|}
-  | Dec_value ->
-      {|function $dec_value(answer, at) {
-  if (answer === "Overflow") $panic("decimal overflow", at);
-  if (answer === "DivisionByZero") $panic("division by zero", at);
-  if (answer === "InvalidPlaces") $panic("decimal places must be between 0 and 18", at);
-  return answer;
+    : { $: "Err", $0: { $: answer.error } };
 }
 |}
   | Dec_to_int ->

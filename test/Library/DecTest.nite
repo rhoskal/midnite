@@ -153,9 +153,9 @@ fun thirds() =
     let
         fun calculate() =
             let
-                Ok(third) <- Checked.divide(Int.to_dec(1), Int.to_dec(3))
+                Ok(third) <- Checked.divide_dec(Int.to_dec(1), Int.to_dec(3))
             in
-            Checked.multiply(third, Int.to_dec(3000000000))
+            Checked.multiply_dec(third, Int.to_dec(3000000000))
     in
     calculate()
     |> Result.map(Dec.to_string)
@@ -171,11 +171,11 @@ fun power_order() =
                         Ok(amount)
                     else
                         let
-                            Ok(next) <- Checked.multiply(amount, rate)
+                            Ok(next) <- Checked.multiply_dec(amount, rate)
                         in
                         daily(remaining - 1, next)
 
-                Ok(power) <- Checked.power(rate, ~exponent = 10950)
+                Ok(power) <- Checked.power_dec(rate, ~exponent = 10950)
                 Ok(repeated) <- daily(10950, Int.to_dec(1))
             in
             Ok(Pair(Dec.to_string(power), Dec.to_string(repeated)))
@@ -216,26 +216,30 @@ fun monthly_interest() =
 
 fun rounding_modes() =
     let
-        fun both(n) =
-            let
-                fun cents(mode) =
-                    Dec.round(n, ~places = 2, ~mode)
-                    |> Dec.to_string()
-            in
-            Pair(cents(Dec.TiesToEven), cents(Dec.TiesAwayFromZero))
+        modes =
+            [Dec.TiesToEven, Dec.TiesAwayFromZero, Dec.Floor, Dec.Ceiling, Dec.Truncate]
+
+        fun cents(n) =
+            List.map(modes, fn (mode) -> Dec.round(n, ~places = 2, ~mode))
     in
-    String.to_dec("-0.005")
-    |> Option.map(both)
-    |> Test.equal(~expected = Some(Pair("0.0", "-0.01")))
+    Table.examples(
+        [ Pair(-0.005, [0.0, -0.01, -0.01, 0, 0])
+        , Pair(0.005, [0.0, 0.01, 0, 0.01, 0])
+        , Pair(-1.239, [-1.24, -1.24, -1.24, -1.23, -1.23])
+        , Pair(1.231, [1.23, 1.23, 1.23, 1.24, 1.23])
+        , Pair(-1.23, [-1.23, -1.23, -1.23, -1.23, -1.23])
+        ],
+        cents
+    )
 
 
 fun overflow_is_local() =
     let
         fun row(price) =
             let
-                Ok(items) <- Checked.multiply(price, Int.to_dec(2))
+                Ok(items) <- Checked.multiply_dec(price, Int.to_dec(2))
             in
-            Checked.subtract(items, price)
+            Checked.subtract_dec(items, price)
 
         fun import_rows(large) =
             List.map([large, Int.to_dec(7)], row)
@@ -249,11 +253,11 @@ fun invoice() =
     let
         fun total(price, after_discount, with_tax) =
             let
-                Ok(items) <- Checked.multiply(price, Int.to_dec(3))
-                Ok(discounted) <- Checked.multiply(items, after_discount)
-                Ok(gross) <- Checked.multiply(discounted, with_tax)
+                Ok(items) <- Checked.multiply_dec(price, Int.to_dec(3))
+                Ok(discounted) <- Checked.multiply_dec(items, after_discount)
+                Ok(gross) <- Checked.multiply_dec(discounted, with_tax)
             in
-            Checked.round(gross, ~places = 2, ~mode = Dec.TiesToEven)
+            Checked.round_dec(gross, ~places = 2, ~mode = Dec.TiesToEven)
 
         fun split(amount) =
             let

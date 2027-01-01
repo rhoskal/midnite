@@ -11,16 +11,17 @@
     token carrying a message, and lexing continues after it.
 
     Whole numbers including [0b101], [0o17] and [0x1F] are [Int] tokens. A point
-    gives a [Dec], read exactly. An explicit [f64] suffix gives a [Float], as in
-    [2f64] and [1.5e-3f64]. The magnitudes of the smallest [Int] and [Dec] have
-    their own tokens for the parser to recognise. A number with a mistake in it
-    is one error token: a digit outside its base, letters right after it, an
-    underscore that is not between two digits, an [Int] that is too large, a
-    [Dec] that doesn't fit exactly, or a [Float] that is beyond the largest one
-    or too small to tell from zero. So is a number with an uppercase prefix or a
-    point after a prefix, as in [0B101], [0O17], [0X1F] and [0x1.8], and an
-    exponent as the language does not write it, [1e3], [1.0E3], [1.0e+3] and
-    [1.0e], each with what to write instead.
+    gives a [Dec], read exactly. A base-ten [f64] suffix gives a [Float], as in
+    [2f64] and [1.5e-3f64]. In hexadecimal, [f64] is three more digits. The
+    magnitudes of the smallest [Int] and [Dec] have their own tokens for the
+    parser to recognise. A number with a mistake in it is one error token: a
+    digit outside its base, letters right after it, an underscore that is not
+    between two digits, an [Int] that is too large, a [Dec] that doesn't fit
+    exactly, or a [Float] that is beyond the largest one or too small to tell
+    from zero. So is a number with an uppercase prefix or a point after a
+    prefix, as in [0B101], [0O17], [0X1F] and [0x1.8], and an exponent as the
+    language does not write it, [1e3], [1.0E3], [1.0e+3] and [1.0e], each with
+    what to write instead.
 
     A string literal is one token that holds the text its escapes stand for. In
     a multiline string the lexer removes the indentation of the closing triple

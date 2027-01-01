@@ -168,6 +168,20 @@ Float whose rounded value an Int cannot hold.
   cannot convert NaN to an Int
   cannot convert 1e+300 to an Int
 
+`run` also points to the failing conversion, including a conversion passed
+as a function.
+
+  $ echo 'main = Float.round(Float.nan)' > rounding.nite
+  $ midnite run rounding.nite
+  runtime error: cannot convert NaN to an Int at rounding.nite:1:8
+  midnite: the program exited with code 1
+  [123]
+  $ echo 'main = List.map([1.0e300f64], Float.floor)' > rounding.nite
+  $ midnite run rounding.nite
+  runtime error: cannot convert 1e+300 to an Int at rounding.nite:1:31
+  midnite: the program exited with code 1
+  [123]
+
 A plain JavaScript callback sees the same calls as the handlers in
 Language.EvaluationTest. The caller doesn't supply any handlers itself.
 

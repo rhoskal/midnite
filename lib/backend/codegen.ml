@@ -232,30 +232,22 @@ let float_literal value =
     in
     shortest 1
 
-(* Check at the operation itself: a later calculation might bring an
-   overflowing intermediate back into range. Multiplication, division and
-   powers of Dec also need to restore the scale. *)
-let int_operation context at wanted args =
+let located wanted (context, at) args =
   let args =
-    if context.locations then
-      args @ [ Js.Bool false; Js.String (Location.to_string at) ]
+    if context.locations then args @ [ Js.String (Location.to_string at) ]
     else args
   in
   Js.Call (helper context wanted, args)
 
-let dec_value context at value =
-  let args =
-    if context.locations then [ value; Js.String (Location.to_string at) ]
-    else [ value ]
-  in
-  Js.Call (helper context Runtime.Dec_value, args)
-
+(* Check at the operation itself: a later calculation might bring an
+   overflowing intermediate back into range. *)
 let checked context (expr : Ast.expr) value =
+  let site = (context, expr.location) in
   match Core.type_of context.core expr with
-  | Int -> int_operation context expr.location Checked [ value ]
+  | Int -> located Checked site [ value ]
   | Dec ->
-      dec_value context expr.location
-        (Js.Call (helper context Runtime.Dec_check, [ value ]))
+      located Arithmetic_value site
+        [ Js.Call (helper context Runtime.Dec_check, [ value ]) ]
   | Float -> value
   | _ -> invalid_arg "Codegen: arithmetic on a non-number"
 
@@ -263,19 +255,22 @@ let binary context expr (op : Ast.binary_op) left right =
   let typ = Core.type_of context.core expr in
   let operator op = Js.Binary (op, left, right) in
   let call wanted = Js.Call (helper context wanted, [ left; right ]) in
+  let arithmetic wanted =
+    located Arithmetic_value (context, expr.location) [ call wanted ]
+  in
   match op with
   | Add -> checked context expr (operator Add)
   | Sub -> checked context expr (operator Subtract)
-  | Mul when typ = Dec -> dec_value context expr.location (call Dec_multiply)
+  | Mul when typ = Dec -> arithmetic Dec_multiply
   | Mul -> checked context expr (operator Multiply)
-  | Quotient when typ = Dec -> dec_value context expr.location (call Dec_divide)
-  | Quotient -> operator Divide
+  | Div when typ = Dec -> arithmetic Dec_divide
+  | Div -> operator Divide
   | Concat -> operator Add
-  | Div -> int_operation context expr.location Div [ left; right ]
-  | Mod -> int_operation context expr.location Mod [ left; right ]
-  | Pow when typ = Dec -> dec_value context expr.location (call Dec_power)
-  | Pow when typ = Float -> call Float_pow
-  | Pow -> int_operation context expr.location Pow [ left; right ]
+  | IntDiv -> arithmetic Div
+  | Mod -> arithmetic Mod
+  | Pow when typ = Dec -> arithmetic Dec_power
+  | Pow when typ = Float -> call Float_pow_int
+  | Pow -> arithmetic Pow
   | Eq -> operator StrictEqual
   | NotEq -> operator StrictNotEqual
   | Lt -> operator Less
@@ -301,7 +296,7 @@ let foreign_calls :
     | _ -> invalid_arg "Codegen: a bitwise binary operation takes two arguments"
   in
   let shift move context = function
-    | [ n; by ] -> move n (Js.Call (helper context Runtime.Shift_count, [ by ]))
+    | [ n; by ] -> move n (located Shift_count context [ by ])
     | _ -> invalid_arg "Codegen: a shift takes two arguments"
   in
   let bits method_name n =
@@ -312,7 +307,7 @@ let foreign_calls :
     Js.Call (Js.Member (Js.Ident "Math", name), arguments)
   in
   let whole name context arguments =
-    Js.Call (helper context Runtime.To_int, [ math name context arguments ])
+    located To_int context [ math name context arguments ]
   in
   (* JavaScript looks for one String in another by UTF-16 units, and finds it
      where it would be found by characters. A String of Midnite never holds
@@ -329,15 +324,12 @@ let foreign_calls :
   let result operation context arguments =
     runtime Arithmetic_result context [ operation context arguments ]
   in
-  let recover wanted context arguments =
-    runtime wanted context (arguments @ [ Js.Bool true ])
-  in
   let binary check op context = function
-    | [ a; b ] -> check context [ Js.Binary (op, a, b) ]
+    | [ a; b ] -> runtime check context [ Js.Binary (op, a, b) ]
     | _ -> invalid_arg "Codegen: a binary operation takes two arguments"
   in
   let negate check context = function
-    | [ n ] -> check context [ Js.Unary (Negate, n) ]
+    | [ n ] -> runtime check context [ Js.Unary (Negate, n) ]
     | _ -> invalid_arg "Codegen: negation takes one argument"
   in
   (* Foreign calls are inlined into their callers. Only private primitives of
@@ -398,22 +390,22 @@ let foreign_calls :
         convert "Number" context [ runtime Dec_to_string context arguments ] );
     ("Dec.to_string", runtime Dec_to_string);
     ( "Dec.round",
-      fun ((context, at) as site) args ->
-        dec_value context at (runtime Dec_round site args) );
-    ("Checked.add", result (binary (runtime Dec_check) Add));
-    ("Checked.subtract", result (binary (runtime Dec_check) Subtract));
-    ("Checked.negate", result (negate (runtime Dec_check)));
-    ("Checked.multiply", result (runtime Dec_multiply));
-    ("Checked.divide", result (runtime Dec_divide));
-    ("Checked.power", result (runtime Dec_power));
-    ("Checked.round", result (runtime Dec_round));
-    ("Checked.add_int", result (binary (recover Checked) Add));
-    ("Checked.subtract_int", result (binary (recover Checked) Subtract));
-    ("Checked.negate_int", result (negate (recover Checked)));
-    ("Checked.multiply_int", result (binary (recover Checked) Multiply));
-    ("Checked.divide_int", result (recover Div));
-    ("Checked.remainder_int", result (recover Mod));
-    ("Checked.power_int", result (recover Pow));
+      fun site args ->
+        located Arithmetic_value site [ runtime Dec_round site args ] );
+    ("Checked.add_dec", result (binary Dec_check Add));
+    ("Checked.subtract_dec", result (binary Dec_check Subtract));
+    ("Checked.negate_dec", result (negate Dec_check));
+    ("Checked.multiply_dec", result (runtime Dec_multiply));
+    ("Checked.divide_dec", result (runtime Dec_divide));
+    ("Checked.power_dec", result (runtime Dec_power));
+    ("Checked.round_dec", result (runtime Dec_round));
+    ("Checked.add_int", result (binary Int_check Add));
+    ("Checked.subtract_int", result (binary Int_check Subtract));
+    ("Checked.negate_int", result (negate Int_check));
+    ("Checked.multiply_int", result (binary Int_check Multiply));
+    ("Checked.divide_int", result (runtime Div));
+    ("Checked.remainder_int", result (runtime Mod));
+    ("Checked.power_int", result (runtime Pow));
     ("Int.to_float", convert "Number");
     ("Int.to_string", convert "String");
     (* [Int.to_char] checks the scalar value before calling [as_char]. *)
@@ -436,13 +428,10 @@ let foreign_calls :
     ("Float.acos", math "acos");
     ("Float.atan", math "atan");
     ("Float.atan2", math "atan2");
-    ( "Float.power",
-      fun _ -> function
-        | [ base; exponent ] -> Js.Binary (Exponent, base, exponent)
-        | _ -> invalid_arg "Codegen: Float.power takes two arguments" );
-    ("Float.whole", runtime To_int);
+    ("Float.power", runtime Float_power);
+    ("Float.whole", runtime Float_to_int);
     ("Float.decimal", runtime Float_to_dec);
-    ("Float.round", runtime Round);
+    ("Float.round", located Round);
     ("Float.floor", whole "floor");
     ("Float.ceiling", whole "ceil");
     ("Float.truncate", whole "trunc");

@@ -19,10 +19,15 @@ type helper =
       (** [$in_range(value)]: whether a [bigint] or a whole [number] is between
           the smallest and largest [Int], inclusive. *)
   | Panic  (** Raise a runtime error, with a source location if supplied. *)
+  | Arithmetic_value
+      (** Return the [bigint] result of an [Int] or [Dec] operation or panic at
+          the optional source location. [Arithmetic_result] handles the same
+          failures as values. *)
+  | Int_check
+      (** Return an [Int] if in range or an arithmetic failure with an error tag
+          and a message. *)
   | Checked
-      (** [$checked(value)]: a [bigint] result, failing on overflow. This and
-          [Div], [Mod] and [Pow] accept a [recover] flag to return the error tag
-          instead of throwing, and an optional source location. *)
+      (** [$checked(value, at)]: [Int_check] followed by [Arithmetic_value]. *)
   | Div
       (** [$div(a, b)]: [Int] division rounded down; fails on zero or overflow.
       *)
@@ -32,17 +37,21 @@ type helper =
           multiplication, shared by [Int] and [Dec]. *)
   | Pow
       (** [$pow(base, exponent)]: fails on a negative exponent or overflow. *)
-  | Float_pow
+  | Float_pow_int
       (** A [Float] base raised to an [Int], preserving the exponent's parity.
       *)
+  | Float_power
+      (** [Float.power], with the IEEE special cases for [NaN] and infinity. *)
   | Shift_count
-      (** [$shift_count(count)]: the count for a shift, failing unless it is
-          between 0 and 63 inclusive. *)
+      (** [$shift_count(count, at)]: the count for a shift, failing at the
+          optional source location unless it is between 0 and 63 inclusive. *)
   | To_int
-      (** [$int(value)]: a whole [Float] as an [Int]; fails for a fraction,
-          [NaN], an infinity, or a value outside the range of an [Int]. Pass
-          [some] and [none] to return an option instead of failing. *)
-  | Round  (** [$round(value)]: the nearest [Int], halves away from zero. *)
+      (** Convert an already rounded [Float] to an [Int]; panic at the optional
+          source location for [NaN], an infinity or a value outside the range.
+      *)
+  | Round  (** [$round(value, at)]: the nearest [Int], halves away from zero. *)
+  | Float_to_int
+      (** Return the exact [Int] or the supplied failure, without rounding. *)
   | Float_to_dec
       (** Return the exact [Dec] or the supplied failure, without rounding. *)
   | Float_to_string
@@ -51,15 +60,14 @@ type helper =
   | Dec_scale  (** Ticks in one whole unit. *)
   | Dec_check  (** A count of ticks if it fits a Dec, otherwise [Overflow]. *)
   | Dec_ratio
-      (** Round an integer ratio once to whole ticks, then check the range. Ties
-          go to even unless explicitly directed away from zero. *)
+      (** Round an integer ratio once to whole ticks, then check the range.
+          Defaults to nearest with ties to even. *)
   | Dec_multiply  (** Full product rescaled once. *)
   | Dec_divide  (** Scaled quotient, or [DivisionByZero] for a zero divisor. *)
   | Dec_power  (** Checked repeated squaring from the low bit. *)
   | Dec_round  (** Round to the given number of decimal places and mode. *)
   | Arithmetic_result
       (** Return [Ok] or [Err] for an [Int] or [Dec] operation. *)
-  | Dec_value  (** Return its value or panic at a failure. *)
   | Dec_to_int
       (** Return a whole [Int] or the supplied failure, never round. *)
   | Dec_to_string  (** Write a decimal point and at least one digit after it. *)

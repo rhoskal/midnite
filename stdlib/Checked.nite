@@ -1,33 +1,33 @@
 ## Decimal and integer arithmetic with failures as values.
 ##
-## Write `import Checked`. Names ending in `_int` calculate with `Int`s.
-## The others calculate with `Dec`s. Join steps with `<-` to stop at the
-## first error. A failure in an argument is not caught by the call.
+## Write `import Checked`. Choose `_dec` for `Dec` arithmetic or `_int`
+## for `Int` arithmetic. Join steps with `<-` to stop at the first error.
+## A failure in an argument is not caught by the call.
 ##
 ## ```
 ## (let
-##    Ok(items) <- Checked.multiply(19.99, 3)
-##  in Checked.add(items, 4.0)) == Ok(63.97)
+##    Ok(items) <- Checked.multiply_dec(19.99, 3)
+##  in Checked.add_dec(items, 4.0)) == Ok(63.97)
 ## ```
 module Checked exposing
     ( Error(..)
-    , abs
+    , abs_dec
     , abs_int
-    , add
+    , add_dec
     , add_int
-    , divide
+    , divide_dec
     , divide_int
     , gcd_int
     , lcm_int
-    , multiply
+    , multiply_dec
     , multiply_int
-    , negate
+    , negate_dec
     , negate_int
-    , power
+    , power_dec
     , power_int
     , remainder_int
-    , round
-    , subtract
+    , round_dec
+    , subtract_dec
     , subtract_int
     )
 
@@ -40,7 +40,7 @@ import Result exposing (Result(..))
 ## 18. Rounding itself is not a failure, even when the answer rounds to zero.
 ##
 ## ```
-## Checked.power(0.0, ~exponent = -1) == Err(Checked.DivisionByZero)
+## Checked.power_dec(0.0, ~exponent = -1) == Err(Checked.DivisionByZero)
 ## ```
 type Error =
     | Overflow
@@ -52,35 +52,35 @@ type Error =
 ## The exact sum, if it fits.
 ##
 ## ```
-## Checked.add(0.1, 0.2) == Ok(0.3)
+## Checked.add_dec(0.1, 0.2) == Ok(0.3)
 ## ```
-foreign fun add(left : Dec, right : Dec) : Result<Dec, Error>
+foreign fun add_dec(left : Dec, right : Dec) : Result<Dec, Error>
 
 
 ## The exact difference, if it fits.
 ##
 ## ```
-## Checked.subtract(2.0, 7.0) == Ok(-5.0)
+## Checked.subtract_dec(2.0, 7.0) == Ok(-5.0)
 ## ```
-foreign fun subtract(left : Dec, right : Dec) : Result<Dec, Error>
+foreign fun subtract_dec(left : Dec, right : Dec) : Result<Dec, Error>
 
 
 ## Reverse the sign. Only the smallest `Dec` overflows.
 ##
 ## ```
-## Checked.negate(-7.0) == Ok(7.0)
+## Checked.negate_dec(-7.0) == Ok(7.0)
 ## ```
-foreign fun negate(n : Dec) : Result<Dec, Error>
+foreign fun negate_dec(n : Dec) : Result<Dec, Error>
 
 
 ## Like `Dec.abs`, but return the error for the smallest `Dec`.
 ##
 ## ```
-## Checked.abs(-170141183460469231731.687303715884105728) == Err(Checked.Overflow)
+## Checked.abs_dec(-170141183460469231731.687303715884105728) == Err(Checked.Overflow)
 ## ```
-fun abs(n : Dec) : Result<Dec, Error> =
+fun abs_dec(n : Dec) : Result<Dec, Error> =
     if n < 0 then
-        negate(n)
+        negate_dec(n)
     else
         Ok(n)
 
@@ -89,18 +89,20 @@ fun abs(n : Dec) : Result<Dec, Error> =
 ## Only the rounded product needs to fit.
 ##
 ## ```
-## Checked.multiply(100.0, 2) == Ok(200.0)
+## Checked.multiply_dec(100.0, 2) == Ok(200.0)
+## Checked.multiply_dec(4_000_000_000, 4_000_000_000) == Ok(16000000000000000000.0)
+## Checked.multiply_int(4_000_000_000, 4_000_000_000) == Err(Checked.Overflow)
 ## ```
-foreign fun multiply(left : Dec, right : Dec) : Result<Dec, Error>
+foreign fun multiply_dec(left : Dec, right : Dec) : Result<Dec, Error>
 
 
 ## Divide, rounding once to 18 decimal places, nearest with ties to even.
 ##
 ## ```
-## Checked.divide(1.0, 3) == Ok(0.333333333333333333)
-## Checked.divide(1.0, 0) == Err(Checked.DivisionByZero)
+## Checked.divide_dec(1.0, 3) == Ok(0.333333333333333333)
+## Checked.divide_dec(1.0, 0) == Err(Checked.DivisionByZero)
 ## ```
-foreign fun divide(left : Dec, right : Dec) : Result<Dec, Error>
+foreign fun divide_dec(left : Dec, right : Dec) : Result<Dec, Error>
 
 
 ## Raise `base` to an integer power. For a negative exponent, first divide
@@ -109,19 +111,19 @@ foreign fun divide(left : Dec, right : Dec) : Result<Dec, Error>
 ## multiplication. An exponent of zero always gives one.
 ##
 ## ```
-## Checked.power(2.0, ~exponent = -3) == Ok(0.125)
-## Checked.power(10.0, ~exponent = 21) == Err(Checked.Overflow)
+## Checked.power_dec(2.0, ~exponent = -3) == Ok(0.125)
+## Checked.power_dec(10.0, ~exponent = 21) == Err(Checked.Overflow)
 ## ```
-foreign fun power(base : Dec, ~exponent : Int) : Result<Dec, Error>
+foreign fun power_dec(base : Dec, ~exponent : Int) : Result<Dec, Error>
 
 
 ## Like `Dec.round`, but return the error instead of stopping.
 ##
 ## ```
-## Checked.round(1.0, ~places = 19, ~mode = Dec.TiesToEven) ==
+## Checked.round_dec(1.0, ~places = 19, ~mode = Dec.TiesToEven) ==
 ##   Err(Checked.InvalidPlaces)
 ## ```
-foreign fun round(n : Dec, ~places : Int, ~mode : Dec.Rounding) : Result<Dec, Error>
+foreign fun round_dec(n : Dec, ~places : Int, ~mode : Dec.Rounding) : Result<Dec, Error>
 
 
 ## The integer sum, if it fits.
@@ -163,7 +165,7 @@ fun abs_int(n : Int) : Result<Int, Error> =
 ## The integer product, if it fits.
 ##
 ## ```
-## Checked.multiply_int(4_000_000_000, 4_000_000_000) == Err(Checked.Overflow)
+## Checked.multiply_int(-9223372036854775808, -1) == Err(Checked.Overflow)
 ## ```
 foreign fun multiply_int(left : Int, right : Int) : Result<Int, Error>
 

@@ -155,7 +155,7 @@ before shifting, even though the mask will not change the answer.
   > main = Bitwise.band(0, ~mask = Bitwise.shift_left(1, ~by = 64))
   > EOF
   $ midnite run flags.nite
-  runtime error: shift count must be between 0 and 63
+  runtime error: shift count must be between 0 and 63 at flags.nite:2:32
   midnite: the program exited with code 1
   [123]
 

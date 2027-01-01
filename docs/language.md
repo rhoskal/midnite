@@ -386,10 +386,14 @@ main = subtotal(unit_price, quantity) == 59.97
 A whole **literal** can take its type from its expression: `unit_price * 3`
 works, as do `3 * unit_price` and `rate : Dec = 1`. A value already has one
 type. `unit_price * quantity` needs [`Int.to_dec`](library/Int.md), which
-is exact. A later call can't change the type of a calculation completed in
-an earlier definition. `fun double(x) = x + x` takes and returns an `Int`;
-annotate `x` or the result to choose a different type. A decimal literal
-never becomes a `Float` by context, even in `x : Float = 1.5`.
+is exact. A decimal literal never becomes a `Float` by context, even in
+`x : Float = 1.5`.
+
+A later call can't change the type of a calculation completed in an earlier
+definition. `fun double(x) = x + x` takes and returns an `Int`; annotate `x`
+or the result to choose a different type. A local calculation can still
+share the type of an enclosing parameter: in
+`fun next(x) : Dec = let n = x + 1 in n`, both `x` and `n` are `Dec`s.
 
 An `Int` is a signed 64-bit integer from `-9223372036854775808` to
 `9223372036854775807`. **Every intermediate answer must fit.**
@@ -403,7 +407,10 @@ follow the same rules as `div` and `mod`.
 - The prefixes `0b`, `0o` and `0x` are lowercase. Hexadecimal digits can
   use either case. `010` is ten. `_` can separate digits in any base.
   Bases affect spelling only: `0xFF` and `255` match the same value.
-  Unsuffixed whole literals must fit in `Int`. Write a point for a larger
+  The `f64` suffix works only in base ten. In `0x1Ff64` all five digits
+  are hexadecimal. Write `0x1F_f64` to make that clear, or `31f64` for
+  the `Float` value of `0x1F`.
+- Unsuffixed whole literals must fit in `Int`. Write a point for a larger
   decimal, as in `9223372036854775808.0`.
 - The minimum works in every base, including `-0x8000_0000_0000_0000`.
   Its positive magnitude is valid only as the entire operand of prefix `-`
@@ -425,15 +432,29 @@ Each `Dec` addition, subtraction and negation is exact. Multiplication and
 division round once to 18 places, nearest with ties to even. `1.0 / 3 * 3`
 is `0.999999999999999999`. A tiny product can round to zero. Each rounded
 result must fit, even if the next operation would bring it back in range.
-To round to cents, use [`Dec.round`](library/Dec.md), for example
+
+To round to cents, use [`Dec.round`](library/Dec.md). For example,
 `Dec.round(3.09 / 1.20, ~places = 2, ~mode = Dec.TiesToEven)` gives `2.58`.
+`Dec.TiesAwayFromZero` also rounds to the nearest value but breaks ties
+away from zero. `Dec.Floor` rounds down, `Dec.Ceiling` up and `Dec.Truncate`
+towards zero.
+
 To handle overflow or division by zero as a `Result`, `import Checked`
-and use [`Checked.multiply`](library/Checked.md), `Checked.divide` and the
-other decimal operations. They don't catch a failure in an argument.
+and use [`Checked.multiply_dec`](library/Checked.md), `Checked.divide_dec`
+and the other `_dec` functions. The suffix chooses the type even with
+whole literals: `Checked.add_dec(1, 2)` gives `Ok(3.0)` and
+`Checked.add_int(1, 2)` gives `Ok(3)`. Neither catches a failure in an argument.
+
 `Dec.to_int` accepts only whole results in the `Int` range, without
 rounding: `Dec.to_int(19.90 * 100)` gives `Some(1990)`.
 
-A `Float` literal rounds to the nearest representable number; overflow
+A whole literal without `f64` must fit **exactly**, even as a `Float`.
+For example, `x : Float = 9007199254740993` is an error, but
+`9007199254740994` fits. Write `9007199254740993f64` to accept rounding
+to `9007199254740992`. This check is on the literal, not on subsequent
+`Float` arithmetic.
+
+A literal with `f64` rounds to the nearest representable number; overflow
 to infinity and rounding a nonzero literal to zero are errors.
 [`Int.to_float`](library/Int.md) and [`Dec.to_float`](library/Dec.md) can
 lose precision. [`Float.to_int` and `Float.to_dec`](library/Float.md) give
@@ -555,7 +576,10 @@ for a range including both ends. There is no indexing syntax.
 `List.sum` starts at zero and `List.product` at one. The
 [`List.Summable` and `List.Multiplicative`](library/List.md) implementations
 for `Int`, `Dec` and `Float` work from left to right. Every intermediate
-`Int` or `Dec` must fit, even in a product that ends with zero.
+`Int` or `Dec` must fit, even in a product that ends with zero. An empty
+list alone doesn't say which zero or one to use. Give the result a type,
+as in `total : Dec = List.sum([])`. Implementing `List.Summable` for your
+own type gives it `List.sum`, not `+` or `List.product`.
 
 `List.filter_map(["2", "?", "1"], String.to_int)` gives `[2, 1]`, skipping
 `None`s. `List.sort` puts elements in ascending order and `List.sort_by`
@@ -595,6 +619,8 @@ adds only in the `else` branch. `match` and `handle` stop at `end`.
   overflows but `mod -1` gives `0`.
 - Powers bind more tightly than negation: `-2 ^ 2` is `-4`, `(-2) ^ 2` is `4`.
   `(-2) ^ 63` gives the smallest `Int`; `-2 ^ 63` overflows. `0 ^ 0` is `1`.
+  A negative exponent doesn't change the base's type: `2 ^ -3` stops with
+  an error because the base defaults to `Int`.
   For a `Dec`, `^` squares repeatedly from the low bit of the exponent,
   rounding and checking each multiplication. A negative exponent takes
   the rounded reciprocal first: `2.0 ^ -3` gives `0.125`. For a `Float`
@@ -2300,7 +2326,8 @@ fails at the division. The power never runs. This rule doesn't order
 separate jobs or skip [cleanup](#waiting-and-cancellation).
 
 `midnite run` reports the source position of a failing `Int` or `Dec`
-operator. `midnite build` keeps the same checks but doesn't embed source paths.
+operator, bit shift or rounding function. `midnite build` keeps the same
+checks but doesn't embed source paths.
 
 Floating-point arithmetic itself doesn't trap: `1.0f64 / 0` is `Infinity`
 and `0.0f64 / 0` is `NaN`. A program can also exhaust memory, the stack or

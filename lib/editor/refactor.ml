@@ -263,7 +263,7 @@ let fixes t selection =
           Lint.{ rule; diagnostic = { diagnostic with location = at } }
         in
         match rule with
-        | Recursive_equality -> None
+        | Recursive_equality | Hex_float_suffix -> None
         | Unused_parameter -> (
             match Bindings.mentions (Lazy.force t.bindings) at with
             | [ _ ] ->

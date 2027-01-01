@@ -48,8 +48,8 @@ Prefer expressive code, regression tests and actionable diagnostics over
 external documentation. Keep `docs/language.md` up to date with what Midnite
 programmers need to know. Don't catalogue implementation details.
 
-For work on numbers, start with `docs/numerics.md`. It distinguishes the
-design target and open questions from what the compiler supports today.
+For work on numbers, start with the Numbers and Operators sections of
+`docs/language.md` and the arithmetic tests in `test/decimals.t/`.
 
 Consult design notes by topic: `docs/decisions.md` for language trade-offs,
 `docs/effects.md` for invocation requirements and `docs/compiler.md` for

@@ -118,10 +118,13 @@ fun close?(left : Float, right : Float, ~within : Float) : Bool =
 
 
 ## A floating-point power, including fractional exponents. For an integer
-## exponent use `^` instead.
+## exponent use `^` instead. A zero exponent or a base of one gives one,
+## even if the other input is `NaN`. A base of `-1` with either infinite
+## exponent also gives one.
 ##
 ## ```
 ## Float.power(4.0f64, ~exponent = 0.5f64) == 2.0f64
+## Float.power(1, ~exponent = Float.nan) == 1
 ## ```
 foreign fun power(base : Float, ~exponent : Float) : Float
 
