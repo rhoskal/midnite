@@ -1,6 +1,7 @@
 open Alcotest
 open Frontend
 open Semantics
+open Lowering
 open Ordered
 open Compiler_fixture
 

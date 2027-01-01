@@ -1,5 +1,6 @@
 open Common
 open Frontend
+open Semantics
 
 type name =
   | Source of Core.binding

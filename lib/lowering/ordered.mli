@@ -5,6 +5,7 @@
 
 open Common
 open Frontend
+open Semantics
 
 (** Compare source bindings by {!Core.id}. Temporary indices and site numbers
     are local to one lowering, including all its nested functions. *)

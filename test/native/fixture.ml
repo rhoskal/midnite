@@ -1,5 +1,6 @@
 open Frontend
 open Semantics
+open Lowering
 
 let get = function
   | Ok value -> value

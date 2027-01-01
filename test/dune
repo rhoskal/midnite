@@ -37,7 +37,7 @@
 (test
  (name test_control)
  (modules test_control)
- (libraries common frontend semantics compiler_fixture alcotest)
+ (libraries common frontend semantics lowering compiler_fixture alcotest)
  (deps Language/Evaluation.nite))
 
 (test
@@ -47,6 +47,7 @@
   common
   frontend
   semantics
+  lowering
   docs
   standard_library
   compiler_fixture

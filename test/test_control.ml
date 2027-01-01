@@ -1,6 +1,7 @@
 open Alcotest
 open Frontend
 open Semantics
+open Lowering
 
 let checked ?(path = "main.nite") source =
   (Compiler_fixture.checked_program [ (path, source) ]).entry

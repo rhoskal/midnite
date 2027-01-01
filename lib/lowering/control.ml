@@ -1,5 +1,6 @@
 open Common
 open Frontend
+open Semantics
 
 type call = {
   location : Location.t;

@@ -103,7 +103,7 @@ names. For a pipe, [`Ast.children`](../lib/frontend/ast.mli) visits the input
 first as written. `Ast.call_inputs` gives the callee first as evaluated.
 Both views use the same nodes, so both see the same resolutions.
 
-[`Control`](../lib/semantics/control.mli) follows just the paths that give
+[`Control`](../lib/lowering/control.mli) follows just the paths that give
 an answer to **the same place**. In `fallible_argument` both exits from
 the first argument lead to `note(3)`, not to the caller. We can make
 that explicit in Midnite:
@@ -224,7 +224,7 @@ its location for diagnostics.
 
 ### From a resolved call to a running program
 
-[Ordered](../lib/semantics/ordered.mli) takes one checked definition and
+[Ordered](../lib/lowering/ordered.mli) takes one checked definition and
 its local functions at a time. It uses `Control` for destinations and loop
 turns. It tries the idea behind **A-normal form (ANF)**: when we reach an
 operation, **all its operands are ready**. The native experiment no longer
@@ -246,7 +246,7 @@ fun piped(note)  (handlers, may suspend)  captures []
 
 Suppose `note("input")` waits. `%1` is the function we've already made.
 We need `note` again for the next argument. We don't have `%2` yet: that's
-what we'll get when this call answers. [Liveness](../lib/semantics/liveness.mli)
+what we'll get when this call answers. [Liveness](../lib/lowering/liveness.mli)
 works backwards from the remaining work, removing the name of the answer
 **before** recording what must survive. The last call can `forward` a wait:
 there's nothing left to do here. Compare `resume []` in [the `parked` example](../test/core/run.t).

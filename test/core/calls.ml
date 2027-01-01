@@ -1,6 +1,7 @@
 open Common
 open Frontend
 open Semantics
+open Lowering
 
 let fail message =
   prerr_endline message;

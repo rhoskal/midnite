@@ -1,4 +1,4 @@
-open Semantics
+open Lowering
 open Ordered
 
 let id = function

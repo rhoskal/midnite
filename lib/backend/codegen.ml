@@ -1,6 +1,7 @@
 open Common
 open Frontend
 open Semantics
+open Lowering
 module Groups = Map.Make (String)
 
 let handler_parameter = "$handlers"

@@ -1,5 +1,6 @@
 open Frontend
 open Semantics
+open Lowering
 open Ordered
 
 module Env = Map.Make (struct

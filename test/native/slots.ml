@@ -1,4 +1,4 @@
-open Semantics
+open Lowering
 open Ordered
 
 module Names = Map.Make (struct
