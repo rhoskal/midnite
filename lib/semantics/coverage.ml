@@ -14,9 +14,15 @@ let cons = "::"
 (* The work is done on rows of patterns: a row matches a list of values when
    each pattern matches the value in its place. A match starts as one row of
    one pattern per branch, and taking a constructor apart replaces a value by
-   its arguments, which makes the rows wider. All the rows are as wide as the
-   list of values. *)
+   its arguments, which makes the rows wider.
 
+   Omit trailing wildcards in the rows already matched. An empty row then
+   covers every remaining column: no need to try e.g. all combinations of
+   a dozen Bools. Keep the full width of the pattern we are testing. *)
+let prepend pattern rest =
+  match (pattern, rest) with Anything, [] -> [] | _ -> pattern :: rest
+
+let row pattern = prepend pattern []
 let anything count = List.init count (fun _ -> Anything)
 
 let first_of row =
@@ -32,7 +38,9 @@ let specialize constructor arity rows =
     (fun row ->
       match first_of row with
       | Constructed (name, arguments), rest ->
-          if name = constructor then Some (arguments @ rest) else None
+          if name = constructor then
+            Some (List.fold_right prepend arguments rest)
+          else None
       | Anything, rest -> Some (anything arity @ rest)
       | (Number _ | Text _ | Character _ | Prefix _), _ -> None)
     rows
@@ -107,6 +115,7 @@ let constructors ~(siblings : siblings) rows =
 let rec useful ~siblings rows row =
   match row with
   | [] -> rows = []
+  | _ when List.exists List.is_empty rows -> false
   | Constructed (name, arguments) :: rest ->
       useful ~siblings
         (specialize name (List.length arguments) rows)
@@ -135,7 +144,8 @@ let rec useful ~siblings rows row =
 
 (* A list of [width] values that no row matches, as patterns. *)
 let rec uncovered ~siblings rows width =
-  if width = 0 then if rows = [] then Some [] else None
+  if List.exists List.is_empty rows then None
+  else if width = 0 then Some []
   else
     match constructors ~siblings rows with
     | Some (all, None) ->
@@ -209,18 +219,13 @@ let rec uncovered ~siblings rows width =
           (uncovered ~siblings (default rows) (width - 1))
 
 let missing ~siblings patterns =
-  match
-    uncovered ~siblings (List.map (fun pattern -> [ pattern ]) patterns) 1
-  with
+  match uncovered ~siblings (List.map row patterns) 1 with
   | Some [ example ] -> Some example
   | Some _ -> invalid_arg "Coverage: an example of the wrong width"
   | None -> None
 
 let unreachable ~siblings ~earlier pattern =
-  not
-    (useful ~siblings
-       (List.map (fun pattern -> [ pattern ]) earlier)
-       [ pattern ])
+  not (useful ~siblings (List.map row earlier) [ pattern ])
 
 (* The patterns for the elements at the front of the list that [pattern]
    matches, and the pattern for the list that is left after them. *)

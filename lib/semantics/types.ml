@@ -559,14 +559,16 @@ let printer ?owner ?(avoid = fun _ -> false) types =
   in
   let names = ref [] in
   let taken name = List.exists (fun (_, other) -> other = name) !names in
+  (* A letter we passed over stays unavailable for the rest of this printer. *)
+  let next_letter = ref 0 in
   let name_of variable =
     match List.assq_opt variable !names with
     | Some name -> name
     | None ->
-        let rec first_free candidate index =
-          let name = candidate index in
-          if taken name || avoid name then first_free candidate (index + 1)
-          else name
+        let rec first_free candidate next =
+          let name = candidate !next in
+          incr next;
+          if taken name || avoid name then first_free candidate next else name
         in
         let name =
           match written variable with
@@ -574,8 +576,8 @@ let printer ?owner ?(avoid = fun _ -> false) types =
           | Some name ->
               (* Two variables with one name can only meet among functions that
                  call each other; a number keeps them apart. *)
-              first_free (fun index -> name ^ string_of_int index) 2
-          | None -> first_free letter 0
+              first_free (fun index -> name ^ string_of_int index) (ref 2)
+          | None -> first_free letter next_letter
         in
         names := (variable, name) :: !names;
         name

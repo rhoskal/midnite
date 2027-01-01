@@ -1635,10 +1635,8 @@ let seconds work =
   ignore (work ());
   Sys.time () -. start
 
-(* The time to check a program has to grow in step with its size. Each of
-   these took over twenty seconds while the time grew with the square of the
-   size, and takes well under one second now, so five tells the two apart on
-   any machine. *)
+(* These examples took over twenty seconds with the extra quadratic or
+   cubic work and now take well under one. Leave room for slower machines. *)
 let checks_in_time source () =
   check bool "in less than five seconds" true
     (seconds (fun () -> Signatures.file (checked source)) < 5.0)
@@ -1683,6 +1681,67 @@ let many_needs () =
   time (fun () -> Types.Int) 0;
   let variables = Types.supply () in
   time (fun () -> Types.fresh variables ~level:0) (1 lsl 17)
+
+(* Each callback contributes to the function's invocation, not to any
+   other callback. Looking up the source's bounds afresh for each possible
+   target made describing this signature cubic. *)
+let many_callbacks =
+  let names = List.init 2_000 (Printf.sprintf "f%d") in
+  let calls = List.map (fun name -> name ^ "()") names in
+  Printf.sprintf "fun run(%s) = [%s]\nmain = 0" (String.concat ", " names)
+    (String.concat ", " calls)
+
+(* A file with types A to Z leaves no single-letter name free. Don't
+   reconsider every one of those letters for every new variable. *)
+let inferred_names () =
+  let supply = Types.supply () in
+  let variables = List.init 128 (fun _ -> Types.fresh supply ~level:0) in
+  let written = Types.quantified supply "a1" in
+  let probes = ref 0 in
+  let avoid name =
+    incr probes;
+    String.length name = 1
+  in
+  let show = Types.printer ~avoid (variables @ [ written ]) in
+  let names = List.map show variables in
+  check string "written name reserved first" "a1" (show written);
+  check string "first free letter" "b1" (List.hd names);
+  check int "distinct names" (List.length variables)
+    (List.length (List.sort_uniq String.compare names));
+  check bool "skip unavailable letters once" true
+    (!probes < 2 * List.length variables)
+
+(* Each pair of branches tests a different flag for a different integer
+   tag. The catch-all must cover all remaining tags without enumerating
+   every combination of flags, for both coverage and reachability. *)
+let covered_flags () =
+  let open Coverage in
+  let width = 12 in
+  let visits = ref 0 in
+  let siblings = function
+    | "Flags" -> [ ("Flags", width + 1) ]
+    | _ ->
+        incr visits;
+        [ ("True", 0); ("False", 0) ]
+  in
+  let flags fields = Constructed ("Flags", fields) in
+  let branches i =
+    let branch name =
+      let flag j = if i = j then Constructed (name, []) else Anything in
+      flags (List.init width flag @ [ Number (Int64.of_int i) ])
+    in
+    [ branch "True"; branch "False" ]
+  in
+  let earlier = List.concat (List.init width branches) in
+  let all = flags (List.init (width + 1) (fun _ -> Anything)) in
+  check bool "other tags still get through" false
+    (unreachable ~siblings ~earlier all);
+  let earlier = earlier @ [ all ] in
+  check bool "every tag covered" true
+    (Option.is_none (missing ~siblings earlier));
+  check bool "no later branch reachable" true
+    (unreachable ~siblings ~earlier Anything);
+  check bool "no enumeration of flags" true (!visits < 4 * width)
 
 let many_declarations =
   String.concat ""
@@ -4092,6 +4151,7 @@ main = 0|});
         ] );
       ( "type variables",
         [
+          test_case "skip unavailable letters" `Quick inferred_names;
           test_case "in a signature" `Quick
             (has_type "apply" "((a) -> b, a) -> b" example);
           test_case "keep the names they were given" `Quick
@@ -9215,6 +9275,7 @@ main = 0|});
         ] );
       ( "coverage",
         [
+          test_case "catch-all after independent flags" `Quick covered_flags;
           test_case "a constructor that no branch matches" `Quick
             (rejects
                "2:26: this `match` does not cover every case: nothing matches \
@@ -15987,6 +16048,7 @@ main = Cli.Failure("no")|}) ]);
         [
           test_case "many declarations" `Slow (checks_in_time many_declarations);
           test_case "many generic uses" `Slow (checks_in_time many_instances);
+          test_case "many callbacks" `Slow (checks_in_time many_callbacks);
           test_case "constraints on repeated pairs" `Slow many_needs;
           test_case "only the last parameter varies" `Slow
             (checks_in_time wide_instances);

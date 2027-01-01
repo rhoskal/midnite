@@ -95,8 +95,9 @@ let describe ~fresh ~inputs ~outputs ~parameters ~limits projection =
     match source.variable with
     | None -> []
     | Some p ->
+        let { allowed; passes_to; _ } = bounds source.id in
         let cap =
-          match (bounds source.id).allowed with
+          match allowed with
           | Some groups when not (List.mem_assoc source.id parameters) ->
               [ (p, groups) ]
           | _ -> []
@@ -104,7 +105,7 @@ let describe ~fresh ~inputs ~outputs ~parameters ~limits projection =
         cap
         @ List.filter_map
             (fun target ->
-              match path source.id target.id with
+              match List.assoc_opt target.id passes_to with
               | Some except when target.variable <> Some p ->
                   Some
                     ( p,
