@@ -822,15 +822,49 @@ let finish ?initializing ~parent scope declarations =
   let captured = scope.captures in
   let shared = List.map (fun row -> row.id) captured in
   let visible scheme = scheme.inputs @ scheme.outputs @ shared in
-  let keep =
-    List.map fst parameters @ List.concat_map visible schemes
-    |> List.sort_uniq Int.compare
+  let bounds_for =
+    (* In a first-order recursive cycle each signature keeps only its own
+       invocation. Without upper bounds, one propagation gives every answer.
+       Don't build paths between all pairs just to discard them. *)
+    let single s = s.inputs = [] && List.compare_length_with s.outputs 1 <= 0 in
+    let uncapped = function
+      | At_most _ -> false
+      | Requires _ | Flow _ -> true
+    in
+    if
+      parent.level = 0 && parameters = [] && shared = []
+      && List.for_all single schemes
+      && List.for_all uncapped conditions
+    then
+      let required = implied conditions in
+      List.map (fun id ->
+          (id, { required = required id; allowed = None; passes_to = [] }))
+    else
+      let keep =
+        List.map fst parameters @ List.concat_map visible schemes
+        |> List.sort_uniq Int.compare
+      in
+      let projection = solve initializing ~keep conditions in
+      List.iter
+        (fun (id, bounds) ->
+          if bounds.allowed = Some [] then
+            Hashtbl.replace scope.empty_rows id ())
+        projection;
+      if parent.level > 0 then
+        List.iter2 (note_local scope projection) names schemes;
+      fun retained ->
+        List.filter_map
+          (fun (id, bounds) ->
+            if not (List.mem id retained) then None
+            else
+              let passes_to =
+                List.filter
+                  (fun (other, _) -> List.mem other retained)
+                  bounds.passes_to
+              in
+              Some (id, { bounds with passes_to }))
+          projection
   in
-  let projection = solve initializing ~keep conditions in
-  List.iter
-    (fun (id, bounds) ->
-      if bounds.allowed = Some [] then Hashtbl.replace scope.empty_rows id ())
-    projection;
   (* A local function has to type-check even if no one calls it. In
      particular the restrictions it places on its captures still hold. *)
   if captures <> [] then begin
@@ -855,7 +889,6 @@ let finish ?initializing ~parent scope declarations =
   List.iter (fun row -> ignore (note parent row)) captured;
   List.map2
     (fun (name : string Frontend.Ast.located) scheme ->
-      if parent.level > 0 then note_local scope projection name scheme;
       let written = mentioned scheme.ty in
       let parameters =
         if visible scheme = [] then []
@@ -864,20 +897,7 @@ let finish ?initializing ~parent scope declarations =
             (fun (_, p) -> (not (introduced owners p)) || List.mem p written)
             parameters
       in
-      let retained = List.map fst parameters @ visible scheme in
-      let bounds =
-        List.filter_map
-          (fun (id, bounds) ->
-            if not (List.mem id retained) then None
-            else
-              let passes_to =
-                List.filter
-                  (fun (other, _) -> List.mem other retained)
-                  bounds.passes_to
-              in
-              Some (id, { bounds with passes_to }))
-          projection
-      in
+      let bounds = bounds_for (List.map fst parameters @ visible scheme) in
       let limits =
         List.filter
           (fun limit -> introduced [ name.node ] limit.parameter)

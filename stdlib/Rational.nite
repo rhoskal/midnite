@@ -60,6 +60,13 @@ fun add(left : Rational, right : Rational) : Rational =
         reduced(a + c * b, ~over = b)
     else if b == 1 then
         reduced(a * d + c, ~over = d)
+    else if b == d then
+        let
+            n = a + c
+            factor = Int.gcd(n, b)
+            assert factor > 0
+        in
+        reduced(n div factor, ~over = b div factor)
     else
         let
             # With the least common denominator, any remaining factor

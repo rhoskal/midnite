@@ -1,6 +1,7 @@
 module Language.Fractions exposing
     ( add_cents
     , halfway
+    , harmonic
     , parts
     , whole
     )
@@ -20,6 +21,14 @@ fun halfway(n : Int, x : Rational) =
         x
     else
         halfway(n - 1, (x + 1) / 2)
+
+
+# Unlike halving, the denominators here share some factors but not others.
+fun harmonic(n : Int, x : Rational) =
+    if n <= 0 then
+        x
+    else
+        harmonic(n - 1, x + 1 / n)
 
 
 # A caller needn't know how the backend represents a Rational.

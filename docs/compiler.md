@@ -360,12 +360,14 @@ changes. The same applies to generated provider names.
   the storage layout. Backends can call the operator implementations in
   [Rational](../stdlib/Rational.nite) without exposing them to Midnite
   programs. Neither reading a decimal nor printing a fraction should go
-  through a `Float`. Compare [two loops](../test/Language/Fractions.nite):
+  through a `Float`. Compare the [fraction loops](../test/Language/Fractions.nite):
   adding cents from zero keeps the denominator at most 100. Replacing `x`
   with `(x + 1) / 2` from zero needs `n` bits for the numerator and `n + 1`
   for the denominator after `n` steps. The stack stays flat, but copying
   those bits every turn is quadratic work. Start at one to hold both sizes
-  fixed without changing the loop.
+  fixed without changing the loop. The harmonic sum `1 + 1/2 + … + 1/n`
+  exercises cancellation with changing, partly shared factors. Check it
+  independently by using `n!` as the common denominator and reducing once.
 - Check [arithmetic preconditions](language.md#checking-divisors-and-exponents)
   on resolved types and bindings. Proofs don't select a representation.
   Recheck clients when an exposed constant loses a known sign: changing
@@ -377,9 +379,11 @@ changes. The same applies to generated provider names.
   nearest with ties to even. Preserve negative zero. An integer literal must
   need no rounding. For [arithmetic](../test/Language/ArithmeticTest.nite),
   round the quotient of `/.` once, not its operands first. A floating operand
-  contributes its stored binary value. Keep the exponent of `^` an integer:
+  contributes its stored binary value. A native divide suffices when both
+  operands are exactly representable. Keep the exponent of `^` an integer:
   losing the low bit can even change the sign of the result. Round the
-  power once, unlike a sequence of floating multiplications. The last
+  power once. `x ^ 2` can use one multiplication and `x ^ -1` one division,
+  but even `x ^ 3` and `x ^ -2` can be wrong if the square rounds. The last
   digits of [transcendental functions](../test/Library/FloatTest.nite)
   may depend on the platform's maths library. An ordering tie
   doesn't imply [structural equality](language.md#comparing), even for two

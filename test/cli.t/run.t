@@ -115,7 +115,8 @@ would be too large to store.
   [9223372036854775807, 1, 1267650600228229401496703205376]
 
 Pass opaque fractions through JavaScript. Check both parts after a million
-small steps and after repeated halving has grown the denominator to 2^65536.
+small steps, after repeated halving has grown the denominator to 2^65536
+and after adding fractions with all denominators from 1 to 4096.
 
   $ midnite build ../Language/Fractions.nite -o fractions.mjs
   Compiled ../Language/Fractions.nite to fractions.mjs

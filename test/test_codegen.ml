@@ -2092,7 +2092,9 @@ function odd$q(n) {
 
 function gcd(left, right) {
   while (true) {
-    if (right !== 0n) {
+    if (right === 1n) {
+      return 1n;
+    } else if (right !== 0n) {
       const $next_left = right;
       right = $mod(left, right);
       left = $next_left;

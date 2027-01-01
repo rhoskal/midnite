@@ -264,6 +264,12 @@ val unsolved : t -> t list
 (** [unsolved ty] is the unsolved variables of [ty], in the order they first
     appear. *)
 
+val signature_counts : t list -> t -> int
+(** [let count = signature_counts signatures] indexes the unsolved variables of
+    one declaration group before defaulting. [count ty] gives the number of
+    declarations whose signatures mention that variable, or zero if [ty] is no
+    longer an unknown. *)
+
 val needs : ?above:int -> t -> (t * need) list
 (** The variables with each of their needs, in the order they first appear. With
     [above], only variables about to be generalized at that level. *)

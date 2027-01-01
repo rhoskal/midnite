@@ -56,8 +56,8 @@ val project :
 
 val implied : 'a condition list -> variable -> group list
 (** Propagate the [Requires] along [Flow] paths, including to variables hidden
-    by projection. For displaying already checked types, not checking promises:
-    this ignores [At_most]. *)
+    by projection. This ignores [At_most]: use it only in the absence of upper
+    bounds or to display already checked types, never to check a promise. *)
 
 val paths : 'a condition list -> variable -> variable -> group list option
 (** [paths conditions source] follows [Flow]s from [source] once. For each

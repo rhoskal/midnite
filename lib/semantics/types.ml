@@ -126,7 +126,9 @@ let expose ~fresh ty =
         variable := Separate part;
         part
       in
-      let child = distinct ~level in
+      (* Each child gets its own arrows. Share the ordinary shape directly:
+         a nested Pair needn't chase every enclosing occurrence at each leaf. *)
+      let child ty = distinct ~level (resolve ty) in
       match resolve ty with
       | Function (params, _, result) ->
           separate
@@ -350,18 +352,20 @@ let unification ~commit ~requirements expected actual =
     match (resolve expected, resolve actual) with
     | Variable one, Variable other when one == other -> ()
     | ( Variable ({ contents = Unsolved (level, p) } as one),
-        Variable ({ contents = Unsolved (other_level, q) } as other) )
-      when level = other_level ->
-        (* Repeated comparisons with fresh literals would otherwise make
-           the path from the same parameter grow on every use. Link by
-           rank, keeping the order of constraints independent of the root. *)
+        Variable ({ contents = Unsolved (other_level, q) } as other) ) ->
+        (* Keep a capture at its own level. Linking it through each new
+           literal in a local function grows the path on every use. Break
+           ties by rank. Neither choice changes the order of constraints
+           or the level at which each occurrence acquires its own arrows. *)
         let needs = List.fold_left including q.needs p.needs in
-        let root, child, keep =
-          if p.rank > q.rank then (one, other, p) else (other, one, q)
+        let link root keep child below =
+          let rank = max keep.rank (below.rank + 1) in
+          set root (Unsolved (min level other_level, { keep with rank; needs }));
+          set child (Solved (max level other_level, Variable root))
         in
-        let rank = if p.rank = q.rank then keep.rank + 1 else keep.rank in
-        set root (Unsolved (level, { keep with rank; needs }));
-        set child (Solved (level, Variable root))
+        if level < other_level || (level = other_level && p.rank > q.rank) then
+          link one p other q
+        else link other q one p
     | Variable ({ contents = Unsolved (level, p) } as variable), ty
     | ty, Variable ({ contents = Unsolved (level, p) } as variable) ->
         solve variable level p ty
@@ -474,6 +478,27 @@ let unsolved ty =
       | Unsolved _ -> Some (Variable variable)
       | Solved _ | Separate _ | Rigid _ | Quantified _ -> None)
 
+(* Count signatures, not occurrences: both parameters and the result can
+   be the same variable. Index by the variable's number before defaulting
+   starts solving variables. All the unknowns belong to the current file. *)
+let signature_counts signatures =
+  let counts = Hashtbl.create 4 in
+  let lookup id = Option.value ~default:(-1, 0) (Hashtbl.find_opt counts id) in
+  List.iteri
+    (fun index ->
+      visit_variables (fun v ->
+          match !v with
+          | Unsolved (_, p) ->
+              let last, count = lookup p.number in
+              if last <> index then
+                Hashtbl.replace counts p.number (index, count + 1)
+          | _ -> ()))
+    signatures;
+  fun ty ->
+    match resolve ty with
+    | Variable { contents = Unsolved (_, p) } -> snd (lookup p.number)
+    | _ -> 0
+
 let needs ?above ty =
   variables [] ty |> List.rev
   |> List.concat_map (fun variable ->
@@ -539,14 +564,16 @@ let printer ?owner ?(avoid = fun _ -> false) types =
   let all = List.rev (List.fold_left variables [] types) in
   let names = ref [] in
   let taken name = List.exists (fun (_, other) -> other = name) !names in
+  (* Names never become free while printing this signature. *)
+  let next = ref 0 in
   let name_of variable =
     match List.assq_opt variable !names with
     | Some name -> name
     | None ->
         let rec first_free candidate index =
-          let name = candidate index in
-          if taken name || avoid name then first_free candidate (index + 1)
-          else name
+          let name = candidate !index in
+          incr index;
+          if taken name || avoid name then first_free candidate index else name
         in
         let name =
           match written variable with
@@ -554,8 +581,8 @@ let printer ?owner ?(avoid = fun _ -> false) types =
           | Some name ->
               (* Two variables with one name can only meet among functions that
                  call each other; a number keeps them apart. *)
-              first_free (fun index -> name ^ string_of_int index) 2
-          | None -> first_free letter 0
+              first_free (fun index -> name ^ string_of_int index) (ref 2)
+          | None -> first_free letter next
         in
         names := (variable, name) :: !names;
         name

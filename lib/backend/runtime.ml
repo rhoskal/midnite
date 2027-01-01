@@ -276,11 +276,16 @@ let source helper =
 }
 |}
   | Divide_float ->
-      (* Only division involving a zero or non-finite value depends solely
-         on signs and classes. For other inputs divide the exact magnitudes,
-         not two separately rounded approximations. *)
+      (* A native division suffices when both operands are already exact in
+         binary64. A safe converted integer proves this; for larger integers
+         and fractions keep the full magnitudes until the quotient rounds.
+         Only zero and non-finite cases depend solely on signs and classes. *)
       {|function $divide_float(left, right, x, y) {
-  if (left === "Float" && right === "Float") return x / y;
+  if (left !== "Rational" && right !== "Rational") {
+    const a = Number(x), b = Number(y);
+    if ((left === "Float" || Number.isSafeInteger(a)) &&
+        (right === "Float" || Number.isSafeInteger(b))) return a / b;
+  }
   function signed(kind, value) {
     if (kind === "Float") return value;
     const n = kind === "Int" ? value : value.n;
@@ -302,9 +307,10 @@ let source helper =
 }
 |}
   | Pow_float ->
-      (* Neither round the exponent nor repeatedly round to binary64. Even
-         the closest non-unit magnitude to 1 is at least 2^-53 away, so a
-         magnitude of exponent >= 2^64 certainly overflows or underflows.
+      (* Squaring and taking a reciprocal each need just one rounding.
+         Never round the exponent or intermediate powers to binary64.
+         Even the closest non-unit magnitude to 1 is at least 2^-53 away,
+         so |exponent| >= 2^64 certainly overflows or underflows.
 
          Square outward-rounded bounds with a shared binary scale. Refine
          only if the bounds would round differently. Take reciprocals before
@@ -313,6 +319,9 @@ let source helper =
          rounding outwards cannot straddle a tie forever. *)
       {|function $pow_float(base, exponent) {
   if (exponent === 0n) return 1;
+  if (exponent === 1n) return base;
+  if (exponent === 2n) return base * base;
+  if (exponent === -1n) return 1 / base;
   if (Number.isNaN(base)) return NaN;
   const negative = base < 0 || Object.is(base, -0);
   const sign = negative && exponent % 2n !== 0n ? -1 : 1;

@@ -1709,10 +1709,9 @@ let seconds work =
   ignore (work ());
   Sys.time () -. start
 
-(* The time to check a program has to grow in step with its size. Each of
-   these took over twenty seconds while the time grew with the square of the
-   size, and takes well under one second now, so five tells the two apart on
-   any machine. *)
+(* Choose sizes that take well under one second here, but many seconds
+   with the repeated scans these tests guard against. Allow slower builds
+   plenty of headroom. *)
 let checks_in_time source () =
   check bool "in less than five seconds" true
     (seconds (fun () -> Type_checker.signatures (checked source)) < 5.0)
@@ -1726,6 +1725,43 @@ let many_bindings count declaration use =
 (* Each unused list has a distinct element type. Hashing variables by their
    contents while freezing the types puts all of them in one bucket. *)
 let many_instances = many_bindings 40_000 "fun id(x) = x" "id([])"
+
+(* Unifying the capture with another literal must not lengthen every
+   previous link, or revisit every previous sibling's constraints. *)
+let captured_literals =
+  let uses = List.init 20_000 (fun i -> Printf.sprintf "x + %d" i) in
+  "fun outer(x) = let fun inner() = [" ^ String.concat ", " uses
+  ^ "] in inner()\nmain = List.length(outer(1))"
+
+let capturing_siblings =
+  "fun outer(x) = let\n"
+  ^ String.concat ""
+      (List.init 10_000 (fun i -> Printf.sprintf "fun a%d() = x < %d\n" i i))
+  ^ "in a0()\nmain = outer(1)"
+
+(* Many distinct numeric variables in one printed signature, then the same
+   two variables shared by every member of a recursive group. *)
+let many_parameters =
+  let names = List.init 3200 (fun i -> Printf.sprintf "x%d" i) in
+  "fun total(" ^ String.concat ", " names ^ ") = "
+  ^ String.concat " + " (List.map (fun name -> "(1 /. " ^ name ^ ")") names)
+  ^ "\nmain = 0"
+
+let many_recursive =
+  let count = 5000 in
+  String.concat ""
+    (List.init count (fun i ->
+         Printf.sprintf
+           "fun f%d(x, y) = if x == 0 then y else f%d(x - 1, y * 2)\n" i
+           ((i + 1) mod count)))
+  ^ "main = f0(1, 2)"
+
+(* Each constructor gets its own field types, not another path through
+   every enclosing pair to reach the ordinary variable at a leaf. *)
+let nested_pairs =
+  let count = 900 in
+  let nest part = String.concat "" (List.init count (fun _ -> part)) in
+  "fun pairs(x) = " ^ nest "Pair(" ^ "0" ^ nest ", x + 1)" ^ "\nmain = 0"
 
 (* Hashing just the first few parts of an arrow misses the only parameter
    whose type differs between these instances. *)
@@ -6393,6 +6429,30 @@ main = outer(Box(step = fn () -> 1))|}
                "fun go(f,n) = step(f,n)\n\
                 fun step(f,n) = if n == 0 then f() else go(f,n-1)\n\
                 main = 0");
+          test_case "a recursive call passes only the unhandled groups" `Quick
+            (signatures
+               [
+                 "effect Time =\n  fun now() : Int\nend";
+                 "effect Dice =\n  fun roll() : Int\nend";
+                 "fun walk(n : a) uses Dice, Time : Int where a : Numeric, a : \
+                  Eq";
+                 "fun visit(n : a) uses Dice : Int where a : Numeric, a : Eq";
+                 "main : Int";
+               ]
+               (clock_and_dice
+              ^ {|fun walk(n) = if n == 0 then now() else visit(n - 1)
+fun visit(n) = if n == 0 then roll() else handle walk(n - 1) with | now() -> 0 end
+main = 0|}
+               ));
+          test_case "a purity promise still checks the whole cycle" `Quick
+            (rejects
+               ~related:("2:15", "Int", "this signature promises a pure call")
+               "3:31: this call needs `Time`"
+               (clock
+              ^ {|fun walk(n) : Int = if n == 0 then 0 else visit(n - 1)
+fun visit(n) = if n == 0 then now() else walk(n - 1)
+main = 0|}
+               ));
           test_case "the predicate's name is not a purity annotation" `Quick
             (has_signature "test?"
                "fun test?(f : (a) uses e -> Bool) uses e : Bool where a : \
@@ -7927,6 +7987,20 @@ main = outer(Box(step = fn () -> 1))|}
                 \  in\n\
                 \    named(describe(company))\n\
                  main = 1"));
+          test_case "a sibling settles an earlier read before its next use"
+            `Quick
+            (rejects
+               "8:5: `+` needs two numbers of the same type, but the left side \
+                is an Int and the right side is a Rational or Float"
+               {|type Box = Box(value : Int)
+fun read(b : Box) = b.value
+fun f(box) =
+    let
+        number = box.value
+        fun reveal() = read(box)
+    in
+    number + 0.5
+main = 0|});
           test_case "a parameter of the function around it that nothing settles"
             `Quick
             (rejects
@@ -10592,6 +10666,18 @@ main = 0|});
                ]
                {|fun f(d) = let fun inside() = 1 / d in Pair(inside(), NonZero.value(d))
 main = NonZero.from(3) |> Option.map(f)|});
+          test_case "two siblings settle a field holding a divisor" `Quick
+            (has_signature "f"
+               "fun f(box : Box<NonZero<a>>) : Pair<Rational, a> where a : \
+                Exact"
+               {|type Box<a> = Box(d : a)
+fun f(box) =
+  let
+    fun divide(x) = x / box.d
+    fun read() = NonZero.value(box.d)
+  in
+  Pair(divide(1), read())
+main = NonZero.from(3) |> Option.map(fn (d) -> f(Box(d)))|});
           test_case "a field can hold the proof" `Quick
             (accepts "Option<Int>"
                {|type Box = Box(d : NonZero<Int>)
@@ -10705,6 +10791,12 @@ main : Pair<Float, Rational> = Pair(one(), wide())|});
                {|fun f(n) = if n == 0 then True else g(n - 1, 0)
 fun g(n, acc) = if acc > 100 then False else f(n)
 main = f(10)|});
+          test_case "two occurrences in one signature aren't two signatures"
+            `Quick
+            (has_signature "repeat" "fun repeat(x : Int, y : Int) : Bool"
+               {|fun start() = repeat(0, 0)
+fun repeat(x, y) = if x == y then True else start()
+main = start()|});
           test_case "a decimal shared by only part of a recursive group" `Quick
             (signatures
                [
@@ -10730,6 +10822,17 @@ fun equal?(_, _) = True
 fun f() = g(0, [])
 fun g(x, xs) = Box(x) == Box(x) or f()
 main = f()|});
+          test_case "sibling captures pass all their promises to the owner"
+            `Quick
+            (has_signature "f"
+               "fun f(x : a) : Rational where a : Fractional, a : Exact, a : Eq"
+               {|fun f(x) =
+  let
+    fun first() = if x == 0 then 1 else x
+    fun second() = 0.5 + first()
+  in
+  second() / 2
+main = f(0.5)|});
           test_case "one variable, even across later local uses" `Quick
             (accepts "Float" "main = let d = 0.1 r = Float.to_int(d) in d");
           test_case "each use of a local function chooses independently" `Quick
@@ -16911,6 +17014,16 @@ main = Cli.Failure("no")|}) ]);
         [
           test_case "many declarations" `Slow (checks_in_time many_declarations);
           test_case "many generic uses" `Slow (checks_in_time many_instances);
+          test_case "literals beside one capture" `Slow
+            (checks_in_time captured_literals);
+          test_case "siblings comparing a capture" `Slow
+            (checks_in_time capturing_siblings);
+          test_case "many numeric parameters" `Slow
+            (checks_in_time many_parameters);
+          test_case "a large recursive group" `Slow
+            (checks_in_time many_recursive);
+          test_case "numeric leaves of nested pairs" `Slow
+            (checks_in_time nested_pairs);
           test_case "constraints on repeated pairs" `Slow many_needs;
           test_case "only the last parameter varies" `Slow
             (checks_in_time wide_instances);

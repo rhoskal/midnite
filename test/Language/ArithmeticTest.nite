@@ -7,6 +7,7 @@ module Language.ArithmeticTest exposing
     , mixed
     , powers
     , signed
+    , small_powers
     , special_powers
     , suspended
     )
@@ -95,6 +96,7 @@ fun approximate() =
     [ huge /. huge
     , tiny /. -tiny
     , 9_007_199_254_740_993 /. 3
+    , 1 /. 9_007_199_254_740_993
     , 0.1 /. 0.3
     , 0.1 /. rounded
     , rounded /. 0.1
@@ -106,6 +108,7 @@ fun approximate() =
             [ 1
             , -1
             , 3002399751580331
+            , 1.1102230246251564e-16
             , 0.3333333333333333
             , 0.33333333333333337
             , 3
@@ -207,6 +210,38 @@ fun floating_powers() =
             , 0
             , -1 /. 0
             , -1 /. 0
+            ]
+    )
+
+
+# Squaring needs one multiplication. Cubing and the reciprocal of a
+# square must not round the square first.
+fun small_powers() =
+    let
+        x : Float = 0.3
+        zero : Float = -0.0
+    in
+    [ x ^ 1
+    , x ^ 2
+    , x ^ 3
+    , x ^ -1
+    , x ^ -2
+    , 1 /. (zero ^ 1)
+    , 1 /. (zero ^ 2)
+    , zero ^ -1
+    , (-Float.infinity) ^ 2
+    ]
+    |> Test.equal(
+        ~expected =
+            [ x
+            , x * x
+            , 0.026999999999999996
+            , 1 /. x
+            , 11.111111111111112
+            , -Float.infinity
+            , Float.infinity
+            , -Float.infinity
+            , Float.infinity
             ]
     )
 

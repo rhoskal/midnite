@@ -353,20 +353,24 @@ type asker =
           (** The type that stands in for each of its constrained type variables
               here, with the constraint. *)
     }
-  | Read of {
-      read : Ast.expr;  (** The read, [value.field]. *)
-      effects : Effects.scope;  (** Where the read was written. *)
-      modules : modules;
-      value : Ast.expr;
-      field : string Ast.located;
-      called_with : Ast.argument list;
-          (** Arguments to keep in a suggested module call, if any. *)
-      value_type : Types.t;
-          (** The type of [value], which nothing had said at the dot. *)
-      result : Types.t;
-          (** What stands for the type of the field until the type that it is a
-              field of is known. *)
-    }
+
+(* A sibling can settle the receiver's type. Keep these reads separate
+   from the constraints to revisit only at their own generalization. *)
+type pending_read = {
+  written_in : string list;
+  read : Ast.expr;  (** The read, [value.field]. *)
+  effects : Effects.scope;  (** Where the read was written. *)
+  modules : modules;
+  value : Ast.expr;
+  field : string Ast.located;
+  called_with : Ast.argument list;
+      (** Arguments to keep in a suggested module call, if any. *)
+  value_type : Types.t;
+      (** The type of [value], which nothing had said at the dot. *)
+  result : Types.t;
+      (** What stands for the type of the field until the type that it is a
+          field of is known. *)
+}
 
 (* An {!asker} that is waiting for the end of the declaration it is in. *)
 type waiting = {
@@ -439,7 +443,8 @@ type env = {
       (** Calling a function here contributes to this enclosing invocation. *)
   inside : string list;  (** The declarations around, innermost first. *)
   waiting : waiting list ref;
-      (** What is waiting for a type to be known, most recent first. *)
+      (** Constraints waiting for generalization, most recent first. *)
+  reads : pending_read list ref;
   divisors : (Types.t * (unit -> unit)) list ref;
       (** Only an open divisor can still turn out to be a [NonZero] rather than
           a number. Its shape doesn't affect the operator's result. *)
@@ -3132,7 +3137,6 @@ let unsettled (waiting : waiting) unknown ~owner ~is_function =
       in
       Diagnostics.fail name.location ~hint:advice message
   | Numeric_use _ -> invalid_arg "Type_checker: an unsettled number"
-  | Read _ -> invalid_arg "Type_checker: a read that the reads did not settle"
 
 (* How this file writes the function [name] of the module [module_name] of the
    standard library, if that module has one. *)
@@ -3367,116 +3371,98 @@ let belongs_here env ty =
 let settle_reads env ~owners ~are_functions =
   let level = env.level + 1 in
   let belongs_here = belongs_here env in
-  let value_type (waiting : waiting) =
-    match waiting.asker with
-    | Read { value_type; _ } -> value_type
-    | Numeric_use _ | Comparison _ | Use _ ->
-        invalid_arg "Type_checker: not a read"
-  in
   (* The type of the value is known: look the field up in it. *)
-  let look_up (waiting : waiting) =
-    match waiting.asker with
-    | Read
-        {
-          read;
-          effects;
-          modules;
-          value;
-          field;
-          called_with;
-          value_type;
-          result;
-        } ->
-        let env = { env with effects; modules } in
-        let field_type =
-          read_field env ~level:(Effects.level effects) ~called_with value field
-            value_type
-        in
-        unify_at env read.location ~expected:result ~actual:field_type
-          ~otherwise:(fun unmet ->
-            (* Report [item.count * item.price] just as if [item] had an
-               annotation. The other operand already unified with [result]. *)
-            (match Core.binary_parent env.core read with
-            | Some (op, left, right)
-              when List.mem (rule_of op) [ Preserving; Equality; Ordering ]
-                   && is_number (number_for_hint field_type)
-                   && is_number (number_for_hint result) ->
-                let ty operand =
-                  if operand == read then field_type else result
-                in
-                different_operands env op left (ty left) right (ty right) unmet
-            | _ -> ());
-            let a = describing [ field_type; result ] in
-            Diagnostics.fail read.location
-              ?hint:
-                (first_hint
-                   [
-                     conversion_hint env read ~expected:result
-                       ~actual:field_type;
-                     unmet;
-                   ])
-              (Printf.sprintf
-                 "the field `%s` of `%s` is %s, but it is used here as %s"
-                 field.node
-                 (match resolve value_type with
-                 | Named (name, _) -> name
-                 | _ -> "this value")
-                 (a field_type) (a result)))
-    | Numeric_use _ | Comparison _ | Use _ -> ()
+  let look_up
+      {
+        read;
+        effects;
+        modules;
+        value;
+        field;
+        called_with;
+        value_type;
+        result;
+        _;
+      } =
+    let env = { env with effects; modules } in
+    let field_type =
+      read_field env ~level:(Effects.level effects) ~called_with value field
+        value_type
+    in
+    unify_at env read.location ~expected:result ~actual:field_type
+      ~otherwise:(fun unmet ->
+        (* Report [item.count * item.price] just as if [item] had an
+           annotation. The other operand already unified with [result]. *)
+        (match Core.binary_parent env.core read with
+        | Some (op, left, right)
+          when List.mem (rule_of op) [ Preserving; Equality; Ordering ]
+               && is_number (number_for_hint field_type)
+               && is_number (number_for_hint result) ->
+            let ty operand = if operand == read then field_type else result in
+            different_operands env op left (ty left) right (ty right) unmet
+        | _ -> ());
+        let a = describing [ field_type; result ] in
+        Diagnostics.fail read.location
+          ?hint:
+            (first_hint
+               [
+                 conversion_hint env read ~expected:result ~actual:field_type;
+                 unmet;
+               ])
+          (Printf.sprintf
+             "the field `%s` of `%s` is %s, but it is used here as %s"
+             field.node
+             (match resolve value_type with
+             | Named (name, _) -> name
+             | _ -> "this value")
+             (a field_type) (a result)))
   in
-  let undecided (waiting : waiting) =
-    match waiting.asker with
-    | Read { read; value; field; _ } -> (
-        let whole = read.location in
-        let owner =
-          match
-            List.find_opt (fun name -> List.mem name owners) waiting.written_in
-          with
-          | Some owner -> owner
-          | None -> List.hd owners
-        in
-        let it =
-          match value.node with
-          | Var name -> Printf.sprintf "`%s`" name.node
-          | _ -> "this value"
-        in
-        let annotation record =
-          let here =
-            if are_functions then Printf.sprintf " in `%s`" owner else ""
-          in
-          let ty = with_ints (applied_to_unknowns env ~level record) in
-          let example =
-            match value.node with
-            | Var name -> Printf.sprintf "%s : %s" name.node ty
-            | _ -> Printf.sprintf "let item : %s = … in item.%s" ty field.node
-          in
-          Printf.sprintf "give %s a type%s, for example `%s`" it here example
-        in
-        match types_with_field env field.node with
-        | first :: _ as candidates ->
+  let undecided { read; value; field; written_in; _ } =
+    let whole = read.location in
+    let owner =
+      match List.find_opt (fun name -> List.mem name owners) written_in with
+      | Some owner -> owner
+      | None -> List.hd owners
+    in
+    let it =
+      match value.node with
+      | Var name -> Printf.sprintf "`%s`" name.node
+      | _ -> "this value"
+    in
+    let annotation record =
+      let here =
+        if are_functions then Printf.sprintf " in `%s`" owner else ""
+      in
+      let ty = with_ints (applied_to_unknowns env ~level record) in
+      let example =
+        match value.node with
+        | Var name -> Printf.sprintf "%s : %s" name.node ty
+        | _ -> Printf.sprintf "let item : %s = … in item.%s" ty field.node
+      in
+      Printf.sprintf "give %s a type%s, for example `%s`" it here example
+    in
+    match types_with_field env field.node with
+    | first :: _ as candidates ->
+        Diagnostics.fail whole ~hint:(annotation first)
+          (Printf.sprintf "the `%s` field could belong to %s" field.node
+             (listed ~word:"or" candidates))
+    | [] -> (
+        match types_with_field ~qualified:true env field.node with
+        | first :: _ ->
             Diagnostics.fail whole ~hint:(annotation first)
-              (Printf.sprintf "the `%s` field could belong to %s" field.node
-                 (listed ~word:"or" candidates))
-        | [] -> (
-            match types_with_field ~qualified:true env field.node with
-            | first :: _ ->
-                Diagnostics.fail whole ~hint:(annotation first)
-                  (Printf.sprintf
-                     "Midnite can't tell the type of %s from the field `%s`" it
-                     field.node)
-            | [] ->
-                Diagnostics.fail whole
-                  ~hint:
-                    (if env.modules.example_of <> None then
-                       "check the spelling of the field name"
-                     else
-                       "check the spelling or import the record type with \
-                        `(..)`")
-                  (Printf.sprintf "no record in scope has a field named `%s`"
-                     field.node)))
-    | Numeric_use _ | Comparison _ | Use _ -> ()
+              (Printf.sprintf
+                 "Midnite can't tell the type of %s from the field `%s`" it
+                 field.node)
+        | [] ->
+            Diagnostics.fail whole
+              ~hint:
+                (if env.modules.example_of <> None then
+                   "check the spelling of the field name"
+                 else "check the spelling or import the record type with `(..)`")
+              (Printf.sprintf "no record in scope has a field named `%s`"
+                 field.node))
   in
-  let is_known waiting = not (open_shape (value_type waiting)) in
+  let is_known waiting = not (open_shape waiting.value_type) in
   let rec rounds pending =
     match List.partition is_known pending with
     | (_ :: _ as known), unknown ->
@@ -3489,14 +3475,14 @@ let settle_reads env ~owners ~are_functions =
         let rec hold_back () =
           let held =
             List.filter
-              (fun (waiting : waiting) ->
-                match waiting.asker with
-                | Read { value_type; result; _ }
-                  when (not (belongs_here value_type))
-                       && List.exists belongs_here (Types.unsolved result) ->
-                    Types.hold ~level:env.level result;
-                    true
-                | _ -> false)
+              (fun { value_type; result; _ } ->
+                if
+                  (not (belongs_here value_type))
+                  && List.exists belongs_here (Types.unsolved result)
+                then (
+                  Types.hold ~level:env.level result;
+                  true)
+                else false)
               pending
           in
           if held <> [] then hold_back ()
@@ -3505,17 +3491,16 @@ let settle_reads env ~owners ~are_functions =
         (* The first read that the name of its field settles. *)
         let decided =
           List.find_map
-            (fun (waiting : waiting) ->
-              match waiting.asker with
-              | Read { field; value_type; _ } when belongs_here value_type -> (
-                  match types_with_field env field.node with
-                  | [ only ] -> Some (waiting, field, value_type, only)
-                  | _ -> None)
-              | _ -> None)
+            (fun waiting ->
+              if not (belongs_here waiting.value_type) then None
+              else
+                match types_with_field env waiting.field.node with
+                | [ only ] -> Some (waiting, only)
+                | _ -> None)
             pending
         in
         match decided with
-        | Some (waiting, field, value_type, type_name) ->
+        | Some (({ field; value_type; _ } as waiting), type_name) ->
             (* The only type with this field may lack a constraint already
                imposed on the value. That is not an ambiguous field. *)
             unify_at env field.location ~expected:value_type
@@ -3529,19 +3514,11 @@ let settle_reads env ~owners ~are_functions =
             rounds (List.filter (fun other -> other != waiting) pending)
         | None -> pending)
   in
-  let is_read (waiting : waiting) =
-    match waiting.asker with
-    | Read _ -> true
-    | Numeric_use _ | Comparison _ | Use _ -> false
-  in
-  let left = rounds (List.filter is_read (List.rev !(env.waiting))) in
+  let left = rounds (List.rev !(env.reads)) in
   List.iter
-    (fun waiting -> if belongs_here (value_type waiting) then undecided waiting)
+    (fun waiting -> if belongs_here waiting.value_type then undecided waiting)
     left;
-  env.waiting :=
-    List.filter
-      (fun waiting -> (not (is_read waiting)) || List.memq waiting left)
-      !(env.waiting)
+  env.reads := List.rev left
 
 (* A default is a proposal for an otherwise undetermined type, not a search
    for any implementation that happens to be in scope. *)
@@ -3578,7 +3555,7 @@ let settle_divisors env =
 (* Record every prerequisite before trying any defaults. A later comparison
    can itself require Fractional through an implementation. What belongs to
    a declaration further out keeps waiting. *)
-let pending_needs env ~scopes =
+let pending_needs env ~earlier ~scopes =
   let collect (waiting : waiting) =
     let asked =
       match waiting.asker with
@@ -3588,7 +3565,7 @@ let pending_needs env ~scopes =
           let type_variables =
             Option.value
               (List.find_map
-                 (fun name -> List.assoc_opt name scopes)
+                 (fun name -> Names.find_opt name scopes)
                  waiting.written_in)
               ~default:env.type_variables
           in
@@ -3601,7 +3578,6 @@ let pending_needs env ~scopes =
               | _ -> invalid_arg "Type_checker: expected a comparison" );
           ]
       | Use { asked; _ } -> asked
-      | Read _ -> []
     in
     let unknown =
       List.concat_map
@@ -3618,46 +3594,55 @@ let pending_needs env ~scopes =
     List.iter (fun (variable, need) -> Types.add_need variable need) here;
     (waiting, here, further_out <> [])
   in
-  List.map collect (List.rev !(env.waiting))
+  (* An older request cannot mention a variable about to be generalized:
+     unification moves such variables out to the capture's level. Stop at
+     the inherited tail instead of revisiting every earlier sibling. Keep
+     the whole stack available for diagnostics, and collect in source order. *)
+  let rec recent found rest =
+    if rest == earlier then found
+    else
+      match rest with
+      | item :: tail -> recent (item :: found) tail
+      | [] -> invalid_arg "Type_checker: missing outer requests"
+  in
+  List.map collect (recent [] !(env.waiting))
 
 (* Settle one group after checking all its bodies, before binding evidence.
    A read can introduce new variables, as in the [a] of a [Box<a>], so wait
    until the fields and divisors are known to inspect the signatures. *)
-let settle env group =
+let settle ?(earlier = []) env group =
   let owners, scopes, are_functions =
     match group with
-    | Top_value (name, _) -> ([ name ], [], false)
+    | Top_value (name, _) -> ([ name ], Names.empty, false)
     | Functions functions ->
         let scopes =
-          List.map (fun fn -> (fn.name.node, fn.type_variables)) functions
+          List.fold_left
+            (fun scopes fn -> Names.add fn.name.node fn.type_variables scopes)
+            Names.empty functions
         in
-        (List.map fst scopes, scopes, true)
+        (List.map (fun fn -> fn.name.node) functions, scopes, true)
   in
   settle_reads env ~owners ~are_functions;
   settle_divisors env;
-  let pending = pending_needs env ~scopes in
+  let pending = pending_needs env ~earlier ~scopes in
   let signatures =
     match group with
-    | Top_value (_, ty) -> [ Types.unsolved ty ]
+    | Top_value (_, ty) -> [ ty ]
     | Functions functions ->
-        List.map
-          (fun fn -> Types.unsolved (Effects.typ fn.own_scheme))
-          functions
+        List.map (fun fn -> Effects.typ fn.own_scheme) functions
   in
-  let mentions variable = List.exists (is_variable variable) in
+  let count = Types.signature_counts signatures in
+  let size = List.length signatures in
   (* Every member of a recursive group must be able to pass the same
      representation around the cycle. A counter missing from even one
      signature needs a concrete type, unlike a shared numeric parameter. *)
-  let shared variable =
-    are_functions && List.for_all (mentions variable) signatures
-  in
+  let shared variable = are_functions && count variable = size in
   let default (waiting, here, _) =
     let at =
       match waiting.asker with
       | Numeric_use { at; _ } -> at
       | Use { name; _ } -> name.location
       | Comparison { left; _ } -> left.location
-      | Read { read; _ } -> read.location
     in
     List.iter
       (fun (ty, _) -> if not (shared ty) then default_number env at ty)
@@ -3666,7 +3651,7 @@ let settle env group =
   List.iter default pending;
   (* Leave other variables in a signature alone. If a recursive caller can't
      supply an operation such as equality, Evidence reports it at that call. *)
-  let in_any_signature variable = List.exists (mentions variable) signatures in
+  let in_any_signature variable = count variable > 0 in
   let keep (waiting, here, further_out) =
     let undecided =
       List.filter
@@ -3675,9 +3660,6 @@ let settle env group =
         here
     in
     match (undecided, waiting.asker) with
-    | _, Read _ ->
-        (* The ones that are left wait for a declaration further out. *)
-        Some waiting
     | [], _ -> if further_out then Some waiting else None
     | _, Use _
       when List.for_all
@@ -3696,7 +3678,7 @@ let settle env group =
         in
         unsettled waiting undecided ~owner ~is_function:are_functions
   in
-  env.waiting := List.rev (List.filter_map keep pending)
+  env.waiting := List.rev_append (List.filter_map keep pending) earlier
 
 (* Fail because no constructor is called [name]. [matched] is the type of the
    value that the constructor was meant to build or to take apart, where that
@@ -5019,23 +5001,19 @@ and infer_node ?expected ~called_with (env : env) original (expr : Ast.expr) :
              not generic in it. *)
           let result = Types.fresh env.variables ~level:env.level in
           Types.hold ~level:own result;
-          env.waiting :=
+          env.reads :=
             {
-              asker =
-                Read
-                  {
-                    read = original;
-                    effects = env.effects;
-                    modules = env.modules;
-                    value;
-                    field;
-                    called_with;
-                    value_type;
-                    result;
-                  };
+              read = original;
+              effects = env.effects;
+              modules = env.modules;
+              value;
+              field;
+              called_with;
+              value_type;
+              result;
               written_in = env.inside;
             }
-            :: !(env.waiting);
+            :: !(env.reads);
           result
       | _ -> read_field env ~level:env.level ~called_with value field value_type
       )
@@ -5982,6 +5960,7 @@ and check_value env (name : string Ast.located) annotation (body : Ast.expr) :
    have been checked: among themselves, functions that are not fully annotated
    have one type each. The names are already known to be new. *)
 and check_functions env (declarations : Ast.decl list) : env =
+  let earlier = !(env.waiting) in
   let level = env.level + 1 in
   let parent = env.effects in
   let env = { env with effects = Effects.enter parent } in
@@ -6124,7 +6103,7 @@ and check_functions env (declarations : Ast.decl list) : env =
     functions;
   (* What a comparison asks of a type that a function leaves open goes into
      the type of that function, so this comes before the types are closed. *)
-  settle env (Functions functions);
+  settle ~earlier env (Functions functions);
   (* A complete signature has a separate scheme for callers. Its body
      uses the rigid variables of the definition, not those of the scheme. *)
   List.iter
@@ -8191,6 +8170,7 @@ let check_declarations ?example_of ?(progress = fun _ _ -> ()) ~variables
       level = 0;
       inside = [];
       waiting = ref [];
+      reads = ref [];
       divisors = ref [];
       coverage = Queue.create ();
     }
