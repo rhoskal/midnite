@@ -232,6 +232,14 @@ has to find the calls inside an argument or decide which one to run first.
 JavaScript still reads Core and `Control` directly, so we can compare the
 two routes.
 
+[Program](../lib/lowering/program.mli) puts the definitions together. For
+each file in dependency order, install the functions and evidence providers,
+then evaluate **every** top-level value once. A provider can belong to a
+module the caller never imported directly. Only the entry decides what to
+run after initialisation. The JavaScript generator shares this file assembly
+with the [Ordered interpreter](../test/ordered_eval.ml), not its lowering of
+function bodies.
+
 ```sh
 dune exec test/core/calls.exe -- --ordered test/Language/Evaluation.nite piped
 ```

@@ -127,6 +127,7 @@ type definition =
   | Function of Core.binding * func
   | Value of Core.binding * body typed
 
+let binding = function Function (b, _) | Value (b, _) -> b
 let entry = function Function (_, fn) -> fn.entry | Value _ -> Core.plain
 
 let counter () =

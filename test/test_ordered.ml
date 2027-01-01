@@ -47,24 +47,29 @@ let implicit scope id = Scope.add (Evidence id) scope
    potential wait, drop everything but the reported payload. A missing value
    will fail at its next use. Check all paths, not just the ones tests run. *)
 let verify (file : Checked.file) =
-  let declarations = file.functions @ file.values in
-  let global scope token = add scope (Core.binding file.core token) in
+  let lowered = Program.lower_file file in
   let globals =
+    let g = lowered.globals in
+    let scope = List.fold_left add Scope.empty g.foreign in
+    let scope =
+      List.fold_left
+        (fun scope (op : Program.operation) -> add scope op.binding)
+        scope (g.operations @ g.members)
+    in
     List.fold_left
-      (fun scope d -> global scope (Ast.decl_name d))
-      Scope.empty declarations
-    |> fun scope ->
-    List.fold_left
-      (fun scope (d : Ast.capability) -> global scope d.member.name)
-      scope file.capabilities
+      (fun scope d -> add scope (Ordered.binding d))
+      scope lowered.definitions
   in
-  let declaration d =
-    let definition = lower file.core d in
+  let declaration (d : Ast.decl) definition =
     let live = Liveness.analyze definition in
     let at = Common.Location.to_string d.location in
     let require condition message =
       if not condition then failf "%s: %s" at message
     in
+    require
+      ((Ordered.binding definition).id
+     = (Core.binding file.core (Ast.decl_name d)).id)
+      "definition order changed";
     let temporaries = Hashtbl.create 16 and sites = Hashtbl.create 16 in
     let same a b = require (agrees a b) "wrong ordinary type" in
     let bind scope name typ =
@@ -79,7 +84,6 @@ let verify (file : Checked.file) =
     let read scope name =
       let global =
         match name with
-        | Source { kind = Foreign _ | Operation _; _ } -> true
         | Source b -> b.id.owner <> file.name || Scope.mem (Local name) globals
         | Temporary _ -> false
       in
@@ -310,7 +314,7 @@ let verify (file : Checked.file) =
     in
     require (!calls = count 0 (Ast.decl_body d)) "changed the number of calls"
   in
-  List.iter declaration declarations
+  List.iter2 declaration (file.functions @ file.values) lowered.definitions
 
 let library () =
   let library = Standard_library.modules in
@@ -328,7 +332,80 @@ let evaluation = lazy (fixture "Language/Evaluation.nite")
 
 let execute suite () =
   let path = Filename.concat (Sys.getcwd ()) suite in
-  Ordered_eval.run (program ~path (source path))
+  Ordered_eval.run (Program.lower (program ~path (source path)))
+
+let indirect_evidence () =
+  let lowered =
+    Program.lower
+      (checked_program
+         [
+           ( "src/Key.nite",
+             {|module Key exposing (Key, make)
+type Key = Key(n : Int)
+fun make(n) = Key(n)
+implement Eq for Key = same?
+fun same?(x, y) = x.n mod radix == y.n mod radix
+radix = 10|}
+           );
+           ( "src/Bridge.nite",
+             {|module Bridge exposing (key)
+import Key as K
+fun key(n) = K.make(n)|}
+           );
+           ( "test/BridgeTest.nite",
+             {|module BridgeTest exposing (second, first)
+import Bridge
+import Test
+fun first() = Test.equal(Bridge.key(1), ~expected = Bridge.key(11))
+fun second() = Test.equal(Bridge.key(1) /= Bridge.key(2), ~expected = True)|}
+           );
+         ])
+  in
+  check (list string) "test bindings in header order" [ "second"; "first" ]
+    (List.map (fun (_, (b : Core.binding)) -> b.name) lowered.tests);
+  (* Only Bridge is imported. The equality lives in Key, whose implementing
+     function is private and needs its module's initializer. *)
+  Ordered_eval.run lowered
+
+let unused_initializer () =
+  let lowered =
+    Program.lower
+      (checked_program
+         [
+           ( "src/Unused.nite",
+             {|module Unused exposing (ok)
+ok = True
+hidden = 9223372036854775807 + 1|}
+           );
+           ( "test/UnusedTest.nite",
+             {|module UnusedTest exposing (passes)
+import Unused
+import Test
+fun passes() : Test.Check<Unit> = Test.Pass|}
+           );
+         ])
+  in
+  check_raises "initialize even unused imports before running a test"
+    (Failure "integer overflow") (fun () -> Ordered_eval.run lowered)
+
+let main () =
+  let app =
+    ( "App.nite",
+      {|module App exposing (main)
+import Cli
+main = Cli.program(fn () -> Cli.Success)|}
+    )
+  in
+  let lower files = Program.lower (checked_program ~runs:true files) in
+  (match (lower [ app ]).main with
+  | Some (Run (binding, action)) ->
+      check (option string) "module entry" (Some "App") binding.id.owner;
+      check (list (pair string string)) "pure action" [] action.requires
+  | _ -> fail "missing action");
+  match (lower [ app; ("main.nite", "import App\nmain = 42") ]).main with
+  | Some (Print (binding, Int)) ->
+      check (option string) "script entry" None binding.id.owner
+  | _ -> fail "an imported main must not run"
 
 let examples () =
   verify (Lazy.force evaluation);
@@ -470,6 +547,13 @@ let nested_arms () =
 let () =
   run "Ordered"
     [
+      ( "programs",
+        [
+          test_case "only the entry chooses an action" `Quick main;
+          test_case "initialize an unused import" `Quick unused_initializer;
+          test_case "private provider from an indirect import" `Quick
+            indirect_evidence;
+        ] );
       ( "destinations",
         [
           test_case "function and argument order" `Quick piping;

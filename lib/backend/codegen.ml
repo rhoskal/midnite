@@ -105,18 +105,18 @@ let name identifier =
 let parameter_names params =
   let _, names =
     List.fold_left
-      (fun (unused, names) (param : string Ast.located) ->
-        if param.node = Ast.unused then
+      (fun (unused, names) param ->
+        if param = Ast.unused then
           ( unused + 1,
             (if unused = 0 then "_" else Printf.sprintf "_$%d" unused) :: names
           )
-        else (unused, name param.node :: names))
+        else (unused, name param :: names))
       (0, []) params
   in
   List.rev names
 
 let parameters params =
-  parameter_names (List.map (fun (param : Ast.param) -> param.name) params)
+  parameter_names (List.map (fun (param : Ast.param) -> param.name.node) params)
 
 (* What a file calls the ES module of [module_name], whatever the Midnite
    file calls the module. Its exports are reached through this one name. A
@@ -829,7 +829,9 @@ and handle context ~tail target state branches =
     let group, index =
       operation_slot (Core.reference context.core branch.operation).binding
     in
-    let params = parameter_names branch.params in
+    let params =
+      parameter_names (List.map (fun p -> p.Ast.node) branch.params)
+    in
     let answer =
       match state with
       | None -> arrow context params branch.answer
@@ -1160,15 +1162,12 @@ let constructor
 
 (* The function of a constraint delegates to the implementation selected
    at its use. This is also what makes passing it as a callback ordinary. *)
-let member context (decl : Ast.capability) =
-  let params = parameters decl.member.params in
+let member (op : Program.operation) =
+  let params = parameter_names op.params in
   (* The first operation implements the member. Any others (equality in
      Order.compare) are part of its public promise, not additional operands. *)
-  let implicit =
-    List.map implicit_name
-      (Core.binding context.core decl.member.name).parameters
-  in
-  let identifier = decl.member.name.node in
+  let implicit = List.map implicit_name op.binding.parameters in
+  let identifier = op.binding.name in
   let call =
     Js.Call
       ( Js.Ident (List.hd implicit),
@@ -1178,16 +1177,16 @@ let member context (decl : Ast.capability) =
 
 (* Most [implement] declarations are aliases. When the function needs
    different evidence, adapt it here, not in every module that uses it. *)
-let provider context ((impl : Checked.implementation), name) =
-  let parameters, fn = Core.provider context.core name in
-  let params = List.map implicit_name parameters in
+let provider context (impl : Program.provider) =
+  let fn = impl.target in
+  let params = List.map implicit_name impl.parameters in
   let args = List.map (evidence context) fn.evidence in
   let variable x = Js.Ident x in
   let callee = reference context fn.binding in
   (* A structural tail transfer can pass an extra loop state. Don't let
      it reach a general function in place of its handlers. *)
   if fn.binding.has_plain_entry && List.map variable params = args then
-    Js.Const (impl.binding, callee)
+    Js.Const (impl.name, callee)
   else
     let ordinary =
       match fn.typ with
@@ -1196,30 +1195,22 @@ let provider context ((impl : Checked.implementation), name) =
       | _ -> assert false
     in
     let call = Js.Call (callee, args @ List.map variable ordinary) in
-    Js.Function (impl.binding, params @ ordinary, [ Js.Return call ])
+    Js.Function (impl.name, params @ ordinary, [ Js.Return call ])
 
 (* An operation is an ordinary function value. Looking it up asks nothing
    of the context. Only its body looks for an answer, by the group's full
    name and the operation's place in the declaration. *)
-let operations context (group : Ast.effect_decl) =
-  List.map
-    (fun (operation : Ast.operation) ->
-      let identifier = operation.name.node in
-      let key, index =
-        operation_slot (Core.binding context.core operation.name)
-      in
-      let params = parameters operation.params in
-      let arguments =
-        Js.Ident handler_parameter :: Js.String key
-        :: Js.Number (string_of_int index)
-        :: List.map (fun param -> Js.Ident param) params
-      in
-      let answer = Js.Call (helper context Runtime.Perform, arguments) in
-      ( identifier,
-        Js.Function
-          (name identifier, params @ [ handler_parameter ], [ Js.Return answer ])
-      ))
-    group.operations
+let operation context (op : Program.operation) =
+  let key, index = operation_slot op.binding in
+  let params = parameter_names op.params in
+  let arguments =
+    Js.Ident handler_parameter :: Js.String key
+    :: Js.Number (string_of_int index)
+    :: List.map (fun param -> Js.Ident param) params
+  in
+  let answer = Js.Call (helper context Runtime.Perform, arguments) in
+  Js.Function
+    (name op.binding.name, params @ [ handler_parameter ], [ Js.Return answer ])
 
 let structural context (eq : Equality.t) =
   let a = Js.Ident "a" and b = Js.Ident "b" in
@@ -1273,7 +1264,7 @@ let structural context (eq : Equality.t) =
 (* Export public providers whether or not today's caller happens to use
    them. Emit private ones only if reached, once per definition even for
    polymorphic recursion. No inspection of any client module is needed. *)
-let structural_providers (file : Checked.file) =
+let structural_providers (globals : Program.globals) =
   let available = Hashtbl.create 16 and pending = Queue.create () in
   let use id =
     match Hashtbl.find_opt available id with
@@ -1282,21 +1273,10 @@ let structural_providers (file : Checked.file) =
         Hashtbl.remove available id;
         Queue.add eq pending
   in
-  let public = Hashtbl.create 16 in
-  Option.iter
-    (List.iter (fun item -> Hashtbl.add public (Ast.exposed_name item).node ()))
-    file.listed;
-  let exports =
-    List.filter_map
-      (fun (eq : Equality.t) ->
-        let id = eq.instance.provider in
-        Hashtbl.add available id eq;
-        if Hashtbl.mem public eq.instance.head then (
-          use id;
-          Some (id, id))
-        else None)
-      file.equalities
-  in
+  List.iter
+    (fun (eq : Equality.t) -> Hashtbl.add available eq.instance.provider eq)
+    globals.equalities;
+  List.iter (function Program.Provider id -> use id | _ -> ()) globals.exports;
   let emit context =
     let rec drain rev =
       match Queue.take_opt pending with
@@ -1305,7 +1285,7 @@ let structural_providers (file : Checked.file) =
     in
     drain []
   in
-  (use, emit, exports)
+  (use, emit)
 
 (* The ES module for one file, and the modules whose ES modules it imports.
    [others] includes the indirect imports that can supply evidence. [down]
@@ -1313,11 +1293,12 @@ let structural_providers (file : Checked.file) =
    the program, which is where its imports start from. *)
 let program ~locations ~(others : Checked.file list) ~down
     (checked : Checked.file) : Js.stmt list * string list =
-  let use_provider, emit, equality_exports = structural_providers checked in
+  let globals, declarations = Program.assemble checked in
+  let use_provider, emit = structural_providers globals in
   let context =
     {
       helpers = ref [];
-      own = checked.name;
+      own = globals.owner;
       core = checked.core;
       locations;
       use_provider;
@@ -1327,18 +1308,9 @@ let program ~locations ~(others : Checked.file list) ~down
       temporaries = ref 0;
     }
   in
-  let constructors =
-    List.concat_map
-      (fun (declaration : Checked.type_declaration) -> declaration.constructors)
-      checked.type_declarations
-  in
-  let operations =
-    List.concat_map (operations context) checked.effect_declarations
-  in
-  let members = List.map (member context) checked.capabilities in
-  let supplied = Checked.providers checked in
-  let bindings = List.map (provider context) supplied in
-  let declarations = checked.functions @ checked.values in
+  let operations = List.map (operation context) globals.operations in
+  let members = List.map member globals.members in
+  let bindings = List.map (provider context) globals.providers in
   let compiled =
     List.map
       (fun decl ->
@@ -1402,47 +1374,14 @@ let program ~locations ~(others : Checked.file list) ~down
                imported);
         ]
   in
-  (* A module exports what its header exposes, and a file without a header
-     everything. *)
-  let is_exposed =
-    match checked.exposed with
-    | None -> fun _ -> true
-    | Some exposed ->
-        let listed = Hashtbl.create 16 in
-        List.iter
-          (fun identifier -> Hashtbl.replace listed identifier ())
-          exposed;
-        Hashtbl.mem listed
-  in
-  let export ?(parameters = []) identifier =
-    if is_exposed identifier then
-      Some (name identifier, entry parameters identifier)
-    else None
-  in
-  let binding token =
-    let b = Core.binding context.core token in
-    export ~parameters:b.parameters b.name
+  let export = function
+    | Program.Constructor id -> Some (name id, exported id)
+    | Binding { kind = Foreign _; _ } -> None (* Inlined at every use. *)
+    | Binding b -> Some (name b.name, entry b.parameters b.name)
+    | Provider id -> Some (id, id)
   in
   let exports =
-    List.filter_map
-      (fun (c : Checked.constructor_declaration) -> export c.name)
-      constructors
-    @ List.filter_map (fun (id, _) -> export id) operations
-    @ List.filter_map
-        (fun (c : Ast.capability) -> binding c.member.name)
-        checked.capabilities
-    @ List.filter_map (fun decl -> binding (Ast.decl_name decl)) declarations
-  in
-  let providers =
-    List.filter_map
-      (fun ((instance : Checked.implementation), _) ->
-        Option.map
-          (fun _ -> (instance.binding, instance.binding))
-          instance.public_on)
-      supplied
-  in
-  let exports =
-    match exports @ providers @ equality_exports with
+    match List.filter_map export globals.exports with
     | [] -> []
     | exports -> [ Js.Export exports ]
   in
@@ -1453,9 +1392,8 @@ let program ~locations ~(others : Checked.file list) ~down
   in
   ( [ Js.Comment "Generated by the Midnite compiler. Do not edit." ]
     @ imports @ helpers
-    @ List.map constructor constructors
-    @ List.map snd operations @ members @ bindings @ equalities @ compiled
-    @ exports,
+    @ List.map constructor globals.constructors
+    @ operations @ members @ bindings @ equalities @ compiled @ exports,
     List.map (fun (other : Checked.file) -> Option.get other.name) imported )
 
 type compiled = {

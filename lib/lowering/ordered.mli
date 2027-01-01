@@ -134,6 +134,9 @@ type definition = private
   | Function of Core.binding * func
   | Value of Core.binding * body typed
 
+val binding : definition -> Core.binding
+(** The top-level binding introduced by a definition. *)
+
 val entry : definition -> Core.invocation
 (** The function's entry or the plain initialization of a top-level value. Calls
     through the resulting value are a separate question. *)
