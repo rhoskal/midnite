@@ -1,8 +1,8 @@
 # Midnite
 
-Midnite is a strongly typed, pure functional language for CLIs and servers.
-It takes inspiration from Elm, OCaml and Elixir. The compiler is written in
-OCaml and built with Dune.
+Midnite is a language for applications that have to be right. It's strongly
+typed and purely functional, with ideas from Elm, OCaml and Elixir. The
+compiler is written in OCaml and built with Dune.
 
 ## Working here
 
@@ -47,6 +47,9 @@ suite for CLI behavior and end-to-end regressions.
 Prefer expressive code, regression tests and actionable diagnostics over
 external documentation. Keep `docs/language.md` up to date with what Midnite
 programmers need to know. Don't catalogue implementation details.
+
+For work on numbers, start with `docs/numerics.md`. It distinguishes the
+design target and open questions from what the compiler supports today.
 
 Consult design notes by topic: `docs/decisions.md` for language trade-offs,
 `docs/effects.md` for invocation requirements and `docs/compiler.md` for

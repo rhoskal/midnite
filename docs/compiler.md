@@ -3,7 +3,7 @@
 Can we take one function, explain what it does without mentioning JavaScript,
 then follow it through the compiler and explain what it costs on each target?
 
-**Standalone native CLIs and servers come first.** Copy one executable to
+**Standalone native applications come first.** Copy one executable to
 a compatible machine and run it without Node.js, the compiler or a separately
 installed language runtime. The binary can include runtime support. This
 doesn't decide which tools build it, whether to link system libraries
