@@ -39,11 +39,10 @@ let body javascript =
 
 (* The generated module for [source], without the header comment. *)
 let javascript source =
-  match
+  let compiled =
     Codegen.generate_program (checked_program [ ("test.nite", source) ])
-  with
-  | Error diagnostic -> fail diagnostic.message
-  | Ok compiled -> body compiled.entry
+  in
+  body compiled.entry
 
 let generates expected source () =
   check string source expected (javascript source)
@@ -157,15 +156,11 @@ let test_integer_limit largest () =
 (* The ES modules of a program without their header comments: each module
    under the name of its file, and the entry under ["entry"]. *)
 let modules ?library ?entry_in_place files =
-  match
+  let compiled =
     Codegen.generate_program ?entry_in_place (checked_program ?library files)
-  with
-  | Error diagnostic -> fail diagnostic.message
-  | Ok compiled ->
-      List.map
-        (fun (file, javascript) -> (file, body javascript))
-        compiled.modules
-      @ [ ("entry", body compiled.entry) ]
+  in
+  List.map (fun (file, javascript) -> (file, body javascript)) compiled.modules
+  @ [ ("entry", body compiled.entry) ]
 
 (* The ES module that the program [files] has under [name]. *)
 let generates_module ?library name expected files () =
@@ -231,7 +226,7 @@ let test_host_answers () =
     (list (pair string (list string)))
     "groups and slots"
     (List.sort compare declared)
-    (List.sort compare Codegen.provided)
+    (List.sort compare Runner.provided)
 
 let shape =
   ( "Shape.nite",
@@ -282,13 +277,9 @@ let demo =
      main = Shape.area(Shape.unit)" )
 
 let test_entry_in_its_own_place () =
+  let program = checked_program [ geometry; demo ] in
   let compiled entry_in_place =
-    match
-      Codegen.generate_program ~entry_in_place
-        (checked_program [ geometry; demo ])
-    with
-    | Error diagnostic -> fail diagnostic.message
-    | Ok compiled -> compiled
+    Codegen.generate_program ~entry_in_place program
   in
   let in_place = compiled true and at_the_top = compiled false in
   check int "a directory down" 1 in_place.entry_down;
@@ -313,12 +304,11 @@ export { main };
     (List.map fst at_the_top.modules)
     (List.map fst in_place.modules);
   (* An entry without dots is in the directory of the output either way. *)
-  match
+  let compiled =
     Codegen.generate_program ~entry_in_place:true
       (checked_program (with_geometry "import Geometry.Shape\nmain = 1"))
-  with
-  | Error diagnostic -> fail diagnostic.message
-  | Ok compiled -> check int "a plain entry" 0 compiled.entry_down
+  in
+  check int "a plain entry" 0 compiled.entry_down
 
 let test_program_is_a_module_for_each_file () =
   let files =
@@ -351,23 +341,21 @@ export { main };
     (List.assoc "entry" (modules files))
 
 let for_run files =
-  match
-    Codegen.generate_run ~entry:"entry.mjs" (checked_program ~runs:true files)
-  with
+  match Runner.generate_run (checked_program ~runs:true files) with
   | Ok output -> output
   | Error diagnostic -> fail diagnostic.message
 
 (* What the runner passes to [$show] for the [main] of the program
    [files]. *)
 let shows_program expected files () =
-  let _, script = for_run files in
+  let script = (for_run files).worker in
   check bool
     (Printf.sprintf "ends with %s in: %s" expected script)
     true
     (String.ends_with ~suffix:(expected ^ "\n") script)
 
 (* The module that prints or runs the [main] of [source]. *)
-let runner source = snd (for_run [ ("test.nite", source) ])
+let runner source = (for_run [ ("test.nite", source) ]).worker
 
 let test_runner_prints_main () =
   let ends_with suffix source =
@@ -393,7 +381,7 @@ let test_runner_is_an_import_and_a_line () =
   check string "runner"
     {|// Prints the `main` of a program that the Midnite compiler made.
 
-import * as $entry from "./entry.mjs";
+import * as $entry from "./midnite-entry.mjs";
 
 console.log(String($entry.main));
 |}
@@ -406,11 +394,11 @@ console.log(String($entry.main));
    Nothing in a build chooses an action or contains Node's launcher. *)
 let test_run_command () =
   let source = "import Cli as C\nmain = C.program(fn () -> C.Success)" in
-  let compiled, script = for_run [ ("test.nite", source) ] in
+  let compiled = for_run [ ("test.nite", source) ] in
   check string "runner"
     {|// Runs the command-line program in `main`.
 
-import * as $entry from "./entry.mjs";
+import * as $entry from "./midnite-entry.mjs";
 import * as $worker from "node:worker_threads";
 import * as $Cli from "./midnite/Cli.mjs";
 
@@ -420,12 +408,13 @@ if ($exit.$ === "Failure") {
   $worker.parentPort.postMessage($exit.$0);
 }
 |}
-    script;
-  check string "same entry as a build" (javascript source) (body compiled.entry);
+    compiled.worker;
+  check string "same entry as a build" (javascript source)
+    (body (List.assoc "midnite-entry.mjs" compiled.files));
   List.iter
     (fun (name, javascript) ->
       check bool name false (contains "node:" javascript))
-    (("entry", compiled.entry) :: compiled.modules)
+    compiled.files
 
 let test_runner_imports_library () =
   (* Only the runner refers to the ES module. *)
@@ -436,9 +425,10 @@ let test_runner_imports_library () =
   in
   let files = [ ("test.nite", source) ] in
   is_written_as [ "entry" ] files ();
-  let compiled, _ = for_run files in
-  check (list string) "the runner needs Cli" [ "midnite/Cli.mjs" ]
-    (List.map fst compiled.modules)
+  let compiled = for_run files in
+  check (list string) "the runner needs Cli"
+    [ "midnite-entry.mjs"; "midnite/Cli.mjs" ]
+    (List.map fst compiled.files)
 
 let test_host_frame () =
   let source =
@@ -449,16 +439,18 @@ main = Cli.program(start)|}
   in
   let files = [ ("test.nite", source) ] in
   is_written_as [ "midnite/Cli.mjs"; "entry" ] files ();
-  let compiled, script = for_run files in
+  let compiled = for_run files in
+  let script = compiled.worker in
   check (list string)
     "the host needs the constructors, even if the program does not"
     [
+      "midnite-entry.mjs";
       "midnite/Cli.mjs";
       "midnite/Console.mjs";
       "midnite/Result.mjs";
       "midnite/Unit.mjs";
     ]
-    (List.sort compare (List.map fst compiled.modules));
+    (List.sort compare (List.map fst compiled.files));
   check bool "the outer frame supplies the group by its own name" true
     (contains
        {|$Cli.run($entry.main, { groups: { "Console.Write": [$write_line] } })|}
@@ -467,7 +459,7 @@ main = Cli.program(start)|}
   check bool "a writer needs no reader" false (contains "$line_reader" script);
   List.iter
     (fun (name, source) -> check bool name false (contains "node:" source))
-    (("entry", compiled.entry) :: compiled.modules)
+    compiled.files
 
 let test_input_frame () =
   let script =
@@ -495,14 +487,14 @@ let test_command_inputs () =
          main = Cli.program(start)"
         read
     in
-    let compiled, script = for_run [ ("test.nite", source) ] in
+    let compiled = for_run [ ("test.nite", source) ] in
     List.iter
       (fun (name, source) ->
         List.iter
           (fun host -> check bool name false (contains host source))
           [ "node:"; "Date.now"; "process.env"; "workerData" ])
-      (("entry", compiled.entry) :: compiled.modules);
-    script
+      compiled.files;
+    compiled.worker
   in
   let args = frame "Cli.arguments()" and clock = frame "Clock.now()" in
   check bool "only the program arguments" true
@@ -558,10 +550,11 @@ fun start() = |}
           ^ action ^ "\nmain = Cli.program(start)" );
       ]
   in
-  let _, inert = command "Cli.Failure(Server.describe(Server.DrainTimedOut))" in
+  let inert = command "Cli.Failure(Server.describe(Server.DrainTimedOut))" in
+  check bool "no grant channel just for an import" false inert.listens;
   check bool "importing doesn't authorize a bind" false
-    (contains "node:http" inert);
-  let compiled, runner =
+    (contains "node:http" inert.worker);
+  let compiled =
     command
       {|match Server.serve(Server.local(~port = 8080), answer) with
   | Ok(Unit) -> Cli.Success
@@ -573,7 +566,12 @@ fun start() = |}
       List.iter
         (fun host -> check bool name false (contains host text))
         [ "node:"; "createServer"; "$host_request"; "workerData" ])
-    (("entry", compiled.entry) :: compiled.modules);
+    compiled.files;
+  check bool "the host must serve requests even without grants" true
+    compiled.listens;
+  check bool "the launcher forwards a drain" true
+    (contains "const listens = true;" compiled.launcher);
+  let runner = compiled.worker in
   check bool "the host owns the listener" true (contains "node:http" runner);
   check bool "authorization, not embedded grants" true
     (contains {|$host_request("B", endpoint|} runner);
@@ -590,15 +588,15 @@ let test_file_frames () =
          main = Cli.program(start)"
         group
     in
-    let compiled, script = for_run [ ("test.nite", source) ] in
+    let compiled = for_run [ ("test.nite", source) ] in
     List.iter
       (fun (name, source) -> check bool name false (contains "node:" source))
-      (("entry", compiled.entry) :: compiled.modules);
+      compiled.files;
     check bool "the runner has the error constructors" true
-      (List.mem_assoc "midnite/File.mjs" compiled.modules);
+      (List.mem_assoc "midnite/File.mjs" compiled.files);
     check bool "the runner asks the host" true
-      (contains "$worker.workerData" script);
-    script
+      (contains "$worker.workerData" compiled.worker);
+    compiled.worker
   in
   let inspect = frame "Inspect"
   and read = frame "Read"
@@ -733,36 +731,38 @@ let test_runner_brings_the_float_helper () =
 (* The launcher runs the program on a thread whose stack it asks for, and
    turns what goes wrong there into one line. *)
 let test_launcher_asks_for_a_stack () =
-  check int "megabytes" 256 Codegen.stack_megabytes;
+  let launch = (for_run [ ("test.nite", "main = 1") ]).launcher in
+  check int "megabytes" 256 Runner.stack_megabytes;
   check bool "the program gets the channel and its own arguments" true
     (contains
        "launch({ channel: Number(process.argv[3]), args: process.argv.slice(4) \
         })"
-       Codegen.launcher);
+       launch);
   check bool "the thread gets them" true
     (contains
        {|const program = new Worker(process.argv[2], {
     workerData,
     resourceLimits: { stackSizeMb: 256 },
   });|}
-       Codegen.launcher)
+       launch)
 
 let test_launcher_reports_failures () =
+  let launch = (for_run [ ("test.nite", "main = 1") ]).launcher in
   check bool "a failure is one line and a non-zero exit code" true
     (contains
        {|  console.error("runtime error: " + message);
   process.exitCode = 1;|}
-       Codegen.launcher);
+       launch);
   check bool "a full stack gets a message of its own" true
     (contains
        {|  if (error instanceof RangeError && /call stack/.test(message)) {
     message = "the recursion went too deep for the JavaScript stack";|}
-       Codegen.launcher);
+       launch);
   check bool "so does memory that has run out" true
     (contains
        {|  } else if (error.code === "ERR_WORKER_OUT_OF_MEMORY") {
     message = "the program ran out of memory";|}
-       Codegen.launcher)
+       launch)
 
 (* The processor time that [work] takes, in seconds. *)
 let seconds work =
@@ -917,13 +917,11 @@ let test_doc_comments () =
 let examples files =
   let context = checked_context files in
   match
-    Result.bind
-      (Docs.Reference.check_examples context
-         (Docs.Reference.of_program context.program))
-      (Codegen.generate_examples context.program)
+    Docs.Reference.check_examples context
+      (Docs.Reference.of_program context.program)
   with
   | Error diagnostic -> fail diagnostic.message
-  | Ok compiled -> compiled
+  | Ok groups -> Runner.generate_examples context.program groups
 
 let test_examples_are_modules () =
   let compiled = examples with_examples in
@@ -1016,10 +1014,11 @@ fun inc(x) = x + 1|}
   check bool "no continuation in either" false (contains "function*" js)
 
 let test_check_sequence () =
-  let batch label : Codegen.checks =
+  let batch label : Runner.checks =
     { runner = "run " ^ label; modules = [ ("Data/Point.mjs", label) ] }
   in
-  let combined = Codegen.sequence [ batch "one"; batch "two" ] in
+  let combined = Runner.sequence [ batch "one"; batch "two" ] in
+  check bool "test runs never listen" false combined.listens;
   check bool "the test launcher supplies no host arguments" false
     (contains "process.argv[3]" combined.launcher);
   check

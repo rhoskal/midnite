@@ -73,7 +73,7 @@ let report_example (example : Checked.example) = report example.written_at
    reader that knows those cases with the code that will report them. *)
 type job = {
   what : string;
-  checks : Javascript.Codegen.checks;
+  checks : Javascript.Runner.checks;
   read : In_channel.t -> (unit -> unit) option;
 }
 

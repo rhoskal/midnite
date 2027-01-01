@@ -7,7 +7,7 @@ let standard = Standard_library.modules
 
 type filter = Every | Contains of string | Exact of string
 type selection = All | Examples | Named of filter
-type 'a batch = { cases : 'a array; compiled : Codegen.checks }
+type 'a batch = { cases : 'a array; compiled : Runner.checks }
 
 type t = {
   suites : Checked.test batch list;
@@ -180,7 +180,7 @@ let could_match filter path source =
 let add_examples batches program = function
   | [] -> Ok batches
   | examples ->
-      let* compiled = Codegen.generate_examples program examples in
+      let compiled = Runner.generate_examples program examples in
       let cases =
         List.concat_map (fun (group : Checked.examples) -> group.each) examples
         |> Array.of_list
@@ -295,7 +295,7 @@ let collect selection ~build path =
 
 let discover selection path =
   let build program tests =
-    let* compiled = Codegen.generate_tests program tests in
+    let compiled = Runner.generate_tests program tests in
     Ok { cases = Array.of_list tests; compiled }
   in
   let* suites, examples, single = collect selection ~build path in

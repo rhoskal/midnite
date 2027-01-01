@@ -89,8 +89,8 @@ let launcher_file = "midnite-launcher.mjs"
 let runner_file = "midnite-runner.mjs"
 let error_file = "midnite-errors.txt"
 
-let with_node ?(listens = false) ~defer_errors ~argv
-    (program : Javascript.Codegen.runnable) launch =
+let with_node ~defer_errors ~argv (program : Javascript.Runner.runnable) launch
+    =
   match
     let directory = Filename.temp_dir "midnite-" "" in
     let files =
@@ -137,7 +137,7 @@ let with_node ?(listens = false) ~defer_errors ~argv
           else spawn Unix.stderr
         in
         let result =
-          run_child ~listens start (fun run ->
+          run_child ~listens:program.listens start (fun run ->
               with_standard_streams (fun () -> launch directory run))
         in
         (* A failure initialising the next suite must not interrupt the
@@ -153,30 +153,22 @@ let with_node ?(listens = false) ~defer_errors ~argv
       Error (operation ^ ": " ^ Unix.error_message error)
   | ran -> Ok ran
 
-let run ?(allow_read = []) ?(allow_write = []) ?(allow_env = []) ?allow_listen
-    ?(argv = []) ~runner files =
-  let listens = Option.is_some allow_listen in
-  let launcher =
-    if listens then Javascript.Codegen.server_launcher
-    else Javascript.Codegen.launcher
-  in
-  let program : Javascript.Codegen.runnable =
-    { launcher; worker = runner; files }
-  in
+let run ?(allow_read = []) ?(allow_write = []) ?(allow_env = [])
+    ?(allow_listen = []) ?(argv = []) program =
   Result.map fst
-  @@ with_node ~listens ~defer_errors:false ~argv program
+  @@ with_node ~defer_errors:false ~argv program
   @@ fun directory run ->
   let start fd = run (fd, Unix.stdout) in
   let pid =
     if
       allow_read = [] && allow_write = [] && allow_env = []
-      && allow_listen = None
+      && not program.listens
     then start (-1)
     else
       Host.Files.with_grants ~workspace:directory ~read:allow_read
         ~write:allow_write (fun grants ->
           Request_host.serve grants ~env:allow_env
-            ~listen:(Option.value ~default:[] allow_listen)
+            ~listen:(if program.listens then allow_listen else [])
             start)
   in
   (pid, ())
@@ -184,7 +176,7 @@ let run ?(allow_read = []) ?(allow_write = []) ?(allow_env = []) ?allow_listen
 (* Drain reports while the worker is running so that a completed suite can
    be reported before a long-running one finishes. No host channel here. *)
 let run_checks batches read =
-  let program = Javascript.Codegen.sequence batches in
+  let program = Javascript.Runner.sequence batches in
   (* If a reader of verbose progress closes its pipe, let the write fail
      and unwind first. Reap the child and remove the files before SIGPIPE. *)
   let closed = ref false in

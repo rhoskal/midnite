@@ -19,7 +19,7 @@
 
 (library
  (name javascript)
- (private_modules case_tables http_host)
+ (private_modules case_tables http_host representation)
  (modules
   (:standard \ make_case_tables))
  (libraries common frontend semantics lowering))

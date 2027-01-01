@@ -16,7 +16,7 @@ type selection =
       (** Run everything, documentation examples only, or just matching named
           tests. *)
 
-type 'a batch = { cases : 'a array; compiled : Javascript.Codegen.checks }
+type 'a batch = { cases : 'a array; compiled : Javascript.Runner.checks }
 (** The runner numbers results from zero in each batch, indexing [cases]. *)
 
 type t = {

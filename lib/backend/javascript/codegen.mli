@@ -167,14 +167,9 @@
     uses. Nothing compares a value by identity, so two modules with a copy of a
     helper each agree on every value they exchange. *)
 
-open Common
 open Semantics
 
-val provided : (string * string list) list
-(** The effect groups [midnite run] can answer, each under its full name with
-    its operations in slot order. A [foreign effect] has no operations. *)
-
-type compiled = {
+type compiled = private {
   entry : string;  (** The ES module of the entry. *)
   entry_down : int;
       (** How many directories the ES module of the entry is written below the
@@ -191,7 +186,11 @@ type compiled = {
 (** A program as ES modules, for JavaScript with [BigInt] support. *)
 
 val generate_program :
-  ?entry_in_place:bool -> Checked.program -> (compiled, Diagnostics.t) result
+  ?entry_in_place:bool ->
+  ?locations:bool ->
+  ?roots:string list ->
+  Checked.program ->
+  compiled
 (** [generate_program program] is an ES module for each file of [program], and
     for each module of the standard library that one of them reaches into.
 
@@ -199,113 +198,14 @@ val generate_program :
     it can have any name. With [~entry_in_place:true] it is written for where
     the name of the entry puts it instead, as any other module is: the entry
     [Geometry.Demo] for ["Geometry/Demo.mjs"]. [entry_in_place] defaults to
-    [false]. *)
+    [false].
 
-val generate_run :
-  entry:string -> Checked.program -> (compiled * string, Diagnostics.t) result
-(** [generate_run ~entry program] compiles [program] as {!generate_program} does
-    and gives it a runner for Node.js, including any extra modules of the
-    library that the runner needs. It imports the ES module of the entry from
-    the file called [entry] in its own directory, and that module has to export
-    [main], as {!Semantics.Type_checker.check_program} makes sure of when it is
-    asked to. {!launcher} is what runs it. This compilation includes source
-    positions for arithmetic failures; {!generate_program} omits them so
-    exported JavaScript modules don't embed the project's paths.
-
-    For an action identified by the type checker, the runner calls [Cli.run]
-    once with an outermost handler for the required groups. A group that the
-    host cannot supply is an error before execution. The answers live only in
-    this runner, never in an ES module from {!generate_program}. File and
-    environment operations use the channel from {!launcher}, or report denial in
-    the operation's error type without one. For an action with requirements,
-    drive the root job and its children on the host event loop and join them
-    before reporting the exit.
-
-    A [main] that is a [String] is printed as the text it is. Any other value is
-    printed the way the entry would write it, such as [Some(Shape.Circle(1.0))]
-    or [["a", "b"]]: a [String] inside it has its quotes and escapes, a [Char]
-    has them wherever it is, [Dec] and [Float] use their [to_string] functions,
-    and a function is printed as [<function>]. A [Bytes] value shows its length
-    and a short hexadecimal preview. A value of a type whose constructors the
-    entry cannot name is printed all the same, with the module of each
-    constructor in front of it.
-
-    The runner is a module of its own. It shares no scope with the program, so a
-    program is free to define [console] or [process]. *)
-
-val stack_megabytes : int
-(** How much stack {!launcher} gives a program, in megabytes. Node.js gives its
-    main thread about one. *)
-
-val application_failure : int
-(** The launcher's status for a [Cli.Failure], internal to [midnite run]. Its
-    message has already gone to standard error; the command exits with 1. *)
-
-val launcher : string
-(** The source of the Node.js script that runs what {!generate_run} makes, as
-    [node launcher runner channel args...]. The channel is a descriptor for host
-    requests, or [-1] without a host. Only the remaining arguments reach
-    [Cli.arguments]. It runs the program on a thread that has {!stack_megabytes}
-    of stack, and reports a failure as a one-line message with a non-zero exit
-    code: an operation with no answer, a stack that is full all the same, or
-    memory that has run out. *)
-
-val server_launcher : string
-(** Like {!launcher}, but latch termination during startup and ask the runner to
-    drain its listeners. Only for commands requiring [Http.Server.Listen]. *)
-
-type runnable = {
-  launcher : string;  (** The source of the module Node.js starts. *)
-  worker : string;  (** The source of the module it runs on a worker thread. *)
-  files : (string * string) list;
-      (** Relative paths and sources of all its imports. *)
-}
-(** A complete set of ES modules to run as
-    [node launcher worker channel args...]. *)
-
-type checks = {
-  runner : string;
-      (** The source of an ES module for Node.js, for the directory of the
-          output. {!launcher} is what runs it. *)
-  modules : (string * string) list;
-      (** Every other module of the output: where its file goes from the
-          directory of the output, and its source. *)
-}
-(** A runnable batch of tests or documentation examples. The runner writes one
-    newline-terminated record per case, in order, with tab-separated fields: its
-    number from zero, then [pass], [stopped] and a runtime error, or a failure
-    as described below. A missing record is a runner error, not a pass. A
-    [different] record includes two values and optionally the path to the
-    differing parts shown. Values use the client's spelling, with opaque types
-    shown by name only. *)
-
-val sequence : checks list -> runnable
-(** [sequence batches] runs independent batches from {!generate_tests} and
-    {!generate_examples}. The launcher runs them in one Node.js process, freeing
-    the worker's module cache between batches as needed. Each runner imports its
-    own copies of its modules.
-
-    Each report starts with [batch], a tab and the batch number from zero, then
-    the case records with their own numbering from zero. An empty line ends each
-    report. A failure loading a batch stops the sequence before that line or any
-    subsequent batch. *)
-
-val generate_tests :
-  Checked.program -> Checked.test list -> (checks, Diagnostics.t) result
-(** [generate_tests program tests] compiles the ordinary modules of [program]
-    and a runner that calls the selected [tests] of its entry once each, in
-    order. A failed check reports [fail] and a quoted message (shortened if
-    necessary) or [different] and the actual and expected values. *)
+    [roots] are additional standard modules used by a caller of the entry.
+    [locations] includes source positions in arithmetic failures. By default
+    there are no extra modules and no embedded source paths. *)
 
 val generate_examples :
-  Checked.program -> Checked.examples list -> (checks, Diagnostics.t) result
-(** [generate_examples program examples] is the ES modules that run [examples],
-    which are examples of the doc comments of [program], as
-    {!Semantics.Type_checker.check_examples} gives them for each module. Each
-    module with examples gets a file beside the modules of the program, as in
-    ["Geometry.Shape.examples.mjs"]. A script is not among them: no example sees
-    one.
-
-    A failed example reports [false] or, for a top-level [==], [different] and
-    the left and right values. The runner evaluates the operands once, in order,
-    and compares them with the same equality as the program. *)
+  Checked.program -> Checked.examples list -> (string * string) list
+(** Compile the checked example clients and the modules they can use. No example
+    sees a script. Each client gets its own module in the output directory, as
+    in ["Geometry.Shape.examples.mjs"]. *)
