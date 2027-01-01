@@ -5,6 +5,8 @@
 ## uses a local time zone. To convert a wall clock reading, import `Clock`
 ## too and write `Clock.now() |> Timestamp.from_unix_milliseconds()`.
 ## To see an instant in a named zone, use `TimeZone.to_local`.
+##
+## @since 0.1.0
 module Timestamp exposing
     ( Error(..)
     , Timestamp
@@ -28,15 +30,20 @@ import String
 import Time exposing (Time)
 
 
-## An instant in years 1 through 9999 UTC. Every day has 86,400 seconds,
-## with no separate leap second. Two timestamps are equal if they describe
-## the same instant, even with different offsets or trailing zeros.
+## An instant in years 1 through 9999 UTC.
+##
+## Every day has 86,400 seconds, with no separate leap second. Two
+## timestamps are equal if they describe the same instant, even when
+## written with different offsets or trailing zeros.
 ## Timestamps are `Comparable`: `List.sort` orders them by instant.
 ##
 ## ```
 ## Timestamp.parse("2026-01-01T00:30:00+01:00")
 ##   == Timestamp.parse("2025-12-31T23:30:00.000Z")
 ## ```
+##
+## @stability stable
+## @since 0.1.0
 type Timestamp = Timestamp(date : Date, time : Time)
 
 
@@ -65,6 +72,9 @@ fun compare(left : Timestamp, right : Timestamp) : Order =
 ## Timestamp.parse("2000-01-01T12:00:00") == Err(Timestamp.InvalidOffset)
 ## Timestamp.parse("0001-01-01T00:00:00+00:01") == Err(Timestamp.OutOfRange)
 ## ```
+##
+## @stability stable
+## @since 0.1.0
 type Error =
     | InvalidFormat
     | BadDate(Date.Error)
@@ -76,6 +86,8 @@ type Error =
 
 ## Interpret a date and time as UTC.
 ##
+## For a local reading in a named time zone, use `TimeZone.resolve` instead.
+##
 ## ```
 ## (let
 ##    Ok(t) <- Timestamp.from_unix_milliseconds(-1)
@@ -84,6 +96,9 @@ type Error =
 ##    time = Timestamp.time_utc(epoch)
 ##  in Ok(Timestamp.from_utc(~date, ~time))) == Timestamp.parse("1969-12-31T00:00:00Z")
 ## ```
+##
+## @stability stable
+## @since 0.1.0
 fun from_utc(~date : Date, ~time : Time) : Timestamp =
     Timestamp(date, time)
 
@@ -94,6 +109,9 @@ fun from_utc(~date : Date, ~time : Time) : Timestamp =
 ## Timestamp.parse("1970-01-01T00:30:00+01:00") |> Result.map(Timestamp.date_utc)
 ##   == Timestamp.from_unix_milliseconds(-1) |> Result.map(Timestamp.date_utc)
 ## ```
+##
+## @stability stable
+## @since 0.1.0
 fun date_utc(timestamp : Timestamp) : Date =
     timestamp.date
 
@@ -104,6 +122,9 @@ fun date_utc(timestamp : Timestamp) : Date =
 ## Timestamp.parse("2000-01-01T05:45:00+05:45") |> Result.map(Timestamp.time_utc)
 ##   == Timestamp.from_unix_milliseconds(0) |> Result.map(Timestamp.time_utc)
 ## ```
+##
+## @stability stable
+## @since 0.1.0
 fun time_utc(timestamp : Timestamp) : Time =
     timestamp.time
 
@@ -190,6 +211,9 @@ fun parse_offset(text : String) : Result<Int, Error> =
 ## Timestamp.parse("1970-01-01T00:00Z") == Err(Timestamp.InvalidFormat)
 ## Timestamp.parse("1970-01-01T00:00:00+24:00") == Err(Timestamp.InvalidOffset)
 ## ```
+##
+## @stability stable
+## @since 0.1.0
 fun parse(text : String) : Result<Timestamp, Error> =
     let
         # Look one past the longest spelling, YYYY-MM-DDThh:mm:ss.fffffffff+hh:mm.
@@ -234,6 +258,9 @@ fun parse(text : String) : Result<Timestamp, Error> =
 ## Timestamp.parse("2026-01-01T00:30:00.1+01:00")
 ##   |> Result.map(Timestamp.to_string) == Ok("2025-12-31T23:30:00.100000000Z")
 ## ```
+##
+## @stability stable
+## @since 0.1.0
 fun to_string(timestamp : Timestamp) : String =
     Date.to_string(timestamp.date) <> "T" <> Time.to_string(timestamp.time) <> "Z"
 
@@ -246,18 +273,26 @@ fun to_string(timestamp : Timestamp) : String =
 ##    Ok(b) <- Timestamp.parse("1970-01-01T00:00:00.000000002Z")
 ##  in Ok(Timestamp.before?(a, b))) == Ok(True)
 ## ```
+##
+## @stability stable
+## @since 0.1.0
 fun before?(left : Timestamp, right : Timestamp) : Bool =
     left < right
 
 
-## Convert milliseconds since `1970-01-01T00:00:00Z`, as returned by
-## `Clock.now()`. The range is `-62_135_596_800_000` through `253_402_300_799_999`.
+## Convert milliseconds since `1970-01-01T00:00:00Z` to an instant.
+##
+## Use this with `Clock.now()`. Counts outside `-62_135_596_800_000`
+## through `253_402_300_799_999` give `Err(Timestamp.OutOfRange)`.
 ##
 ## ```
 ## Timestamp.from_unix_milliseconds(-1)
 ##   |> Result.map(Timestamp.to_string) == Ok("1969-12-31T23:59:59.999000000Z")
 ## Timestamp.from_unix_milliseconds(253_402_300_800_000) == Err(Timestamp.OutOfRange)
 ## ```
+##
+## @stability stable
+## @since 0.1.0
 fun from_unix_milliseconds(milliseconds : Int) : Result<Timestamp, Error> =
     # Split before scaling, even for the smallest Int.
     let
@@ -269,6 +304,8 @@ fun from_unix_milliseconds(milliseconds : Int) : Result<Timestamp, Error> =
 
 ## Milliseconds since `1970-01-01T00:00:00Z`, without rounding.
 ##
+## A fraction of a millisecond gives `Err(Timestamp.InexactMilliseconds)`.
+##
 ## ```
 ## Timestamp.parse("1970-01-01T00:00:00.001Z")
 ##   |> Result.and_then(Timestamp.to_unix_milliseconds) == Ok(1)
@@ -276,6 +313,9 @@ fun from_unix_milliseconds(milliseconds : Int) : Result<Timestamp, Error> =
 ##   |> Result.and_then(Timestamp.to_unix_milliseconds)
 ##   == Err(Timestamp.InexactMilliseconds)
 ## ```
+##
+## @stability stable
+## @since 0.1.0
 fun to_unix_milliseconds(timestamp : Timestamp) : Result<Int, Error> =
     let
         nanos = Time.to_nanoseconds(timestamp.time)

@@ -1,21 +1,23 @@
 # Int
 
-Parity, common factors and conversions from `Int`.
+Signed 64-bit integers, common factors and conversions.
 
-The arithmetic of an `Int` is in the operators: `+`, `-`, `*`, `div`,
-`mod` and `^`. An `Int` is a signed 64-bit integer. An operation whose
-answer does not fit stops the program. For errors as values, write
+Use `+`, `-`, `*`, `div`, `mod` and `^` for arithmetic. Every result
+must fit between `-9223372036854775808` and `9223372036854775807`,
+inclusive. Overflow stops the program. For errors as values, write
 `import Checked`. For operations on bits, write `import Bitwise`.
 
-- `abs`: The magnitude. Only the smallest `Int` overflows. Use `Checked.abs_int` to handle that case without stopping the program.
+**9 stable** · Since 0.1.0
+
+- `abs`: The magnitude of `n`.
 - `even?`: Whether the number is divisible by two.
-- `gcd`: The greatest common divisor, always nonnegative. Two zeros give zero. A result of `2 ^ 63` overflows. See `Checked.gcd_int`.
-- `lcm`: The least common multiple, always nonnegative. A zero on either side gives zero. Divide out the common factor before multiplying. The result must fit in an `Int`. See `Checked.lcm_int`.
+- `gcd`: The nonnegative greatest common divisor of `left` and `right`.
+- `lcm`: The nonnegative least common multiple of `left` and `right`.
 - `odd?`: Whether the number is not divisible by two.
-- `to_char`: The character with that number, or `None` when no character has it: a negative number, one from 55296 through 57343, which UTF-16 sets aside, and one beyond 1114111, the last.
-- `to_dec`: The same whole number as a `Dec`. Every `Int` fits exactly.
-- `to_float`: The nearest `Float`. A large `Int` can lose some of its last digits.
-- `to_string`: The decimal digits of the number, with a `-` in front of a negative one.
+- `to_char`: The character with Unicode scalar value `n`, or `None` if invalid.
+- `to_dec`: Convert `n` to a `Dec` without losing precision.
+- `to_float`: The nearest `Float` to `n`.
+- `to_string`: Write `n` in base ten, with a leading `-` for negative numbers.
 
 ## `abs`
 
@@ -23,12 +25,18 @@ answer does not fit stops the program. For errors as values, write
 fun abs(n : Int) : Int
 ```
 
-The magnitude. Only the smallest `Int` overflows. Use `Checked.abs_int`
-to handle that case without stopping the program.
+The magnitude of `n`.
 
-```
+Only the smallest `Int` overflows. Use `Checked.abs_int` to handle
+that case without stopping the program.
+
+**Example**
+
+```midnite
 Int.abs(-42) == 42
 ```
+
+**Stable** · Since 0.1.0
 
 ## `even?`
 
@@ -38,10 +46,14 @@ fun even?(n : Int) : Bool
 
 Whether the number is divisible by two.
 
-```
+**Example**
+
+```midnite
 Int.even?(-4)
 Int.even?(0)
 ```
+
+**Stable** · Since 0.1.0
 
 ## `gcd`
 
@@ -49,14 +61,20 @@ Int.even?(0)
 fun gcd(left : Int, right : Int) : Int
 ```
 
-The greatest common divisor, always nonnegative. Two zeros give zero.
-A result of `2 ^ 63` overflows. See `Checked.gcd_int`.
+The nonnegative greatest common divisor of `left` and `right`.
 
-```
+Two zeros give zero. A result of `2 ^ 63` overflows. Use
+`Checked.gcd_int` to handle that case as a value.
+
+**Example**
+
+```midnite
 Int.gcd(-18, 24) == 6
 Int.gcd(0, -5) == 5
 Int.gcd(-9223372036854775808, 12) == 4
 ```
+
+**Stable** · Since 0.1.0
 
 ## `lcm`
 
@@ -64,14 +82,19 @@ Int.gcd(-9223372036854775808, 12) == 4
 fun lcm(left : Int, right : Int) : Int
 ```
 
-The least common multiple, always nonnegative. A zero on either side
-gives zero. Divide out the common factor before multiplying. The result
-must fit in an `Int`. See `Checked.lcm_int`.
+The nonnegative least common multiple of `left` and `right`.
 
-```
+A zero on either side gives zero. The common factor is divided out
+before multiplying. If the result might overflow, use `Checked.lcm_int`.
+
+**Example**
+
+```midnite
 Int.lcm(6, -8) == 24
 Int.lcm(0, -9223372036854775808) == 0
 ```
+
+**Stable** · Since 0.1.0
 
 ## `odd?`
 
@@ -81,10 +104,14 @@ fun odd?(n : Int) : Bool
 
 Whether the number is not divisible by two.
 
-```
+**Example**
+
+```midnite
 Int.odd?(-3)
 not Int.odd?(4)
 ```
+
+**Stable** · Since 0.1.0
 
 ## `to_char`
 
@@ -92,15 +119,20 @@ not Int.odd?(4)
 fun to_char(n : Int) : Option<Char>
 ```
 
-The character with that number, or `None` when no character has it: a
-negative number, one from 55296 through 57343, which UTF-16 sets aside, and
-one beyond 1114111, the last.
+The character with Unicode scalar value `n`, or `None` if invalid.
 
-```
+Valid values run from `0` through `0x10FFFF`, excluding the surrogate
+range `0xD800` through `0xDFFF`. `Char.to_int` converts back.
+
+**Example**
+
+```midnite
 Int.to_char(97) == Some('a')
 Int.to_char(-1) == None
 Int.to_char(55296) == None
 ```
+
+**Stable** · Since 0.1.0
 
 ## `to_dec`
 
@@ -108,11 +140,15 @@ Int.to_char(55296) == None
 fun to_dec(n : Int) : Dec
 ```
 
-The same whole number as a `Dec`. Every `Int` fits exactly.
+Convert `n` to a `Dec` without losing precision.
 
-```
+**Example**
+
+```midnite
 Int.to_dec(9007199254740993) |> Dec.to_string() == "9007199254740993.0"
 ```
+
+**Stable** · Since 0.1.0
 
 ## `to_float`
 
@@ -120,12 +156,19 @@ Int.to_dec(9007199254740993) |> Dec.to_string() == "9007199254740993.0"
 fun to_float(n : Int) : Float
 ```
 
-The nearest `Float`. A large `Int` can lose some of its last digits.
+The nearest `Float` to `n`.
 
-```
+Integers with magnitude greater than `2 ^ 53` can lose precision.
+For example, `9007199254740993` rounds to `9007199254740992f64`.
+
+**Example**
+
+```midnite
 Int.to_float(3) == 3.0f64
 Int.to_float(7) / 2.0f64 == 3.5f64
 ```
+
+**Stable** · Since 0.1.0
 
 ## `to_string`
 
@@ -133,9 +176,13 @@ Int.to_float(7) / 2.0f64 == 3.5f64
 fun to_string(n : Int) : String
 ```
 
-The decimal digits of the number, with a `-` in front of a negative one.
+Write `n` in base ten, with a leading `-` for negative numbers.
 
-```
+**Example**
+
+```midnite
 Int.to_string(42) == "42"
 Int.to_string(-7) == "-7"
 ```
+
+**Stable** · Since 0.1.0

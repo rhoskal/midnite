@@ -3,12 +3,14 @@
 Read individual environment variables.
 
 Write `import Env`. Under `midnite run`, grant access by name with
-`--allow-env=NAME`. Repeat the flag for more names. Nothing is granted
-by default. A `handle` can supply values without any grants.
+`--allow-env=NAME` for each exact name. Nothing is granted by default.
+A `handle` can supply values without any grants.
 
-- `Error`: Why a read failed, with the name requested. `Denied` says nothing about whether the variable is set. `Missing` means it isn't set. `InvalidUtf8` means its value isn't UTF-8 text.
+**3 stable** · Since 0.1.0
+
+- `Error`: Why an environment lookup failed, with the requested name.
 - `Read`: Read from the environment without changing it.
-- `get`: The value of `name`, exactly as set. An empty value gives `Ok("")`, not `Err(Env.Missing(name))`.
+- `get`: Read the value of the environment variable `name` exactly as set.
 
 ## `Error`
 
@@ -20,13 +22,18 @@ type Error =
 # derives Eq
 ```
 
-Why a read failed, with the name requested. `Denied` says nothing about
-whether the variable is set. `Missing` means it isn't set. `InvalidUtf8`
-means its value isn't UTF-8 text.
+Why an environment lookup failed, with the requested name.
 
-```
+`Denied` says nothing about whether the variable is set. `Missing`
+means it isn't set. `InvalidUtf8` means its value isn't UTF-8 text.
+
+**Example**
+
+```midnite
 Env.Denied("PORT") /= Env.Missing("PORT")
 ```
+
+**Stable** · Since 0.1.0
 
 ## `Read`
 
@@ -38,11 +45,15 @@ end
 
 Read from the environment without changing it.
 
-```
+**Example**
+
+```midnite
 handle Env.get("PORT") with
   | Env.get(name) -> Err(Env.Denied(name))
   end == Err(Env.Denied("PORT"))
 ```
+
+**Stable** · Since 0.1.0
 
 ## `get`
 
@@ -50,11 +61,18 @@ handle Env.get("PORT") with
 fun get(name : String) uses Read : Result<String, Error>
 ```
 
-The value of `name`, exactly as set. An empty value gives `Ok("")`,
-not `Err(Env.Missing(name))`.
+Read the value of the environment variable `name` exactly as set.
 
-```
+Under `midnite run`, a read without a grant gives `Err(Env.Denied(name))`.
+With a grant, an empty value gives `Ok("")` and an unset variable
+gives `Err(Env.Missing(name))`.
+
+**Example**
+
+```midnite
 handle Env.get("PORT") with
   | Env.get(_) -> Ok("8080")
   end == Ok("8080")
 ```
+
+**Stable** · Since 0.1.0

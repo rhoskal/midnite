@@ -3,6 +3,8 @@
 ## Write `import Time` or `import Time exposing (Time)`. Use a `Time` for
 ## the hour a shop opens, not for how long it stays open. A `Timestamp`
 ## identifies an instant instead.
+##
+## @since 0.1.0
 module Time exposing
     ( Error(..)
     , Time
@@ -22,12 +24,16 @@ import String
 
 
 ## A clock reading from `00:00` through `23:59:59.999999999`.
+##
 ## Times are `Comparable`, from midnight onwards. Different spellings
 ## of the same time give equal values.
 ##
 ## ```
 ## Time.parse("09:30") == Time.parse("09:30:00.000")
 ## ```
+##
+## @stability stable
+## @since 0.1.0
 type Time = Time(nanoseconds : Int)
 
 
@@ -41,7 +47,7 @@ fun compare(left : Time, right : Time) : Order =
     Order.compare(left.nanoseconds, right.nanoseconds)
 
 
-## Why a time couldn't be made.
+## Why parsing or constructing a time failed.
 ##
 ## `InvalidFormat` means the text has the wrong form. `InvalidTime`
 ## means a number is outside its range. `UnsupportedPrecision` means
@@ -51,6 +57,9 @@ fun compare(left : Time, right : Time) : Order =
 ## Time.parse("24:00") == Err(Time.InvalidTime)
 ## Time.parse("09:30:00.1234567890") == Err(Time.UnsupportedPrecision)
 ## ```
+##
+## @stability stable
+## @since 0.1.0
 type Error =
     | InvalidFormat
     | InvalidTime
@@ -114,6 +123,9 @@ fun seconds(chars : List<Char>) : Result<Int, Error> =
 ## Time.parse("09:30.5") == Err(Time.InvalidFormat)
 ## Time.parse("23:59:60") == Err(Time.InvalidTime)
 ## ```
+##
+## @stability stable
+## @since 0.1.0
 fun parse(text : String) : Result<Time, Error> =
     let
         # One character beyond hh:mm:ss.fffffffff is enough to reject a suffix.
@@ -157,6 +169,9 @@ fun padded(n : Int, ~width : Int) : String =
 ## Time.parse("09:30") |> Result.map(Time.to_string) == Ok("09:30:00.000000000")
 ## Time.from_nanoseconds(1) |> Result.map(Time.to_string) == Ok("00:00:00.000000001")
 ## ```
+##
+## @stability stable
+## @since 0.1.0
 fun to_string(time : Time) : String =
     let
         whole_seconds = time.nanoseconds div nanoseconds_per_second
@@ -178,17 +193,25 @@ fun to_string(time : Time) : String =
 ##    Ok(noon) <- Time.parse("12:00")
 ##  in Ok(Time.before?(morning, noon))) == Ok(True)
 ## ```
+##
+## @stability stable
+## @since 0.1.0
 fun before?(left : Time, right : Time) : Bool =
     left < right
 
 
-## Make a time from its number of nanoseconds into the day, from 0 through
-## `86_399_999_999_999`.
+## Make a time from its number of nanoseconds into the day.
+##
+## Counts outside `0` through `86_399_999_999_999` give `Err(Time.InvalidTime)`.
+## The count doesn't wrap at midnight.
 ##
 ## ```
 ## Time.from_nanoseconds(86_399_999_999_999) == Time.parse("23:59:59.999999999")
 ## Time.from_nanoseconds(86_400_000_000_000) == Err(Time.InvalidTime)
 ## ```
+##
+## @stability stable
+## @since 0.1.0
 fun from_nanoseconds(nanoseconds : Int) : Result<Time, Error> =
     if nanoseconds < 0 or nanoseconds >= 86_400 * nanoseconds_per_second then
         Err(InvalidTime)
@@ -196,11 +219,16 @@ fun from_nanoseconds(nanoseconds : Int) : Result<Time, Error> =
         Ok(Time(nanoseconds))
 
 
-## The number of nanoseconds into a day of 86,400 seconds. This is an
-## ordering key, not a measurement of time elapsed since local midnight.
+## The number of nanoseconds into a day of 86,400 seconds.
+##
+## This is an ordering key, not a measurement of time elapsed since
+## local midnight. A clock change can skip or repeat a reading.
 ##
 ## ```
 ## Time.parse("00:01:00.5") |> Result.map(Time.to_nanoseconds) == Ok(60_500_000_000)
 ## ```
+##
+## @stability stable
+## @since 0.1.0
 fun to_nanoseconds(time : Time) : Int =
     time.nanoseconds

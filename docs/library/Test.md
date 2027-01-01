@@ -1,6 +1,6 @@
 # Test
 
-Check the result of a test.
+Check conditions and compare test results with expected values.
 
 Put a module such as `CounterTest` in `test/CounterTest.nite` and list its
 tests in the header. Each test is a pure function taking no arguments.
@@ -15,8 +15,10 @@ fun counts_items() =
   List.length([1, 2, 3]) |> Test.equal(~expected = 3)
 ```
 
+**3 stable** · Since 0.1.0
+
 - `Check`: The result of one test.
-- `equal`: Check that `actual` equals `expected`, with the same comparison as `==`.
+- `equal`: Check that `actual` equals `expected` using `==`.
 - `expect`: Check a condition and report `message` if it is `False`.
 
 ## `Check`
@@ -36,9 +38,13 @@ the runner can show them without computing either one again. The type `a`
 must be known for a test, even one returning just `Pass` or `Fail`: give
 it a result type such as `Test.Check<Unit>`.
 
-```
+**Example**
+
+```midnite
 Test.equal([1], ~expected = [2]) == Test.Different(actual = [1], expected = [2])
 ```
+
+**Stable** · Since 0.1.0
 
 ## `equal`
 
@@ -46,14 +52,18 @@ Test.equal([1], ~expected = [2]) == Test.Different(actual = [1], expected = [2])
 fun equal(actual : a, ~expected : a) : Check<a> where a : Eq
 ```
 
-Check that `actual` equals `expected`, with the same comparison as `==`.
+Check that `actual` equals `expected` using `==`.
 
 For large values, the runner looks for a differing part to show. It
 shows opaque values by type, so compare public observations for more detail.
 
-```
+**Example**
+
+```midnite
 Test.equal(Some(2), ~expected = Some(2)) == Test.Pass
 ```
+
+**Stable** · Since 0.1.0
 
 ## `expect`
 
@@ -65,7 +75,11 @@ Check a condition and report `message` if it is `False`.
 
 The runner shortens long messages. Put the reason first.
 
-```
+**Example**
+
+```midnite
 Test.expect(3 > 0, ~message = "not positive") == Test.Pass
 Test.expect(False, ~message = "no reply") == Test.Fail("no reply")
 ```
+
+**Stable** · Since 0.1.0

@@ -156,56 +156,18 @@ The reference of the standard library comes out of the compiler.
   Tzdb.md
   Unit.md
   index.md
-  $ cat reference/library/Pair.md
-  # Pair
-  
-  Two values together.
-  
-  A `Pair` is for a function that has two things to give back, as
-  `List.partition` has. More than two belong in a type that names each of
-  them. Every file has `Pair` without an import.
-  
-  - `Pair`: Two values, side by side.
-  - `first`: The first of the two.
-  - `second`: The second of the two.
-  
+  $ cmp reference/library/Pair.md ../../docs/library/Pair.md
+  $ grep -E '^## |^\*\*' reference/library/Pair.md
+  **3 stable** · Since 0.1.0
   ## `Pair`
-  
-  ```midnite
-  type Pair<a, b> = Pair(a, b)
-  # derives Eq where a : Eq, b : Eq
-  ```
-  
-  Two values, side by side.
-  
-  ```
-  Pair(1, "one") /= Pair(2, "two")
-  List.partition([1, 2, 3], fn (n) -> n > 1) == Pair([2, 3], [1])
-  ```
-  
+  **Example**
+  **Stable** · Since 0.1.0
   ## `first`
-  
-  ```midnite
-  fun first(pair : Pair<a, b>) : a
-  ```
-  
-  The first of the two.
-  
-  ```
-  Pair.first(Pair(1, "one")) == 1
-  ```
-  
+  **Example**
+  **Stable** · Since 0.1.0
   ## `second`
-  
-  ```midnite
-  fun second(pair : Pair<a, b>) : b
-  ```
-  
-  The second of the two.
-  
-  ```
-  Pair.second(Pair(1, "one")) == "one"
-  ```
+  **Example**
+  **Stable** · Since 0.1.0
 
 An indexer in Midnite. The plan reads up to four sources concurrently;
 a write is a function inside its result. Updating needs both permissions.

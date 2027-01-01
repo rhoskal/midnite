@@ -6,33 +6,37 @@ Write `import Checked`. Choose `_dec` for `Dec` arithmetic or `_int`
 for `Int` arithmetic. Join steps with `<-` to stop at the first error.
 A failure in an argument is not caught by the call.
 
-```
+**Example**
+
+```midnite
 (let
    Ok(items) <- Checked.multiply_dec(19.99, 3)
  in Checked.add_dec(items, 4.0)) == Ok(63.97)
 ```
 
-- `Error`: The result does not fit, a divisor is zero, an `Int` power has a negative exponent, or the number of decimal places is outside 0 through 18. Rounding itself is not a failure, even when the answer rounds to zero.
-- `abs_dec`: Like `Dec.abs`, but return the error for the smallest `Dec`.
-- `abs_int`: Like `Int.abs`, but return the error for the smallest `Int`.
-- `add_dec`: The exact sum, if it fits.
-- `add_int`: The integer sum, if it fits.
+**21 stable** · Since 0.1.0
+
+- `Error`: Why a checked arithmetic operation failed.
+- `abs_dec`: The magnitude of `n`, or `Err(Overflow)` for the smallest `Dec`.
+- `abs_int`: The magnitude of `n`, or `Err(Overflow)` for the smallest `Int`.
+- `add_dec`: The exact decimal sum, or `Err(Overflow)` if it doesn't fit.
+- `add_int`: The integer sum, or `Err(Overflow)` if it doesn't fit.
 - `divide_dec`: Divide, rounding once to 18 decimal places, nearest with ties to even.
-- `divide_int`: Like `div`, round down. A zero divisor and the smallest `Int` divided by `-1` are errors.
-- `gcd_int`: The nonnegative greatest common divisor, if it fits. Two zeros give zero.
-- `lcm_int`: The nonnegative least common multiple, if it fits. A zero on either side gives zero.
-- `multiply_dec`: Multiply, rounding once to 18 decimal places, nearest with ties to even. Only the rounded product needs to fit.
-- `multiply_int`: The integer product, if it fits.
-- `negate_dec`: Reverse the sign. Only the smallest `Dec` overflows.
-- `negate_int`: Reverse the sign. Only the smallest `Int` overflows.
-- `power_dec`: Raise `base` to an integer power. For a negative exponent, first divide one by the base. Square from the low bit of the exponent's magnitude, multiplying the answer by each power selected. Round and check every multiplication. An exponent of zero always gives one.
-- `power_int`: Raise an `Int` to a non-negative power. An exponent of zero gives one.
-- `remainder_int`: Like `mod`, give a nonzero remainder the divisor's sign. The quotient need not fit, but the divisor must not be zero.
-- `round_dec`: Like `Dec.round`, but return the error instead of stopping.
-- `subtract_dec`: The exact difference, if it fits.
-- `subtract_int`: The integer difference. Only the difference must fit, not `-right`.
-- `sum_dec`: Add from left to right, starting at `0.0`. Stop at the first running total that overflows, even if a later amount would bring it back in range.
-- `sum_int`: Add from left to right, starting at `0`. Stop at the first running total that overflows, even if the final sum would fit.
+- `divide_int`: Divide `left` by `right`, rounding down as with `div`.
+- `gcd_int`: The nonnegative greatest common divisor, or `Err(Overflow)`.
+- `lcm_int`: The nonnegative least common multiple, or `Err(Overflow)`.
+- `multiply_dec`: Multiply, rounding once to 18 decimal places, nearest with ties to even.
+- `multiply_int`: The integer product, or `Err(Overflow)` if it doesn't fit.
+- `negate_dec`: Reverse the sign of `n`, returning `Err(Overflow)` for the smallest `Dec`.
+- `negate_int`: Reverse the sign of `n`, returning `Err(Overflow)` for the smallest `Int`.
+- `power_dec`: Raise a decimal `base` to an integer power.
+- `power_int`: Raise an `Int` to a nonnegative power.
+- `remainder_int`: The remainder of `left mod right`, or `Err(DivisionByZero)`.
+- `round_dec`: Round `n` to `places` decimal places using `mode`, as in `Dec.round`.
+- `subtract_dec`: The exact decimal difference `left - right`, or `Err(Overflow)`.
+- `subtract_int`: The integer difference `left - right`, or `Err(Overflow)`.
+- `sum_dec`: Add decimals from left to right, starting at `0.0`.
+- `sum_int`: Add integers from left to right, starting at `0`.
 
 ## `Error`
 
@@ -45,13 +49,22 @@ type Error =
 # derives Eq
 ```
 
-The result does not fit, a divisor is zero, an `Int` power has a
-negative exponent, or the number of decimal places is outside 0 through
-18. Rounding itself is not a failure, even when the answer rounds to zero.
+Why a checked arithmetic operation failed.
 
-```
+`Overflow` means a result doesn't fit. `DivisionByZero` includes
+raising decimal zero to a negative power. `NegativeExponent` applies
+only to `Int` powers. `InvalidPlaces` means the requested number of
+decimal places is outside `0` through `18`.
+
+Rounding itself isn't a failure, even when the result rounds to zero.
+
+**Example**
+
+```midnite
 Checked.power_dec(0.0, ~exponent = -1) == Err(Checked.DivisionByZero)
 ```
+
+**Stable** · Since 0.1.0
 
 ## `abs_dec`
 
@@ -59,11 +72,15 @@ Checked.power_dec(0.0, ~exponent = -1) == Err(Checked.DivisionByZero)
 fun abs_dec(n : Dec) : Result<Dec, Error>
 ```
 
-Like `Dec.abs`, but return the error for the smallest `Dec`.
+The magnitude of `n`, or `Err(Overflow)` for the smallest `Dec`.
 
-```
+**Example**
+
+```midnite
 Checked.abs_dec(-170141183460469231731.687303715884105728) == Err(Checked.Overflow)
 ```
+
+**Stable** · Since 0.1.0
 
 ## `abs_int`
 
@@ -71,11 +88,15 @@ Checked.abs_dec(-170141183460469231731.687303715884105728) == Err(Checked.Overfl
 fun abs_int(n : Int) : Result<Int, Error>
 ```
 
-Like `Int.abs`, but return the error for the smallest `Int`.
+The magnitude of `n`, or `Err(Overflow)` for the smallest `Int`.
 
-```
+**Example**
+
+```midnite
 Checked.abs_int(-9223372036854775808) == Err(Checked.Overflow)
 ```
+
+**Stable** · Since 0.1.0
 
 ## `add_dec`
 
@@ -83,11 +104,15 @@ Checked.abs_int(-9223372036854775808) == Err(Checked.Overflow)
 fun add_dec(left : Dec, right : Dec) : Result<Dec, Error>
 ```
 
-The exact sum, if it fits.
+The exact decimal sum, or `Err(Overflow)` if it doesn't fit.
 
-```
+**Example**
+
+```midnite
 Checked.add_dec(0.1, 0.2) == Ok(0.3)
 ```
+
+**Stable** · Since 0.1.0
 
 ## `add_int`
 
@@ -95,11 +120,15 @@ Checked.add_dec(0.1, 0.2) == Ok(0.3)
 fun add_int(left : Int, right : Int) : Result<Int, Error>
 ```
 
-The integer sum, if it fits.
+The integer sum, or `Err(Overflow)` if it doesn't fit.
 
-```
+**Example**
+
+```midnite
 Checked.add_int(9223372036854775807, 1) == Err(Checked.Overflow)
 ```
+
+**Stable** · Since 0.1.0
 
 ## `divide_dec`
 
@@ -109,10 +138,17 @@ fun divide_dec(left : Dec, right : Dec) : Result<Dec, Error>
 
 Divide, rounding once to 18 decimal places, nearest with ties to even.
 
-```
+Return `Err(DivisionByZero)` for a zero divisor, or `Err(Overflow)`
+if the rounded quotient doesn't fit.
+
+**Example**
+
+```midnite
 Checked.divide_dec(1.0, 3) == Ok(0.333333333333333333)
 Checked.divide_dec(1.0, 0) == Err(Checked.DivisionByZero)
 ```
+
+**Stable** · Since 0.1.0
 
 ## `divide_int`
 
@@ -120,13 +156,19 @@ Checked.divide_dec(1.0, 0) == Err(Checked.DivisionByZero)
 fun divide_int(left : Int, right : Int) : Result<Int, Error>
 ```
 
-Like `div`, round down. A zero divisor and the smallest `Int` divided
-by `-1` are errors.
+Divide `left` by `right`, rounding down as with `div`.
 
-```
+A zero divisor gives `Err(DivisionByZero)`. Dividing the smallest
+`Int` by `-1` gives `Err(Overflow)`.
+
+**Example**
+
+```midnite
 Checked.divide_int(-7, 2) == Ok(-4)
 Checked.divide_int(1, 0) == Err(Checked.DivisionByZero)
 ```
+
+**Stable** · Since 0.1.0
 
 ## `gcd_int`
 
@@ -134,12 +176,18 @@ Checked.divide_int(1, 0) == Err(Checked.DivisionByZero)
 fun gcd_int(left : Int, right : Int) : Result<Int, Error>
 ```
 
-The nonnegative greatest common divisor, if it fits. Two zeros give zero.
+The nonnegative greatest common divisor, or `Err(Overflow)`.
 
-```
+Two zeros give zero. Only a result of `2 ^ 63` overflows.
+
+**Example**
+
+```midnite
 Checked.gcd_int(-9223372036854775808, 0) == Err(Checked.Overflow)
 Checked.gcd_int(-9223372036854775808, -1) == Ok(1)
 ```
+
+**Stable** · Since 0.1.0
 
 ## `lcm_int`
 
@@ -147,13 +195,18 @@ Checked.gcd_int(-9223372036854775808, -1) == Ok(1)
 fun lcm_int(left : Int, right : Int) : Result<Int, Error>
 ```
 
-The nonnegative least common multiple, if it fits. A zero on either
-side gives zero.
+The nonnegative least common multiple, or `Err(Overflow)`.
 
-```
+A zero on either side gives zero.
+
+**Example**
+
+```midnite
 Checked.lcm_int(9223372036854775807, 2) == Err(Checked.Overflow)
 Checked.lcm_int(-6, 8) == Ok(24)
 ```
+
+**Stable** · Since 0.1.0
 
 ## `multiply_dec`
 
@@ -162,13 +215,18 @@ fun multiply_dec(left : Dec, right : Dec) : Result<Dec, Error>
 ```
 
 Multiply, rounding once to 18 decimal places, nearest with ties to even.
-Only the rounded product needs to fit.
 
-```
+Only the rounded product needs to fit. Otherwise return `Err(Overflow)`.
+
+**Example**
+
+```midnite
 Checked.multiply_dec(100.0, 2) == Ok(200.0)
 Checked.multiply_dec(4_000_000_000, 4_000_000_000) == Ok(16000000000000000000.0)
 Checked.multiply_int(4_000_000_000, 4_000_000_000) == Err(Checked.Overflow)
 ```
+
+**Stable** · Since 0.1.0
 
 ## `multiply_int`
 
@@ -176,11 +234,15 @@ Checked.multiply_int(4_000_000_000, 4_000_000_000) == Err(Checked.Overflow)
 fun multiply_int(left : Int, right : Int) : Result<Int, Error>
 ```
 
-The integer product, if it fits.
+The integer product, or `Err(Overflow)` if it doesn't fit.
 
-```
+**Example**
+
+```midnite
 Checked.multiply_int(-9223372036854775808, -1) == Err(Checked.Overflow)
 ```
+
+**Stable** · Since 0.1.0
 
 ## `negate_dec`
 
@@ -188,11 +250,15 @@ Checked.multiply_int(-9223372036854775808, -1) == Err(Checked.Overflow)
 fun negate_dec(n : Dec) : Result<Dec, Error>
 ```
 
-Reverse the sign. Only the smallest `Dec` overflows.
+Reverse the sign of `n`, returning `Err(Overflow)` for the smallest `Dec`.
 
-```
+**Example**
+
+```midnite
 Checked.negate_dec(-7.0) == Ok(7.0)
 ```
+
+**Stable** · Since 0.1.0
 
 ## `negate_int`
 
@@ -200,11 +266,15 @@ Checked.negate_dec(-7.0) == Ok(7.0)
 fun negate_int(n : Int) : Result<Int, Error>
 ```
 
-Reverse the sign. Only the smallest `Int` overflows.
+Reverse the sign of `n`, returning `Err(Overflow)` for the smallest `Int`.
 
-```
+**Example**
+
+```midnite
 Checked.negate_int(-9223372036854775808) == Err(Checked.Overflow)
 ```
+
+**Stable** · Since 0.1.0
 
 ## `power_dec`
 
@@ -212,15 +282,21 @@ Checked.negate_int(-9223372036854775808) == Err(Checked.Overflow)
 fun power_dec(base : Dec, ~exponent : Int) : Result<Dec, Error>
 ```
 
-Raise `base` to an integer power. For a negative exponent, first divide
-one by the base. Square from the low bit of the exponent's magnitude,
-multiplying the answer by each power selected. Round and check every
-multiplication. An exponent of zero always gives one.
+Raise a decimal `base` to an integer power.
 
-```
+A zero exponent gives one. A negative exponent first takes the rounded
+reciprocal, returning `Err(DivisionByZero)` if `base` is zero.
+As with `^`, repeated squaring starts at the lowest bit of the exponent's
+magnitude. Each multiplication rounds and can return `Err(Overflow)`.
+
+**Example**
+
+```midnite
 Checked.power_dec(2.0, ~exponent = -3) == Ok(0.125)
 Checked.power_dec(10.0, ~exponent = 21) == Err(Checked.Overflow)
 ```
+
+**Stable** · Since 0.1.0
 
 ## `power_int`
 
@@ -228,12 +304,19 @@ Checked.power_dec(10.0, ~exponent = 21) == Err(Checked.Overflow)
 fun power_int(base : Int, ~exponent : Int) : Result<Int, Error>
 ```
 
-Raise an `Int` to a non-negative power. An exponent of zero gives one.
+Raise an `Int` to a nonnegative power.
 
-```
+A zero exponent gives one. A negative exponent gives `Err(NegativeExponent)`.
+If the power doesn't fit, the result is `Err(Overflow)`.
+
+**Example**
+
+```midnite
 Checked.power_int(-2, ~exponent = 63) == Ok(-9223372036854775808)
 Checked.power_int(2, ~exponent = -1) == Err(Checked.NegativeExponent)
 ```
+
+**Stable** · Since 0.1.0
 
 ## `remainder_int`
 
@@ -241,13 +324,18 @@ Checked.power_int(2, ~exponent = -1) == Err(Checked.NegativeExponent)
 fun remainder_int(left : Int, right : Int) : Result<Int, Error>
 ```
 
-Like `mod`, give a nonzero remainder the divisor's sign. The quotient
-need not fit, but the divisor must not be zero.
+The remainder of `left mod right`, or `Err(DivisionByZero)`.
 
-```
+A nonzero remainder has the divisor's sign. The quotient need not fit.
+
+**Example**
+
+```midnite
 Checked.remainder_int(-7, 2) == Ok(1)
 Checked.remainder_int(-9223372036854775808, -1) == Ok(0)
 ```
+
+**Stable** · Since 0.1.0
 
 ## `round_dec`
 
@@ -255,12 +343,19 @@ Checked.remainder_int(-9223372036854775808, -1) == Ok(0)
 fun round_dec(n : Dec, ~places : Int, ~mode : Dec.Rounding) : Result<Dec, Error>
 ```
 
-Like `Dec.round`, but return the error instead of stopping.
+Round `n` to `places` decimal places using `mode`, as in `Dec.round`.
 
-```
+Return `Err(InvalidPlaces)` for a count outside `0` through `18`, or
+`Err(Overflow)` if the rounded result doesn't fit.
+
+**Example**
+
+```midnite
 Checked.round_dec(1.0, ~places = 19, ~mode = Dec.TiesToEven) ==
   Err(Checked.InvalidPlaces)
 ```
+
+**Stable** · Since 0.1.0
 
 ## `subtract_dec`
 
@@ -268,11 +363,15 @@ Checked.round_dec(1.0, ~places = 19, ~mode = Dec.TiesToEven) ==
 fun subtract_dec(left : Dec, right : Dec) : Result<Dec, Error>
 ```
 
-The exact difference, if it fits.
+The exact decimal difference `left - right`, or `Err(Overflow)`.
 
-```
+**Example**
+
+```midnite
 Checked.subtract_dec(2.0, 7.0) == Ok(-5.0)
 ```
+
+**Stable** · Since 0.1.0
 
 ## `subtract_int`
 
@@ -280,11 +379,17 @@ Checked.subtract_dec(2.0, 7.0) == Ok(-5.0)
 fun subtract_int(left : Int, right : Int) : Result<Int, Error>
 ```
 
-The integer difference. Only the difference must fit, not `-right`.
+The integer difference `left - right`, or `Err(Overflow)`.
 
-```
+Only the difference must fit, not `-right`.
+
+**Example**
+
+```midnite
 Checked.subtract_int(-1, -9223372036854775808) == Ok(9223372036854775807)
 ```
+
+**Stable** · Since 0.1.0
 
 ## `sum_dec`
 
@@ -292,14 +397,20 @@ Checked.subtract_int(-1, -9223372036854775808) == Ok(9223372036854775807)
 fun sum_dec(list : List<Dec>) : Result<Dec, Error>
 ```
 
-Add from left to right, starting at `0.0`. Stop at the first running
-total that overflows, even if a later amount would bring it back in range.
+Add decimals from left to right, starting at `0.0`.
 
-```
+Return `Err(Overflow)` at the first running total that doesn't fit,
+even if a later amount would bring it back in range.
+
+**Example**
+
+```midnite
 Checked.sum_dec([]) == Ok(0.0)
 Checked.sum_dec([19.90, 2.50, -1]) == Ok(21.40)
 Checked.sum_dec([1.0e20, 1.0e20, -1.0e20]) == Err(Checked.Overflow)
 ```
+
+**Stable** · Since 0.1.0
 
 ## `sum_int`
 
@@ -307,11 +418,17 @@ Checked.sum_dec([1.0e20, 1.0e20, -1.0e20]) == Err(Checked.Overflow)
 fun sum_int(list : List<Int>) : Result<Int, Error>
 ```
 
-Add from left to right, starting at `0`. Stop at the first running
-total that overflows, even if the final sum would fit.
+Add integers from left to right, starting at `0`.
 
-```
+Return `Err(Overflow)` at the first running total that doesn't fit,
+even if the final sum would fit.
+
+**Example**
+
+```midnite
 Checked.sum_int([]) == Ok(0)
 Checked.sum_int([45, 30, 15]) == Ok(90)
 Checked.sum_int([9223372036854775807, 1, -1]) == Err(Checked.Overflow)
 ```
+
+**Stable** · Since 0.1.0

@@ -1,17 +1,24 @@
 ## Functions to pass to other functions.
 ##
 ## Write `import Function` or `import Function exposing (identity)`.
+##
+## @since 0.1.0
 module Function exposing
     ( identity
     )
 
 
-## Give back the argument unchanged. For instance, when the elements
-## already are `Option`s, `List.filter_map` needs no conversion.
+## Return `value` unchanged.
+##
+## Pass `identity` to `List.filter_map` to keep the values inside `Some`
+## and discard `None` when the list already contains options.
 ##
 ## ```
 ## Function.identity("hello") == "hello"
 ## List.filter_map([Some(1), None, Some(3)], Function.identity) == [1, 3]
 ## ```
+##
+## @stability stable
+## @since 0.1.0
 fun identity(value : a) : a =
     value

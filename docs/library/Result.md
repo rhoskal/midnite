@@ -1,15 +1,18 @@
 # Result
 
-What an operation that can fail gives back.
+The outcome of an operation that can fail.
 
-An `Ok` holds the value, and an `Err` holds why there is none. Every file
-has `Result`, `Ok` and `Err` without an import.
+Use `Result` when callers need to know why an operation failed.
+If absence alone is enough, use `Option`. Every file has `Result`,
+`Ok` and `Err` without an import.
 
-- `Result`: What an operation that can fail gives back: `Ok` with its value, or `Err` with why there is none.
-- `and_then`: What `f` makes of the value of an `Ok`, which is a `Result` already: a next step that can fail too. An `Err` stays as it is.
-- `map`: What `f` makes of the value of an `Ok`. An `Err` stays as it is.
-- `map_error`: What `f` makes of the error of an `Err`. An `Ok` stays as it is.
-- `with_default`: The value of an `Ok`, or `fallback` for an `Err`.
+**5 stable** · Since 0.1.0
+
+- `Result`: `Ok(value)` on success, or `Err(error)` on failure.
+- `and_then`: Chain a step that can itself fail.
+- `map`: Apply `f` to the value inside `Ok`, leaving `Err` unchanged.
+- `map_error`: Apply `f` to the error inside `Err`, leaving `Ok` unchanged.
+- `with_default`: The value inside `Ok`, or `fallback` for `Err`.
 
 ## `Result`
 
@@ -20,12 +23,15 @@ type Result<value, error> =
 # derives Eq where value : Eq, error : Eq
 ```
 
-What an operation that can fail gives back: `Ok` with its value, or `Err`
-with why there is none.
+`Ok(value)` on success, or `Err(error)` on failure.
 
-```
+**Example**
+
+```midnite
 Ok(1) /= Err("lost")
 ```
+
+**Stable** · Since 0.1.0
 
 ## `and_then`
 
@@ -33,10 +39,14 @@ Ok(1) /= Err("lost")
 fun and_then(result : Result<a, error>, f : (a) uses e -> Result<b, error>) uses e : Result<b, error>
 ```
 
-What `f` makes of the value of an `Ok`, which is a `Result` already: a
-next step that can fail too. An `Err` stays as it is.
+Chain a step that can itself fail.
 
-```
+For `Ok(value)`, return `f(value)` directly. For `Err`, skip `f` and
+return the original error.
+
+**Example**
+
+```midnite
 Result.and_then(Ok(4), fn (n) -> if n > 0 then Ok(n) else Err("low"))
   == Ok(4)
 Result.and_then(Ok(0), fn (n) -> if n > 0 then Ok(n) else Err("low"))
@@ -45,18 +55,24 @@ Result.and_then(Err("no"), fn (n) -> if n > 0 then Ok(n) else Err("low"))
   == Err("no")
 ```
 
+**Stable** · Since 0.1.0
+
 ## `map`
 
 ```midnite
 fun map(result : Result<a, error>, f : (a) uses e -> b) uses e : Result<b, error>
 ```
 
-What `f` makes of the value of an `Ok`. An `Err` stays as it is.
+Apply `f` to the value inside `Ok`, leaving `Err` unchanged.
 
-```
+**Example**
+
+```midnite
 List.map([Ok(1), Err("lost")], fn (it) -> Result.map(it, Int.to_string))
   == [Ok("1"), Err("lost")]
 ```
+
+**Stable** · Since 0.1.0
 
 ## `map_error`
 
@@ -64,12 +80,16 @@ List.map([Ok(1), Err("lost")], fn (it) -> Result.map(it, Int.to_string))
 fun map_error(result : Result<value, a>, f : (a) uses e -> b) uses e : Result<value, b>
 ```
 
-What `f` makes of the error of an `Err`. An `Ok` stays as it is.
+Apply `f` to the error inside `Err`, leaving `Ok` unchanged.
 
-```
+**Example**
+
+```midnite
 List.map([Ok(1), Err(404)], fn (it) -> Result.map_error(it, Int.to_string))
   == [Ok(1), Err("404")]
 ```
+
+**Stable** · Since 0.1.0
 
 ## `with_default`
 
@@ -77,9 +97,16 @@ List.map([Ok(1), Err(404)], fn (it) -> Result.map_error(it, Int.to_string))
 fun with_default(result : Result<a, error>, ~fallback : a) : a
 ```
 
-The value of an `Ok`, or `fallback` for an `Err`.
+The value inside `Ok`, or `fallback` for `Err`.
 
-```
+`fallback` is evaluated even for `Ok`. Use `match` to compute a
+default only on failure or to inspect the error.
+
+**Example**
+
+```midnite
 Result.with_default(Ok(1), ~fallback = 0) == 1
 Result.with_default(Err("lost"), ~fallback = 0) == 0
 ```
+
+**Stable** · Since 0.1.0

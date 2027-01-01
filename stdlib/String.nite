@@ -1,7 +1,10 @@
-## Text: how long it is, the parts of it, and what it reads as.
+## Search, split and transform text, or read it as a number.
 ##
 ## Pass the text first and name settings such as `~count` and `~separator`.
-## Lengths and positions count characters, not bytes.
+## Lengths and positions count Unicode scalar values, not bytes or display
+## columns. Text isn't normalised. For UTF-8 bytes, use `Bytes.from_string`.
+##
+## @since 0.1.0
 module String exposing
     ( at
     , contains?
@@ -31,23 +34,30 @@ import List
 import Option exposing (Option(..))
 
 
-## The number of characters.
+## The number of Unicode scalar values in `text`.
+##
+## A combining accent counts separately from the letter before it.
 ##
 ## ```
 ## String.length("héllo") == 5
 ## String.length("") == 0
 ## ```
+##
+## @stability stable
+## @since 0.1.0
 foreign fun length(text : String) : Int
 
 
-## The character at a position, counted from 0, or `None` when the text has no
-## such position.
+## The character at zero-based `index`, or `None` if out of bounds.
 ##
 ## ```
 ## String.at("abc", ~index = 0) == Some('a')
 ## String.at("abc", ~index = 3) == None
 ## String.at("abc", ~index = -1) == None
 ## ```
+##
+## @stability stable
+## @since 0.1.0
 fun at(text : String, ~index : Int) : Option<Char> =
     if index < 0 then
         None
@@ -59,42 +69,62 @@ fun at(text : String, ~index : Int) : Option<Char> =
         |> List.first()
 
 
-## The first `count` characters, or the whole text when it has no more.
+## Take up to `count` characters from the start of `text`.
+##
+## A zero or negative `count` gives `""`.
 ##
 ## ```
 ## String.take("hello", ~count = 2) == "he"
 ## String.take("hi", ~count = 5) == "hi"
 ## String.take("hello", ~count = 0) == ""
 ## ```
+##
+## @stability stable
+## @since 0.1.0
 foreign fun take(text : String, ~count : Int) : String
 
 
-## The text without its first `count` characters.
+## Skip the first `count` characters and return the rest.
+##
+## A zero or negative `count` leaves `text` unchanged. Skipping past
+## the end gives `""`.
 ##
 ## ```
 ## String.drop("hello", ~count = 2) == "llo"
 ## String.drop("hi", ~count = 5) == ""
 ## String.drop("hello", ~count = 0) == "hello"
 ## ```
+##
+## @stability stable
+## @since 0.1.0
 foreign fun drop(text : String, ~count : Int) : String
 
 
-## The text with as many `fill` in front of it as bring it to `width`
-## characters. A text that is that long already comes back as it is.
+## Add `fill` on the left until `text` is at least `width` characters long.
+##
+## Longer strings are never truncated.
 ##
 ## ```
 ## String.pad_start("7", ~width = 3, ~fill = '0') == "007"
 ## String.pad_start("1234", ~width = 3, ~fill = '0') == "1234"
 ## ```
+##
+## @stability stable
+## @since 0.1.0
 fun pad_start(text : String, ~width : Int, ~fill : Char) : String =
     padding(text, ~width, ~fill) <> text
 
 
-## The same with the `fill` after the text.
+## Add `fill` on the right until `text` is at least `width` characters long.
+##
+## Longer strings are never truncated.
 ##
 ## ```
 ## String.pad_end("7", ~width = 3, ~fill = '.') == "7.."
 ## ```
+##
+## @stability stable
+## @since 0.1.0
 fun pad_end(text : String, ~width : Int, ~fill : Char) : String =
     text <> padding(text, ~width, ~fill)
 
@@ -113,18 +143,25 @@ fun padding(text : String, ~width : Int, ~fill : Char) : String =
         |> repeat(~times = width - size)
 
 
-## The characters, in order.
+## The characters of `text` in order.
+##
+## Use `List.to_string` to join them again.
 ##
 ## ```
 ## String.to_list("hi") == ['h', 'i']
 ## String.to_list("") == []
 ## ```
+##
+## @stability stable
+## @since 0.1.0
 foreign fun to_list(text : String) : List<Char>
 
 
-## The parts of the text between the places where `separator` is found, from
-## the left. There is one part more than the times it is found, so the list is
-## never empty, and `""` is found before every character and at the end.
+## Split `text` at each non-overlapping occurrence of `separator`.
+##
+## Match from left to right and keep empty parts, including those at
+## either end. The result always has one more part than matches.
+## An empty separator matches before every character and at the end.
 ##
 ## ```
 ## String.split("a,b,c", ~separator = ",") == ["a", "b", "c"]
@@ -132,72 +169,102 @@ foreign fun to_list(text : String) : List<Char>
 ## String.split("abc", ~separator = ",") == ["abc"]
 ## String.split("ab", ~separator = "") == ["", "a", "b", ""]
 ## ```
+##
+## @stability stable
+## @since 0.1.0
 foreign fun split(text : String, ~separator : String) : List<String>
 
 
-## The text with `by` in the place of every `each`.
+## Replace all non-overlapping occurrences of `each` with `by`.
+##
+## Both strings are literal. If `each` is empty, insert `by` before every
+## character and at the end.
 ##
 ## ```
 ## String.replace("a-b-c", ~each = "-", ~by = "+") == "a+b+c"
 ## ```
+##
+## @stability stable
+## @since 0.1.0
 fun replace(text : String, ~each : String, ~by : String) : String =
     text
     |> split(~separator = each)
     |> List.join(~separator = by)
 
 
-## The text without the white space at its start and at its end. White space
-## is what `Char.whitespace?` says it is.
+## Remove white space from both ends of `text`.
+##
+## `Char.whitespace?` determines which characters to remove.
 ##
 ## ```
 ## String.trim("  hi \n") == "hi"
 ## ```
+##
+## @stability stable
+## @since 0.1.0
 fun trim(text : String) : String =
     text
     |> trim_start()
     |> trim_end()
 
 
-## The text without the white space at its start.
+## Remove leading white space as defined by `Char.whitespace?`.
 ##
 ## ```
 ## String.trim_start("  hi ") == "hi "
 ## ```
+##
+## @stability stable
+## @since 0.1.0
 foreign fun trim_start(text : String) : String
 
 
-## The text without the white space at its end.
+## Remove trailing white space as defined by `Char.whitespace?`.
 ##
 ## ```
 ## String.trim_end("  hi ") == "  hi"
 ## ```
+##
+## @stability stable
+## @since 0.1.0
 foreign fun trim_end(text : String) : String
 
 
-## The text in uppercase, using the default rules of Unicode 18.0.0, not
-## the machine's language. One character can become several.
+## Convert `text` to uppercase using the default rules of Unicode 18.0.0.
+##
+## One character can become several. The machine's language has no effect.
 ##
 ## ```
 ## String.to_upper("Hello!") == "HELLO!"
 ## String.to_upper("Straße") == "STRASSE"
 ## ```
+##
+## @stability stable
+## @since 0.1.0
 foreign fun to_upper(text : String) : String
 
 
-## The text in lowercase, using the default rules of Unicode 18.0.0, not
-## the machine's language. The letters around a Greek `Σ` decide its form.
+## Convert `text` to lowercase using the default rules of Unicode 18.0.0.
+##
+## The letters around a Greek `Σ` decide its form. The machine's language
+## has no effect.
 ##
 ## ```
 ## String.to_lower("Hello!") == "hello!"
 ## String.to_lower("ΟΣ ΟΣΑ") == "ος οσα"
 ## String.to_lower("İ") == "i\u{307}"
 ## ```
+##
+## @stability stable
+## @since 0.1.0
 foreign fun to_lower(text : String) : String
 
 
-## The `Int` that the text writes, or `None` if the number does not fit or
-## the text is not a number. A `-` or none, then one decimal digit or more,
-## and nothing else.
+## Read a base-ten `Int`, or return `None` for invalid or out-of-range input.
+##
+## The whole string must be an optional `-` followed by one or more
+## digits from `0` through `9`. Leading zeros are allowed, but white
+## space, a leading `+`, underscores and base prefixes aren't.
 ##
 ## ```
 ## String.to_int("42") == Some(42)
@@ -206,6 +273,9 @@ foreign fun to_lower(text : String) : String
 ## String.to_int("4.2") == None
 ## String.to_int("") == None
 ## ```
+##
+## @stability stable
+## @since 0.1.0
 fun to_int(text : String) : Option<Int> =
     if int?(text) then
         Some(as_int(text))
@@ -221,16 +291,20 @@ foreign fun int?(text : String) : Bool
 foreign fun as_int(text : String) : Int
 
 
-## Read an exact `Dec`, or `None` if the text is not a number, the value
-## is out of range or it would need rounding. Write an optional `-`, digits,
-## an optional point followed by digits, and an optional exponent (`e` or
-## `E`, an optional sign and digits).
+## Read a `Dec` without rounding.
+##
+## Write an optional `-`, digits, an optional point followed by digits,
+## and an optional exponent (`e` or `E`, an optional sign and digits).
+## Invalid text, overflow and values that need rounding all give `None`.
 ##
 ## ```
 ## String.to_dec("19.90") == String.to_dec("19.9")
 ## String.to_dec("1E+3") == Some(Int.to_dec(1000))
 ## String.to_dec("1.0e-19") == None
 ## ```
+##
+## @stability stable
+## @since 0.1.0
 fun to_dec(text : String) : Option<Dec> =
     read_dec(text, Some, ~invalid = None)
 
@@ -238,15 +312,20 @@ fun to_dec(text : String) : Option<Dec> =
 foreign fun read_dec(text : String, decoded : (Dec) -> a, ~invalid : a) : a
 
 
-## The `Float` nearest to the number that the text writes, or `None` when
-## it writes none: what an `Int` is written as, then a point with digits
-## after it or none, then an exponent or none.
+## Read a number as the nearest `Float`, or return `None` on failure.
+##
+## Use the same spelling as for `String.to_dec`, without an `f64` suffix.
+## Very small numbers can round to zero. Invalid text, overflow to infinity,
+## `"NaN"` and `"Infinity"` give `None`.
 ##
 ## ```
 ## String.to_float("2.5") == Some(2.5f64)
 ## String.to_float("1e3") == Some(1000.0f64)
 ## String.to_float("two") == None
 ## ```
+##
+## @stability stable
+## @since 0.1.0
 fun to_float(text : String) : Option<Float> =
     if float?(text) then
         Some(as_float(text))
@@ -264,12 +343,17 @@ foreign fun float?(text : String) : Bool
 foreign fun as_float(text : String) : Float
 
 
-## Whether `part` is somewhere in the text. `""` is in every `String`.
+## Whether `part` occurs anywhere in `text`, matching case exactly.
+##
+## Every string contains `""`.
 ##
 ## ```
 ## String.contains?("hello", ~part = "ell")
 ## not String.contains?("hello", ~part = "L")
 ## ```
+##
+## @stability stable
+## @since 0.1.0
 foreign fun contains?(text : String, ~part : String) : Bool
 
 
@@ -278,6 +362,9 @@ foreign fun contains?(text : String, ~part : String) : Bool
 ## ```
 ## String.starts_with?("https://midnite", ~prefix = "https")
 ## ```
+##
+## @stability stable
+## @since 0.1.0
 foreign fun starts_with?(text : String, ~prefix : String) : Bool
 
 
@@ -286,15 +373,23 @@ foreign fun starts_with?(text : String, ~prefix : String) : Bool
 ## ```
 ## String.ends_with?("photo.png", ~suffix = ".png")
 ## ```
+##
+## @stability stable
+## @since 0.1.0
 foreign fun ends_with?(text : String, ~suffix : String) : Bool
 
 
-## The text `times` times over, and `""` when `times` is 0 or less.
+## Repeat `text` the given number of times.
+##
+## A zero or negative `times` gives `""`.
 ##
 ## ```
 ## String.repeat("ab", ~times = 3) == "ababab"
 ## String.repeat("ab", ~times = 0) == ""
 ## ```
+##
+## @stability stable
+## @since 0.1.0
 fun repeat(text : String, ~times : Int) : String =
     repeat_onto(text, ~times, ~repeated = "")
 

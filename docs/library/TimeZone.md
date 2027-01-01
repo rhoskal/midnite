@@ -7,11 +7,13 @@ look up a zone, then reuse the zone for both directions. No function
 reads a clock or uses the system time zone. The examples also use
 `Date`, `Time` and `Timestamp`.
 
+**9 stable** · Since 0.1.0
+
 - `Error`: Why a lookup or conversion failed.
-- `Local`: The date and time shown at an instant, and the offset in seconds east of UTC.
+- `Local`: The local date, time and offset in seconds east of UTC at an instant.
 - `Resolution`: The possible instants for a local date and time.
-- `TimeZone`: An IANA name with its rules from one snapshot. Both the spelling of the name and the version matter for equality.
-- `lookup`: Look up a case-sensitive IANA name or link in `rules`. A numeric offset such as `-04:00` is not a zone name.
+- `TimeZone`: An IANA time zone name paired with the rules from one snapshot.
+- `lookup`: Look up a case-sensitive IANA name or link in `rules`.
 - `name`: The name used for lookup, even when it was a link to another name.
 - `resolve`: Find the instants at which the local clock shows `date` and `time`.
 - `to_local`: Show an instant in `zone`, keeping all nine fractional digits.
@@ -34,10 +36,14 @@ the snapshot doesn't cover the input. `InvalidRules` indicates a
 problem with the tables, such as more than two instants for one
 reading. A known gap is a successful result, `Ok(TimeZone.Gap)`.
 
-```
+**Example**
+
+```midnite
 TimeZone.lookup("Mars/Olympus", ~rules = Tzdb.v2026f)
   == Err(TimeZone.UnknownZone("Mars/Olympus"))
 ```
+
+**Stable** · Since 0.1.0
 
 ## `Local`
 
@@ -46,13 +52,14 @@ type Local = Local(date : Date, time : Time, offset_seconds : Int)
 # derives Eq
 ```
 
-The date and time shown at an instant, and the offset in seconds
-east of UTC.
+The local date, time and offset in seconds east of UTC at an instant.
 
 The offset tells the two occurrences of a repeated time apart. It
 need not be a whole number of hours or even minutes.
 
-```
+**Example**
+
+```midnite
 let kathmandu = TimeZone.lookup("Asia/Kathmandu", ~rules = Tzdb.v2026f) in
   match Pair(kathmandu, Timestamp.parse("2025-06-30T18:20:00Z")) with
   | Pair(Ok(zone), Ok(at)) ->
@@ -61,6 +68,8 @@ let kathmandu = TimeZone.lookup("Asia/Kathmandu", ~rules = Tzdb.v2026f) in
   | _ -> False
   end
 ```
+
+**Stable** · Since 0.1.0
 
 ## `Resolution`
 
@@ -78,7 +87,9 @@ The possible instants for a local date and time.
 instant. When clocks repeat a reading, `Ambiguous` gives the earlier
 instant first. No instant is chosen for you.
 
-```
+**Example**
+
+```midnite
 let ny = TimeZone.lookup("America/New_York", ~rules = Tzdb.v2026f) in
   match Pair(ny, Timestamp.parse("2025-11-02T06:30:00Z")) with
   | Pair(Ok(zone), Ok(at)) ->
@@ -94,6 +105,8 @@ let ny = TimeZone.lookup("America/New_York", ~rules = Tzdb.v2026f) in
   end
 ```
 
+**Stable** · Since 0.1.0
+
 ## `TimeZone`
 
 ```midnite
@@ -101,13 +114,18 @@ type TimeZone
 implement Eq for TimeZone
 ```
 
-An IANA name with its rules from one snapshot. Both the spelling of
-the name and the version matter for equality.
+An IANA time zone name paired with the rules from one snapshot.
 
-```
+Two zones are equal only if both the name and the version match.
+
+**Example**
+
+```midnite
 TimeZone.lookup("America/Havana", ~rules = Tzdb.v2026c)
   /= TimeZone.lookup("America/Havana", ~rules = Tzdb.v2026f)
 ```
+
+**Stable** · Since 0.1.0
 
 ## `lookup`
 
@@ -115,14 +133,20 @@ TimeZone.lookup("America/Havana", ~rules = Tzdb.v2026c)
 fun lookup(id : String, ~rules : Tzdb.Snapshot) : Result<TimeZone, Error>
 ```
 
-Look up a case-sensitive IANA name or link in `rules`. A numeric
-offset such as `-04:00` is not a zone name.
+Look up a case-sensitive IANA name or link in `rules`.
 
-```
+A numeric offset such as `-04:00` isn't a zone name. An unknown name
+gives `Err(TimeZone.UnknownZone(id))`.
+
+**Example**
+
+```midnite
 TimeZone.lookup("Europe/Paris", ~rules = Tzdb.v2026f)
   |> Result.map(TimeZone.name) == Ok("Europe/Paris")
 TimeZone.lookup("-04:00", ~rules = Tzdb.v2026f) == Err(TimeZone.UnknownZone("-04:00"))
 ```
+
+**Stable** · Since 0.1.0
 
 ## `name`
 
@@ -132,10 +156,14 @@ fun name(zone : TimeZone) : String
 
 The name used for lookup, even when it was a link to another name.
 
-```
+**Example**
+
+```midnite
 TimeZone.lookup("US/Eastern", ~rules = Tzdb.v2026f)
   |> Result.map(TimeZone.name) == Ok("US/Eastern")
 ```
+
+**Stable** · Since 0.1.0
 
 ## `resolve`
 
@@ -145,10 +173,15 @@ fun resolve(~date : Date, ~time : Time, ~zone : TimeZone) : Result<Resolution, E
 
 Find the instants at which the local clock shows `date` and `time`.
 
-Local dates run from 1970-01-01 through 2099-12-31. A date outside
+A skipped reading gives `Gap`, a single match gives `Unique`, and a
+repeated reading gives `Ambiguous` with the earlier instant first.
+
+Local dates run from `1970-01-01` through `2099-12-31`. A date outside
 that range gives `Err(TimeZone.OutsideCoverage)`, not `Ok(TimeZone.Gap)`.
 
-```
+**Example**
+
+```midnite
 let
     ny = TimeZone.lookup("America/New_York", ~rules = Tzdb.v2026f)
     reading = Pair(Date.parse("2025-03-09"), Time.parse("02:30"))
@@ -160,6 +193,8 @@ let
   end
 ```
 
+**Stable** · Since 0.1.0
+
 ## `to_local`
 
 ```midnite
@@ -168,11 +203,14 @@ fun to_local(instant : Timestamp, ~zone : TimeZone) : Result<Local, Error>
 
 Show an instant in `zone`, keeping all nine fractional digits.
 
-The snapshots cover UTC from the start of 1969-12-31 up to but not
-including 2100-01-02. The extra day on each side covers instants
-returned by `resolve` at the edges of the local calendar.
+The snapshots cover UTC from the start of `1969-12-31` up to but not
+including `2100-01-02`. The extra day on each side covers instants
+returned by `TimeZone.resolve` at the edges of the local calendar.
+Other instants give `Err(TimeZone.OutsideCoverage)`.
 
-```
+**Example**
+
+```midnite
 let ny = TimeZone.lookup("America/New_York", ~rules = Tzdb.v2026f) in
   match Pair(ny, Timestamp.parse("2025-03-09T07:00:00.000000001Z")) with
   | Pair(Ok(zone), Ok(at)) ->
@@ -182,6 +220,8 @@ let ny = TimeZone.lookup("America/New_York", ~rules = Tzdb.v2026f) in
   end
 ```
 
+**Stable** · Since 0.1.0
+
 ## `version`
 
 ```midnite
@@ -190,7 +230,11 @@ fun version(zone : TimeZone) : String
 
 The IANA release used for this zone.
 
-```
+**Example**
+
+```midnite
 TimeZone.lookup("America/Havana", ~rules = Tzdb.v2026f)
   |> Result.map(TimeZone.version) == Ok("2026f")
 ```
+
+**Stable** · Since 0.1.0

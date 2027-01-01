@@ -1,35 +1,35 @@
 # The standard library
 
 - [Bitwise](Bitwise.md): Operations on the 64 bits of an `Int`.
-- [Bytes](Bytes.md): Immutable binary data. Each byte is an `Int` from 0 through 255.
-- [Char](Char.md): The number and the `String` of a `Char`, and what kind of character it is.
+- [Bytes](Bytes.md): Immutable byte sequences and UTF-8 conversions.
+- [Char](Char.md): Convert and classify individual Unicode characters.
 - [Checked](Checked.md): Decimal and integer arithmetic with failures as values.
-- [Cli](Cli.md): Programs for the command line.
+- [Cli](Cli.md): Define a command-line program, read its arguments and report its exit status.
 - [Clock](Clock.md): Read the wall clock.
-- [Console](Console.md): Lines of text on the console.
+- [Console](Console.md): Read and write lines of UTF-8 text on the console.
 - [Date](Date.md): Calendar dates without a time of day or a time zone.
 - [Dec](Dec.md): Fixed-point decimal numbers with 18 places after the point.
 - [Env](Env.md): Read individual environment variables.
-- [File](File.md): Directories and UTF-8 text files.
+- [File](File.md): Inspect paths, list directories and read or write UTF-8 text files.
 - [Float](Float.md): Binary64 arithmetic, mathematical functions and conversions.
 - [Function](Function.md): Functions to pass to other functions.
-- [Http](Http.md): Requests and responses as values (experimental).
-- [Http.Server](Http.Server.md): Serve an application under `midnite run` (experimental).
-- [Int](Int.md): Parity, common factors and conversions from `Int`.
-- [Json](Json.md): Read and write JSON without rounding numbers or merging object members (experimental).
-- [Json.Decode](Json.Decode.md): Read JSON into application types with ordinary functions (experimental).
-- [List](List.md): Lists: what is in one, and the lists that are made of one.
+- [Http](Http.md): Build and inspect HTTP requests and responses as values.
+- [Http.Server](Http.Server.md): Serve an HTTP/1.1 application under `midnite run`.
+- [Int](Int.md): Signed 64-bit integers, common factors and conversions.
+- [Json](Json.md): Read and write JSON without rounding numbers or merging object members.
+- [Json.Decode](Json.Decode.md): Read JSON into application types with ordinary functions.
+- [List](List.md): Build, search, transform and combine lists.
 - [Map](Map.md): Look up values by key.
-- [Option](Option.md): A value that may not be there.
+- [Option](Option.md): A value that may be absent.
 - [Order](Order.md): Compare two values in the order used by `List.sort`, `Set` and `Map`.
 - [Pair](Pair.md): Two values together.
-- [Result](Result.md): What an operation that can fail gives back.
+- [Result](Result.md): The outcome of an operation that can fail.
 - [Set](Set.md): Distinct elements, in ascending order.
-- [String](String.md): Text: how long it is, the parts of it, and what it reads as.
-- [Task](Task.md): Run jobs together and wait for them to finish.
-- [Test](Test.md): Check the result of a test.
+- [String](String.md): Search, split and transform text, or read it as a number.
+- [Task](Task.md): Run jobs concurrently, wait for results and handle cancellation.
+- [Test](Test.md): Check conditions and compare test results with expected values.
 - [Time](Time.md): Time of day without a date or a time zone.
 - [TimeZone](TimeZone.md): Convert between instants and local calendar readings in a named zone.
 - [Timestamp](Timestamp.md): Instants on the UTC timeline, to the nanosecond.
 - [Tzdb](Tzdb.md): Versioned snapshots of the IANA time zone database.
-- [Unit](Unit.md): One value for an answer that carries no data.
+- [Unit](Unit.md): A result that carries no data.

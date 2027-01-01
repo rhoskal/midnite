@@ -3,6 +3,8 @@
 ## Write `import Order` or `import Order exposing (Order(..))`. For
 ## `Float`s this order puts all `NaN`s last, even though `<=` and `==`
 ## are both false for two `NaN`s.
+##
+## @since 0.1.0
 module Order exposing
     ( Comparable(..)
     , Order(..)
@@ -14,18 +16,21 @@ module Order exposing
 import Option exposing (Option(..))
 
 
-## The left value comes first, the two tie, or the right value comes first.
+## The result of a comparison: `Less`, `Equal` or `Greater`.
 ##
 ## ```
 ## Order.compare(1, 2) == Order.Less
 ## ```
+##
+## @stability stable
+## @since 0.1.0
 type Order =
     | Less
     | Equal
     | Greater
 
 
-## A type with one order.
+## A type with a single ordering for comparisons, sorting and keys.
 ##
 ## `Int`, `Dec`, `Float`, `Char` and `String` have built-in orders. For a type
 ## `T`, write `implement Comparable for T = compare` in its own module
@@ -45,26 +50,38 @@ type Order =
 ##        right
 ##  in earlier('z', 'a')) == 'a'
 ## ```
+##
+## @stability stable
+## @since 0.1.0
 constraint Comparable<a> =
-    ## Compare two values of the same type. An `Equal` result means they
-    ## count as one key in a map or one element in a set.
+    ## Compare `left` with `right` in their type's order.
+    ##
+    ## An `Equal` result means they count as one key in a map or one
+    ## element in a set, even when `==` is false.
     ##
     ## ```
     ## Order.compare("ab", "a") == Order.Greater
     ## Order.compare(0.0f64 / 0, 0.0f64 / 0) == Order.Equal
     ## Order.compare(1.0f64, 0.0f64 / 0) == Order.Less
     ## ```
+    ##
+    ## @stability stable
+    ## @since 0.1.0
     fun compare(left : a, right : a) : Order
 end
 
 
-## The earlier value in `Order.compare` order, keeping the left on a tie.
-## A number comes before `NaN`.
+## The smaller value, keeping `left` on a tie.
+##
+## `Order.compare` puts every number before `NaN`.
 ##
 ## ```
 ## Order.min(3, 5) == 3
 ## Order.min(Float.nan, 1f64) == 1f64
 ## ```
+##
+## @stability stable
+## @since 0.1.0
 fun min(left : a, right : a) : a where a : Comparable =
     match compare(left, right) with
     | Greater -> right
@@ -72,12 +89,17 @@ fun min(left : a, right : a) : a where a : Comparable =
     end
 
 
-## The later value in `Order.compare` order, keeping the left on a tie.
+## The larger value, keeping `left` on a tie.
+##
+## `Order.compare` puts `NaN` after every number.
 ##
 ## ```
 ## Order.max("a", "b") == "b"
 ## Order.max(-0.5, -0.3) == -0.3
 ## ```
+##
+## @stability stable
+## @since 0.1.0
 fun max(left : a, right : a) : a where a : Comparable =
     match compare(left, right) with
     | Less -> right
@@ -85,7 +107,8 @@ fun max(left : a, right : a) : a where a : Comparable =
     end
 
 
-## Keep `x` between the inclusive bounds in `Order.compare` order.
+## Keep `x` between `low` and `high`, inclusive.
+##
 ## Return `None` if `low` comes after `high`. A `NaN` sorts after every
 ## number, so a finite upper bound replaces it.
 ##
@@ -94,6 +117,9 @@ fun max(left : a, right : a) : a where a : Comparable =
 ## Order.clamp(0.5, ~low = 0, ~high = 1) == Some(0.5)
 ## Order.clamp(5, ~low = 10, ~high = 0) == None
 ## ```
+##
+## @stability stable
+## @since 0.1.0
 fun clamp(x : a, ~low : a, ~high : a) : Option<a> where a : Comparable =
     match compare(low, high) with
     | Greater -> None

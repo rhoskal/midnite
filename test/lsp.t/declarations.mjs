@@ -169,7 +169,7 @@ await session(async ({ request, notify }) => {
   ].join("\n"));
   assert.equal(await hover(client, 0, 28), "type Span\nimplement Eq for Span");
   assert.match(await hover(client, 0, 35), /A positive duration/);
-  assert.match(await hover(client, 1, 22), /fun map\(list : List<a>, f : \(a\) uses e -> b\) uses e : List<b>\n\nWhat `f` makes/);
+  assert.match(await hover(client, 1, 22), /fun map\(list : List<a>, f : \(a\) uses e -> b\) uses e : List<b>\n\nApply `f` to each element from first to last/);
   // A change in another document, with the client still at version 1.
   notify("textDocument/didChange", {
     textDocument: { ...span, version: 2 },
