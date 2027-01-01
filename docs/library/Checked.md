@@ -13,10 +13,14 @@ first error. A failure in an argument is not caught by the call.
 ```
 
 - `Error`: The result does not fit, a divisor is zero, an `Int` power has a negative exponent, or the number of decimal places is outside 0 through 18. Rounding itself is not a failure, even when the answer rounds to zero.
+- `abs`: Like `Dec.abs`, but return the error for the smallest `Dec`.
+- `abs_int`: Like `Int.abs`, but return the error for the smallest `Int`.
 - `add`: The exact sum, if it fits.
 - `add_int`: The integer sum, if it fits.
 - `divide`: Divide, rounding once to 18 decimal places, nearest with ties to even.
 - `divide_int`: Like `div`, round down. A zero divisor and the smallest `Int` divided by `-1` are errors.
+- `gcd_int`: The nonnegative greatest common divisor, if it fits. Two zeros give zero.
+- `lcm_int`: The nonnegative least common multiple, if it fits. A zero on either side gives zero.
 - `multiply`: Multiply, rounding once to 18 decimal places, nearest with ties to even. Only the rounded product needs to fit.
 - `multiply_int`: The integer product, if it fits.
 - `negate`: Reverse the sign. Only the smallest `Dec` overflows.
@@ -45,6 +49,30 @@ negative exponent, or the number of decimal places is outside 0 through
 
 ```
 Checked.power(0.0, ~exponent = -1) == Err(Checked.DivisionByZero)
+```
+
+## `abs`
+
+```midnite
+fun abs(n : Dec) : Result<Dec, Error>
+```
+
+Like `Dec.abs`, but return the error for the smallest `Dec`.
+
+```
+Checked.abs(-170141183460469231731.687303715884105728) == Err(Checked.Overflow)
+```
+
+## `abs_int`
+
+```midnite
+fun abs_int(n : Int) : Result<Int, Error>
+```
+
+Like `Int.abs`, but return the error for the smallest `Int`.
+
+```
+Checked.abs_int(-9223372036854775808) == Err(Checked.Overflow)
 ```
 
 ## `add`
@@ -96,6 +124,33 @@ by `-1` are errors.
 ```
 Checked.divide_int(-7, 2) == Ok(-4)
 Checked.divide_int(1, 0) == Err(Checked.DivisionByZero)
+```
+
+## `gcd_int`
+
+```midnite
+fun gcd_int(left : Int, right : Int) : Result<Int, Error>
+```
+
+The nonnegative greatest common divisor, if it fits. Two zeros give zero.
+
+```
+Checked.gcd_int(-9223372036854775808, 0) == Err(Checked.Overflow)
+Checked.gcd_int(-9223372036854775808, -1) == Ok(1)
+```
+
+## `lcm_int`
+
+```midnite
+fun lcm_int(left : Int, right : Int) : Result<Int, Error>
+```
+
+The nonnegative least common multiple, if it fits. A zero on either
+side gives zero.
+
+```
+Checked.lcm_int(9223372036854775807, 2) == Err(Checked.Overflow)
+Checked.lcm_int(-6, 8) == Ok(24)
 ```
 
 ## `multiply`

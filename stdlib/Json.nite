@@ -12,6 +12,7 @@ module Json exposing
     , Value(..)
     , dec
     , describe
+    , float
     , int
     , parse
     , pretty
@@ -21,6 +22,7 @@ module Json exposing
 
 import Char
 import Dec
+import Float
 import Int
 import List
 import Option exposing (Option(..))
@@ -91,6 +93,21 @@ fun int(n : Int) : Value =
 ## ```
 fun dec(n : Dec) : Value =
     Number(Decimal(Dec.to_string(n)))
+
+
+## Write a finite `Float` using its shortest round-trip spelling, including
+## the sign of zero. JSON has no infinities or `NaN`, so those give `None`.
+##
+## ```
+## Json.float(0.1f64) |> Option.map(Json.to_string) == Some("0.1")
+## Json.float(-0f64) |> Option.map(Json.to_string) == Some("-0.0")
+## Json.float(Float.infinity) == None
+## ```
+fun float(n : Float) : Option<Value> =
+    if Float.finite?(n) then
+        Some(Number(Decimal(Float.to_string(n))))
+    else
+        None
 
 
 ## Where and why parsing failed. Lines and columns count from one.

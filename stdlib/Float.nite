@@ -1,15 +1,120 @@
-## Approximate binary64 numbers. Write `f64` on a literal, as in `1.34f64`.
+## Binary64 arithmetic, mathematical functions and conversions.
 ##
-## Converting a `Float` to an `Int` stops the program
-## if it is infinite or not a number, or the answer does not fit an `Int`.
+## Write `f64` on a literal, as in `1.34f64`. Use `Float.close?` when
+## comparing approximations. Angles are in radians. The last digits of
+## trigonometric functions, exponentials and logarithms can vary by platform.
+##
+## `Float.to_int` and `Float.to_dec` return `None` if the value cannot be
+## preserved. `round`, `floor`, `ceiling` and `truncate` stop the program
+## if the result is not a finite number in the `Int` range.
 module Float exposing
-    ( ceiling
+    ( abs
+    , acos
+    , asin
+    , atan
+    , atan2
+    , ceiling
+    , close?
+    , cos
+    , exp
+    , finite?
     , floor
+    , hypot
+    , infinite?
+    , infinity
+    , log
+    , log10
+    , log2
+    , nan
+    , nan?
+    , pi
     , power
     , round
+    , sin
+    , sqrt
+    , tan
+    , to_dec
+    , to_int
     , to_string
     , truncate
     )
+
+import Option exposing (Option(..))
+
+
+## The nearest `Float` to the ratio of a circle's circumference to its diameter.
+##
+## ```
+## Float.pi > 3.14f64
+## ```
+pi : Float = 3.141592653589793f64
+
+
+## Positive infinity. Negate it for negative infinity.
+##
+## ```
+## -Float.infinity == -1f64 / 0
+## ```
+infinity : Float = 1f64 / 0
+
+
+## Not a number. Use `Float.nan?` to test for it, not `==`.
+##
+## ```
+## Float.nan /= Float.nan
+## ```
+nan : Float = 0f64 / 0
+
+
+## The magnitude. Both zeros give positive zero. `NaN` stays `NaN`.
+##
+## ```
+## Float.abs(-2.5f64) == 2.5f64
+## Float.to_string(Float.abs(-0f64)) == "0.0"
+## ```
+foreign fun abs(x : Float) : Float
+
+
+## Whether the value is neither infinite nor `NaN`. Both zeros are finite.
+##
+## ```
+## Float.finite?(-0f64)
+## not Float.finite?(Float.infinity)
+## ```
+fun finite?(x : Float) : Bool =
+    abs(x) < infinity
+
+
+## Whether the value is positive or negative infinity.
+##
+## ```
+## Float.infinite?(-1f64 / 0)
+## not Float.infinite?(Float.nan)
+## ```
+fun infinite?(x : Float) : Bool =
+    abs(x) == infinity
+
+
+## Whether the value is `NaN`.
+##
+## ```
+## Float.nan?(0f64 / 0)
+## not Float.nan?(1f64 / 0)
+## ```
+fun nan?(x : Float) : Bool =
+    not finite?(x) and not infinite?(x)
+
+
+## Whether two values agree within an absolute tolerance, in the same units
+## as the inputs. A negative or non-finite tolerance always gives `False`.
+## Equal infinities agree. `NaN` never does.
+##
+## ```
+## Float.close?(0.1f64 + 0.2f64, 0.3f64, ~within = 1.0e-15f64)
+## not Float.close?(1, 1.5f64, ~within = 0.1f64)
+## ```
+fun close?(left : Float, right : Float, ~within : Float) : Bool =
+    finite?(within) and within >= 0 and (left == right or abs(left - right) <= within)
 
 
 ## A floating-point power, including fractional exponents. For an integer
@@ -19,6 +124,148 @@ module Float exposing
 ## Float.power(4.0f64, ~exponent = 0.5f64) == 2.0f64
 ## ```
 foreign fun power(base : Float, ~exponent : Float) : Float
+
+
+## The square root, keeping the sign of zero. A negative input gives `NaN`.
+##
+## ```
+## Float.sqrt(9) == 3
+## Float.nan?(Float.sqrt(-1))
+## ```
+foreign fun sqrt(x : Float) : Float
+
+
+## The length of the hypotenuse given the other two sides. Unlike taking
+## the square root of a sum of squares, the squares need not fit in a `Float`.
+##
+## ```
+## Float.hypot(3, 4) == 5
+## Float.finite?(Float.hypot(3.0e200f64, 4.0e200f64))
+## ```
+foreign fun hypot(left : Float, right : Float) : Float
+
+
+## The exponential function, with base e.
+##
+## ```
+## Float.exp(0) == 1
+## Float.close?(Float.exp(1), 2.71828f64, ~within = 0.00001f64)
+## ```
+foreign fun exp(x : Float) : Float
+
+
+## The natural logarithm. Zero gives negative infinity, a negative input `NaN`.
+##
+## ```
+## Float.log(1) == 0
+## Float.log(0) == -Float.infinity
+## ```
+foreign fun log(x : Float) : Float
+
+
+## The base-two logarithm, with the same domain as `Float.log`.
+##
+## ```
+## Float.log2(1024) == 10
+## ```
+foreign fun log2(x : Float) : Float
+
+
+## The base-ten logarithm, with the same domain as `Float.log`.
+##
+## ```
+## Float.log10(1000) == 3
+## ```
+foreign fun log10(x : Float) : Float
+
+
+## The sine of an angle in radians.
+##
+## ```
+## Float.close?(Float.sin(Float.pi / 6), 0.5f64, ~within = 1.0e-15f64)
+## ```
+foreign fun sin(angle : Float) : Float
+
+
+## The cosine of an angle in radians.
+##
+## ```
+## Float.cos(0) == 1
+## ```
+foreign fun cos(angle : Float) : Float
+
+
+## The tangent of an angle in radians.
+##
+## ```
+## Float.close?(Float.tan(Float.pi / 4), 1, ~within = 1.0e-15f64)
+## ```
+foreign fun tan(angle : Float) : Float
+
+
+## The inverse sine, from `-pi / 2` to `pi / 2`. Outside `[-1, 1]` the result is `NaN`.
+##
+## ```
+## Float.asin(0) == 0
+## ```
+foreign fun asin(x : Float) : Float
+
+
+## The inverse cosine, from zero to pi. Outside `[-1, 1]` the result is `NaN`.
+##
+## ```
+## Float.acos(1) == 0
+## ```
+foreign fun acos(x : Float) : Float
+
+
+## The inverse tangent, from `-pi / 2` to `pi / 2`.
+##
+## ```
+## Float.atan(0) == 0
+## ```
+foreign fun atan(x : Float) : Float
+
+
+## The angle from the positive x-axis to `(x, y)`, from `-pi` to `pi`.
+## Unlike `atan(y / x)` this distinguishes opposite quadrants.
+##
+## ```
+## Float.close?(Float.atan2(~y = 1, ~x = -1), 3 * Float.pi / 4, ~within = 1.0e-15f64)
+## ```
+foreign fun atan2(~y : Float, ~x : Float) : Float
+
+
+## The same number as an `Int`, or `None` for a fraction, an infinity,
+## `NaN` or a number outside the `Int` range. Both zeros give `Some(0)`.
+##
+## ```
+## Float.to_int(3f64) == Some(3)
+## Float.to_int(2.5f64) == None
+## Float.to_int(Int.to_float(9223372036854775807)) == None
+## ```
+fun to_int(x : Float) : Option<Int> =
+    whole(x, Some, ~invalid = None)
+
+
+foreign fun whole(x : Float, exact : (Int) -> a, ~invalid : a) : a
+
+
+## The exact stored value as a `Dec`, or `None` if it doesn't fit exactly.
+## This converts the binary value, not its shortest spelling. For example,
+## `0.1f64` is slightly larger than a tenth and needs more than 18 places.
+## To read decimal input exactly, use `String.to_dec` on the original digits.
+##
+## ```
+## Float.to_dec(0.125f64) == Some(0.125)
+## Float.to_dec(0.1f64) == None
+## Float.to_dec(Float.infinity) == None
+## ```
+fun to_dec(x : Float) : Option<Dec> =
+    decimal(x, Some, ~invalid = None)
+
+
+foreign fun decimal(x : Float, exact : (Dec) -> a, ~invalid : a) : a
 
 
 ## The nearest `Int`. Halves go away from zero.
@@ -60,6 +307,7 @@ foreign fun truncate(x : Float) : Int
 
 ## For a finite `Float`, the fewest digits that read back as the same
 ## number, with a decimal point or an exponent. Keep the sign of zero.
+## Infinities and `NaN` use their names.
 ##
 ## ```
 ## Float.to_string(2.0f64) == "2.0"

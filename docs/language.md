@@ -435,11 +435,22 @@ rounding: `Dec.to_int(19.90 * 100)` gives `Some(1990)`.
 
 A `Float` literal rounds to the nearest representable number; overflow
 to infinity and rounding a nonzero literal to zero are errors.
-[`Int.to_float`](library/Int.md) can lose precision. To convert back, choose
-[`Float.round`](library/Float.md) (halves away from zero), `floor`, `ceiling`
-or `truncate`. The rounded result must fit. On JavaScript the largest `Int`
-rounds to 2^63 as a `Float`, so it won't convert back. `Float.to_string`
-keeps the sign of zero: `Float.to_string(-0f64)` gives `"-0.0"`.
+[`Int.to_float`](library/Int.md) and [`Dec.to_float`](library/Dec.md) can
+lose precision. [`Float.to_int` and `Float.to_dec`](library/Float.md) give
+`None` if the stored binary value doesn't fit **exactly**. For example,
+`Float.to_dec(0.125f64)` gives `Some(0.125)`, but `Float.to_dec(0.1f64)`
+gives `None`. The largest `Int` rounds to 2^63 as a `Float`, so it won't
+convert back either.
+
+To round a `Float` to an `Int`, choose `Float.round` (halves away from
+zero), `floor`, `ceiling` or `truncate`. The rounded result must fit.
+`Float.to_string` keeps the sign of zero: `Float.to_string(-0f64)` gives
+`"-0.0"`.
+
+Use `Float.finite?` to reject infinities and `NaN`. For approximate answers
+such as `Float.sin(Float.pi / 6)`, choose an absolute tolerance in the same
+units: `Float.close?(answer, 0.5f64, ~within = 1.0e-15f64)`. Angles are in
+radians.
 
 ### Reading a number
 
@@ -541,15 +552,17 @@ copies the left list, so repeatedly appending to a growing list is costly.
 Use [`List.at`](library/List.md) for a zero-based position and `List.range`
 for a range including both ends. There is no indexing syntax.
 
-`List.sum([1, 2, 3])` gives `6`. The [`List.Summable`](library/List.md)
-implementations for `Int`, `Dec` and `Float` add from left to right,
-starting with zero. Every intermediate `Int` or `Dec` sum must fit.
+`List.sum` starts at zero and `List.product` at one. The
+[`List.Summable` and `List.Multiplicative`](library/List.md) implementations
+for `Int`, `Dec` and `Float` work from left to right. Every intermediate
+`Int` or `Dec` must fit, even in a product that ends with zero.
 
 `List.filter_map(["2", "?", "1"], String.to_int)` gives `[2, 1]`, skipping
 `None`s. `List.sort` puts elements in ascending order and `List.sort_by`
 sorts by a key computed once per element, from first to last. Both keep
-input order on ties and put any `NaN`s last. For distinct elements, use
-a [set](#sets-and-maps).
+input order on ties and put any `NaN`s last. `List.minimum` and `List.maximum`
+use the same order, keep the first of any ties and give `None` for an empty
+list. For distinct elements, use a [set](#sets-and-maps).
 
 ## Operators
 
@@ -635,7 +648,9 @@ All four operators give `False` if either `Float` is `NaN`. For the order
 used by sorting, maps and sets, `import Order` and write
 [`Order.compare(x, y)`](library/Order.md). The result is
 `Order.Less`, `Order.Equal` or `Order.Greater`. `NaN`s come last and tie
-with one another.
+with one another. `Order.min`, `Order.max` and `Order.clamp` use that same
+order. `Order.clamp(12, ~low = 0, ~high = 10)` gives `Some(10)`; reversed
+bounds give `None`.
 
 ### The pipe operator
 
@@ -1367,6 +1382,8 @@ alone doesn't add the tables to the output.
 member order and repeated names. Numbers keep their exact spelling, even
 outside the range of `Int`, `Dec` or `Float`. `Json.Decode.dec` requires an
 exact `Dec`; `Json.dec` writes its value, not the original spelling.
+`Json.Decode.float` rounds to a `Float` and rejects overflow. `Json.float`
+writes a finite value or gives `None` for infinities and `NaN`.
 Write compact JSON with `Json.to_string`
 or indent it with `Json.pretty(value, ~indent = 2)`.
 
@@ -2274,7 +2291,8 @@ Unlike `None` or `Err`, these stop the program. A handler can't catch them:
 - decimal division by zero, including `0.0` to a negative power;
 - `Dec.round` with `places` outside `0` through `18`;
 - a shift count outside `0` through `63`;
-- conversion to `Int` of a non-finite `Float` or a result outside the range.
+- rounding a non-finite `Float` or rounding a `Float` outside the `Int` range
+  with `Float.round`, `Float.floor`, `Float.ceiling` or `Float.truncate`.
 
 The first such failure in [evaluation order](#evaluation-order) stops the
 expression, even if its value is unused. `let unused = 1 div 0 in 2 ^ -1`

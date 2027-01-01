@@ -101,6 +101,7 @@ let binary (op : Ast.binary_op) a b =
   | Eq, _, _ -> bool (scalar_equal a b)
   | NotEq, _, _ -> bool (not (scalar_equal a b))
   | _, Scalar (Int x), Scalar (Int y) -> integer op x y
+  | Quotient, Scalar (Float x), Scalar (Float y) -> Scalar (Float (x /. y))
   | Concat, Scalar (String x), Scalar (String y) -> Scalar (String (x ^ y))
   | Cons, x, Elements xs -> Elements (x :: xs)
   | Append, Elements xs, Elements ys -> Elements (xs @ ys)

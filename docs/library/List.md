@@ -11,6 +11,8 @@ A function applied to the elements is called once per element, from
 first to last. `List.find` and `List.any?` stop at the first `True`,
 and `List.all?` at the first `False`.
 
+- `Multiplicative`: A type whose values can be multiplied together. `Int`, `Dec` and `Float` each start with their own one and multiply from left to right.
+- `product`: The product of the elements. Every intermediate `Int` or `Dec` must fit, even if a later element is zero. Round each `Dec` multiplication.
 - `Summable`: A type whose values can be totalled. `Int`, `Dec` and `Float` each start with their own zero and add from left to right.
 - `sum`: The total of the elements. Every intermediate `Int` or `Dec` must fit, even if the final total would be in range.
 - `all?`: Whether `f` is `True` for every element of the list.
@@ -29,6 +31,8 @@ and `List.all?` at the first `False`.
 - `last`: The last element, or `None` when the list is empty.
 - `length`: The number of elements.
 - `map`: What `f` makes of each element, in the same order.
+- `maximum`: The greatest element in `List.sort` order, or `None` for an empty list. Keep the first of any ties. `NaN` comes after every other `Float`.
+- `minimum`: The least element in `List.sort` order, or `None` for an empty list. Keep the first of any ties. A single pass, without sorting.
 - `partition`: The elements that `f` is `True` for and the others, as a pair of lists, each in the same order.
 - `range`: Consecutive integers, including both endpoints. If `from` is greater than `through`, the list is empty.
 - `reverse`: The same elements, from the last to the first.
@@ -38,6 +42,39 @@ and `List.all?` at the first `False`.
 - `to_string`: The `String` of the characters of a list, in order.
 - `unzip`: The first parts of the pairs and their second parts, as a pair of lists, each in the same order.
 - `zip`: The first elements of the two lists as a pair, then the second ones, and so on to the end of the shorter list.
+
+## `Multiplicative`
+
+```midnite
+constraint Multiplicative<a> =
+  fun product(list : List<a>) : a
+end
+implement Multiplicative for Int
+implement Multiplicative for Dec
+implement Multiplicative for Float
+```
+
+A type whose values can be multiplied together. `Int`, `Dec` and
+`Float` each start with their own one and multiply from left to right.
+
+```
+List.product([]) == 1
+```
+
+## `product`
+
+```midnite
+fun product(list : List<a>) : a where a : Multiplicative
+```
+
+The product of the elements. Every intermediate `Int` or `Dec` must
+fit, even if a later element is zero. Round each `Dec` multiplication.
+
+```
+List.product([2, 3, 4]) == 24
+List.product([1.0 / 3, 3]) == 0.999999999999999999
+List.product([]) == 1f64
+```
 
 ## `Summable`
 
@@ -287,6 +324,34 @@ What `f` makes of each element, in the same order.
 ```
 List.map([1, 2, 3], fn (n) -> n * 2) == [2, 4, 6]
 List.map([1, 2], Int.to_string) == ["1", "2"]
+```
+
+## `maximum`
+
+```midnite
+fun maximum(list : List<a>) : Option<a> where a : Comparable
+```
+
+The greatest element in `List.sort` order, or `None` for an empty list.
+Keep the first of any ties. `NaN` comes after every other `Float`.
+
+```
+List.maximum([3, 7, 5]) == Some(7)
+List.maximum(List.range(~from = 1, ~through = 0)) == None
+```
+
+## `minimum`
+
+```midnite
+fun minimum(list : List<a>) : Option<a> where a : Comparable
+```
+
+The least element in `List.sort` order, or `None` for an empty list.
+Keep the first of any ties. A single pass, without sorting.
+
+```
+List.minimum([0.5, -1.25, 2]) == Some(-1.25)
+List.minimum(["red", "blue"]) == Some("blue")
 ```
 
 ## `partition`

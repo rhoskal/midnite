@@ -19,7 +19,13 @@ fun power(base : Int, exponent : Int) : Int = base ^ exponent
 
 fun negated_power() : Int = -2 ^ 63
 
+# A later zero must not short-circuit an earlier overflowing product.
+fun product(n : Int) : Int = List.product([n, 2, 0])
+
 # Pass the functions themselves to the caller in JavaScript.
+abs = Int.abs
+gcd = Int.gcd
+lcm = Int.lcm
 band = Bitwise.band
 bor = Bitwise.bor
 bxor = Bitwise.bxor

@@ -17,6 +17,7 @@ module Json.Decode exposing
     , describe
     , expected
     , fields
+    , float
     , int
     , nullable
     , optional
@@ -198,6 +199,18 @@ fun int(value : Json.Value) : Result<Int, Error> =
 ## ```
 fun dec(value : Json.Value) : Result<Dec, Error> =
     number(value, String.to_dec, ~wanted = "an exact Dec")
+
+
+## Read a JSON number as the nearest `Float`. A tiny magnitude can round
+## to signed zero. Overflow is an error. To keep the exact decimal value
+## instead, use `Json.Decode.dec`.
+##
+## ```
+## Json.Decode.parse("0.1", Json.Decode.float) == Ok(0.1f64)
+## Json.Decode.parse("1e400", Json.Decode.float) == Json.Decode.expected("a finite Float")
+## ```
+fun float(value : Json.Value) : Result<Float, Error> =
+    number(value, String.to_float, ~wanted = "a finite Float")
 
 
 ## Read `null` as `None` and pass any other value to `read`.

@@ -19,6 +19,7 @@ failure with `<-`.
 - `describe`: Show a source position for a syntax error or a path from `$` for a reader error. Quote keys that could look like paths.
 - `expected`: Fail a custom reader. Give the words after "expected". The enclosing readers supply the path.
 - `fields`: Check once that a value is an object before reading its fields.
+- `float`: Read a JSON number as the nearest `Float`. A tiny magnitude can round to signed zero. Overflow is an error. To keep the exact decimal value instead, use `Json.Decode.dec`.
 - `int`: Read a signed 64-bit integer. Don't round or accept fractions, exponents or strings, even when they denote whole numbers.
 - `nullable`: Read `null` as `None` and pass any other value to `read`.
 - `optional`: Only an absent key gives `None`. A present `null` goes to `read`. Pass a reader that uses `nullable` to accept both absence and `null`.
@@ -164,6 +165,21 @@ Check once that a value is an object before reading its fields.
 
 ```
 Json.Decode.fields(Json.Array([])) == Json.Decode.expected("an object")
+```
+
+## `float`
+
+```midnite
+fun float(value : Json.Value) : Result<Float, Error>
+```
+
+Read a JSON number as the nearest `Float`. A tiny magnitude can round
+to signed zero. Overflow is an error. To keep the exact decimal value
+instead, use `Json.Decode.dec`.
+
+```
+Json.Decode.parse("0.1", Json.Decode.float) == Ok(0.1f64)
+Json.Decode.parse("1e400", Json.Decode.float) == Json.Decode.expected("a finite Float")
 ```
 
 ## `int`

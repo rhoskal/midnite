@@ -13,12 +13,28 @@
 ## ```
 module Dec exposing
     ( Rounding(..)
+    , abs
     , round
+    , to_float
     , to_int
     , to_string
     )
 
 import Option exposing (Option(..))
+
+
+## The magnitude. Only the smallest `Dec` overflows. Use `Checked.abs`
+## to handle that case without stopping the program.
+##
+## ```
+## Dec.abs(-1.25) == 1.25
+## Dec.abs(-1.0e-18) == 1.0e-18
+## ```
+fun abs(n : Dec) : Dec =
+    if n < 0.0 then
+        -n
+    else
+        n
 
 
 ## When exactly halfway, choose the neighbour with an even last digit
@@ -58,6 +74,16 @@ fun to_int(n : Dec) : Option<Int> =
 
 
 foreign fun whole(n : Dec, exact : (Int) -> a, ~invalid : a) : a
+
+
+## The nearest `Float`, rounding once, with ties to even. This can lose
+## precision even for small numbers such as `0.1`.
+##
+## ```
+## Dec.to_float(1.25) == 1.25f64
+## Dec.to_float(9007199254740993.0) == 9007199254740992f64
+## ```
+foreign fun to_float(n : Dec) : Float
 
 
 ## The exact decimal digits. A whole number ends in `.0`. Other numbers

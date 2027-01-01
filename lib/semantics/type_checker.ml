@@ -710,6 +710,8 @@ let private_to (interface : interface) ?(what = "") (name : string Ast.located)
    module, and those two have both under these names. *)
 let other_names =
   [
+    (("List", "min"), ("List", "minimum"));
+    (("List", "max"), ("List", "maximum"));
     (("List", "head"), ("List", "first"));
     (("List", "hd"), ("List", "first"));
     (("List", "nth"), ("List", "at"));
@@ -797,6 +799,8 @@ let other_names =
     (("String", "downcase"), ("String", "to_lower"));
     (("String", "toInt"), ("String", "to_int"));
     (("String", "to_integer"), ("String", "to_int"));
+    (("Int", "even"), ("Int", "even?"));
+    (("Int", "odd"), ("Int", "odd?"));
     (("Int", "parse"), ("String", "to_int"));
     (("Int", "from_string"), ("String", "to_int"));
     (("Int", "of_string"), ("String", "to_int"));
@@ -804,6 +808,11 @@ let other_names =
     (("Dec", "from_string"), ("String", "to_dec"));
     (("Dec", "of_string"), ("String", "to_dec"));
     (("String", "toFloat"), ("String", "to_float"));
+    (("Float", "pow"), ("Float", "power"));
+    (("Float", "ln"), ("Float", "log"));
+    (("Float", "is_nan"), ("Float", "nan?"));
+    (("Float", "is_finite"), ("Float", "finite?"));
+    (("Float", "is_infinite"), ("Float", "infinite?"));
     (("Float", "parse"), ("String", "to_float"));
     (("Float", "from_string"), ("String", "to_float"));
     (("Float", "of_string"), ("String", "to_float"));
@@ -903,6 +912,14 @@ let other_ways =
     (("String", "capitalize"), no_capitalize);
     (("String", "capitalize_ascii"), no_capitalize);
   ]
+  @ List.concat_map
+      (fun module_name ->
+        List.map
+          (fun name ->
+            ( (module_name, name),
+              Printf.sprintf "use `Order.%s(…)` with `import Order`" name ))
+          [ "min"; "max"; "clamp" ])
+      [ "Int"; "Dec"; "Float" ]
   @ List.map
       (fun name -> (("Char", name), test_letters))
       [
@@ -2135,8 +2152,9 @@ let conversion_hint (expr : Ast.expr) ~expected ~actual =
           Some "write a decimal point without `f64` for a Dec, as in `1.25`"
       | _ ->
           Some
-            "read the original decimal digits with `String.to_dec(…)` to avoid \
-             rounding through a Float")
+            "use `Float.to_dec(…)` and handle `None` if the binary value \
+             doesn't fit exactly, or read the original digits with \
+             `String.to_dec(…)`")
   | Float, Int -> Some "convert this Int with `Int.to_float(…)`"
   | Float, Dec -> (
       match expr.node with
@@ -2145,10 +2163,7 @@ let conversion_hint (expr : Ast.expr) ~expected ~actual =
             (Printf.sprintf "write this Float as `%sf64`" (Decimal.to_string n))
       | Unary (Negate, { node = Dec _; _ }) ->
           Some "write `f64` after the digits for a Float, as in `-1.5f64`"
-      | _ ->
-          Some
-            "a Dec is exact; to calculate with Floats, use `f64` on the \
-             original literals")
+      | _ -> Some "use `Dec.to_float(…)` to approximate this Dec as a Float")
   | Int, Dec -> (
       match expr.node with
       | Binary (Quotient, _, _) ->
@@ -2159,8 +2174,9 @@ let conversion_hint (expr : Ast.expr) ~expected ~actual =
              outside the Int range")
   | Int, Float ->
       Some
-        "convert this Float with `Float.round(…)`, `Float.floor(…)`, \
-         `Float.ceiling(…)` or `Float.truncate(…)`"
+        "use `Float.to_int(…)` and handle `None` for an exact conversion, or \
+         round with `Float.round(…)`, `Float.floor(…)`, `Float.ceiling(…)` or \
+         `Float.truncate(…)`"
   | String, Int -> Some "convert this Int with `Int.to_string(…)`"
   | String, Dec -> Some "convert this Dec with `Dec.to_string(…)`"
   | String, Float -> Some "convert this Float with `Float.to_string(…)`"
@@ -5200,15 +5216,17 @@ and infer_call ?expected ?(piped : Ast.expr option) env (at : Location.t)
         | _ -> None)
     | _ -> None
   in
-  (* Recognise conversions so a mismatch can suggest one for the given type. *)
-  let conversion =
+  (* Only a conversion can be redundant. A function like [Float.sqrt]
+     shouldn't be removed just because it also returns a Float. *)
+  let converts =
     match imported_function with
-    | Some ("Float", "power", _) -> None
-    | Some ((("Int" | "Float" | "Char") as from), name, _) -> Some (from, name)
-    | Some ("Dec", (("to_string" | "to_int") as name), _) -> Some ("Dec", name)
-    | _ -> None
+    | Some ("String", ("to_int" | "to_dec" | "to_float"), _)
+    | Some ("Float", ("ceiling" | "floor" | "round" | "truncate"), _) ->
+        true
+    | Some (("Int" | "Dec" | "Float" | "Char"), name, _) ->
+        String.starts_with ~prefix:"to_" name
+    | _ -> false
   in
-  let converts = Option.is_some conversion in
   List.iteri
     (fun index (param, argument) ->
       let argument = Ast.argument_value argument in
@@ -5225,13 +5243,8 @@ and infer_call ?expected ?(piped : Ast.expr option) env (at : Location.t)
             | String, String, _
             | Char, Char, _ ->
                 converts
-            | Char, _, Some ("Int", "to_char", _)
-            | Int, _, Some ("Dec", "to_int", _) ->
-                true
-            | ( ((Int | Dec | Float) as given),
-                Named (_, [ made ]),
-                Some ("String", ("to_int" | "to_dec" | "to_float"), _) ) ->
-                resolve made = given
+            | ((Int | Dec | Float | Char) as given), Named (_, [ made ]), _ ->
+                converts && resolve made = given
             | Bytes, _, Some ("Bytes", ("from_string" | "from_list"), _)
             | String, _, Some ("Bytes", "to_string", _) ->
                 true
@@ -5242,39 +5255,28 @@ and infer_call ?expected ?(piped : Ast.expr option) env (at : Location.t)
           let a = describing [ param; argument_type ] in
           (* The function that does the same for what is given. *)
           let twin =
-            match (conversion, preview argument_type) with
-            | Some (from, "to_string"), ((Int | Dec | Float | Char) as given) ->
-                let its_module =
-                  match given with
-                  | Int -> "Int"
-                  | Dec -> "Dec"
-                  | Float -> "Float"
-                  | _ -> "Char"
-                in
-                if its_module = from then None
-                else
-                  Some
-                    (Printf.sprintf
-                       "`%s.to_string` takes %s; for %s, use `%s.to_string(…)`"
-                       from (a param) (a argument_type) its_module)
-            | _ -> (
-                (* [List.length(text)]: several sequences have functions of
-                   the same names for what they work on. *)
-                match (imported_function, resolve argument_type) with
-                | Some (from, name, written), given when index = 0 ->
-                    Option.map
-                      (Printf.sprintf "`%s` takes %s; for %s, use `%s(…)`"
-                         written (a param) (a argument_type))
-                      (match (from, given) with
-                      | ("List" | "Bytes"), String ->
-                          library_function env "String" name
-                      | ("List" | "String"), Bytes ->
-                          library_function env "Bytes" name
-                      | ("String" | "Bytes"), Named ("List", [ element ])
-                        when name <> "to_string" || resolve element = Char ->
-                          library_function env "List" name
-                      | _ -> None)
-                | _ -> None)
+            match (imported_function, preview argument_type) with
+            | Some (from, name, written), given when index = 0 ->
+                Option.map
+                  (Printf.sprintf "`%s` takes %s; for %s, use `%s(…)`" written
+                     (a param) (a argument_type))
+                  (match (from, name, given) with
+                  | ( ("Int" | "Dec" | "Float" | "Char"),
+                      "to_string",
+                      (Int | Dec | Float | Char) )
+                  | ("Int" | "Dec" | "Float"), "abs", (Int | Dec | Float)
+                  | ("Int" | "Dec"), "to_float", (Int | Dec)
+                  | ("Float" | "Dec"), "to_int", (Float | Dec) ->
+                      library_function env (Types.printer [] given) name
+                  | ("List" | "Bytes"), _, String ->
+                      library_function env "String" name
+                  | ("List" | "String"), _, Bytes ->
+                      library_function env "Bytes" name
+                  | ("String" | "Bytes"), _, Named ("List", [ element ])
+                    when name <> "to_string" || resolve element = Char ->
+                      library_function env "List" name
+                  | _ -> None)
+            | _ -> None
           in
           (* [List.map(text, f)]: a String is not the list of its characters. *)
           let as_a_list =

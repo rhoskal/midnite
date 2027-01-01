@@ -5,6 +5,8 @@ module Library.Json.DecodeTest exposing
     , equivalent_keys_are_duplicates
     , explicit_null
     , first_bad_element
+    , float_round_trip
+    , floating_numbers
     , fuzz_int_round_trip
     , ignored_duplicates
     , invalid_optional_field
@@ -185,6 +187,40 @@ fun first_bad_element() =
 fun syntax_before_field_error() =
     read("{\"id\":null,\"other\":[0,]}")
     |> Test.equal(~expected = Err("1:23: expected a JSON value"))
+
+
+fun floating_numbers() =
+    let
+        fun read_number(text) =
+            Decode.parse(text, Decode.float)
+            |> Result.map(Float.to_string)
+
+        invalid = Decode.expected("a finite Float")
+    in
+    [ read_number("9007199254740993")
+    , read_number("1.25E-1")
+    , read_number("-1e-400")
+    , read_number("1e400")
+    , read_number("\"0.5\"")
+    ]
+    |> Test.equal(
+        ~expected =
+            [Ok("9007199254740992.0"), Ok("0.125"), Ok("-0.0"), invalid, invalid]
+    )
+
+
+fun float_round_trip() =
+    let
+        fun decode(x) =
+            let
+                Some(value) <- Json.float(x)
+            in
+            Some(Decode.parse(Json.to_string(value), Decode.float))
+
+        values = [0.1f64, -1.7976931348623157e308f64, 5.0e-324f64, -0f64]
+    in
+    List.map(values, decode)
+    |> Test.equal(~expected = List.map(values, fn (x) -> Some(Ok(x))))
 
 
 fun fuzz_int_round_trip() =

@@ -1,6 +1,7 @@
 module Library.OrderingTest exposing
     ( Relations(..)
     , character_order
+    , clamp
     , code_point_order
     , date_keys
     , difference_by_key
@@ -9,6 +10,7 @@ module Library.OrderingTest exposing
     , earlier_date
     , equal_floats
     , equal_instants
+    , extrema
     , find_leap_day
     , find_nan_reading
     , integer_order
@@ -19,6 +21,7 @@ module Library.OrderingTest exposing
     , operand_order
     , reading_with_nan
     , sensor_then_value
+    , signed_zero_ties
     , sort_dates
     , stable_by_date
     , stable_by_time
@@ -283,6 +286,42 @@ fun unordered_nan() =
     in
     [relations(nan, nan), relations(nan, 1.0f64)]
     |> Test.equal(~expected = [unordered, unordered])
+
+
+fun extrema() =
+    [ Order.min(nan, 1f64) == 1f64
+    , Float.nan?(Order.max(1f64, nan))
+    , List.minimum([nan, 2, 1]) == Some(1f64)
+    , Option.map(List.maximum([nan, 1]), Float.nan?) == Some(True)
+    , List.minimum([two, one, finite]) == Some(finite)
+    , Order.min(one, finite) == finite
+    ]
+    |> Test.equal(~expected = [True, True, True, True, True, True])
+
+
+fun signed_zero_ties() =
+    let
+        zeros = [-0f64, 0f64]
+    in
+    [ Some(Order.min(-0f64, 0))
+    , Some(Order.max(-0f64, 0))
+    , Order.clamp(-0f64, ~low = 0, ~high = 0)
+    , List.minimum(zeros)
+    , List.maximum(zeros)
+    ]
+    |> List.filter_map(fn (value) -> Option.map(value, Float.to_string))
+    |> Test.equal(~expected = ["-0.0", "-0.0", "-0.0", "-0.0", "-0.0"])
+
+
+fun clamp() =
+    [ Order.clamp(-2, ~low = -1, ~high = 1) == Some(-1)
+    , Order.clamp(0.5, ~low = 0, ~high = 1) == Some(0.5)
+    , Order.clamp("z", ~low = "a", ~high = "b") == Some("b")
+    , Order.clamp(5, ~low = 1, ~high = 0) == None
+    , Order.clamp(nan, ~low = 0, ~high = 1) == Some(1f64)
+    , Order.clamp(0, ~low = nan, ~high = 1) == None
+    ]
+    |> Test.equal(~expected = [True, True, True, True, True, True])
 
 
 fun reading_with_nan() =

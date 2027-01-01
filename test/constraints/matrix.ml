@@ -88,7 +88,10 @@ let probes =
     ([ Comparable; Eq ], "y < y and y == y");
   ]
 
-let library = [ ("Order", List.assoc "Order" Standard_library.modules) ]
+let library =
+  List.map
+    (fun name -> (name, List.assoc name Standard_library.modules))
+    [ "Option"; "Order" ]
 
 let check ~expect ~at wrap probe main =
   let source =

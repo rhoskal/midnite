@@ -10,6 +10,13 @@ write = Dec.to_string
 from_int = Int.to_dec
 
 
+abs = Dec.abs
+
+
+fun product(n : Dec) =
+    List.product([n, 2, 0])
+
+
 add = Checked.add
 
 

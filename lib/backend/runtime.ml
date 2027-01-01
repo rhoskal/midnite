@@ -10,6 +10,7 @@ type helper =
   | Shift_count
   | To_int
   | Round
+  | Float_to_dec
   | Float_to_string
   | Dec_scale
   | Dec_check
@@ -80,7 +81,8 @@ type helper =
 
 let all =
   [
-    In_range; Panic; Checked; Div; Mod; Power; Pow; Float_pow; Shift_count; To_int; Round; Float_to_string;
+    In_range; Panic; Checked; Div; Mod; Power; Pow; Float_pow; Shift_count;
+    To_int; Round; Float_to_dec; Float_to_string;
     Dec_scale; Dec_check; Dec_ratio; Dec_multiply; Dec_divide; Dec_power;
     Dec_round; Arithmetic_result; Dec_value; Dec_to_int; Dec_to_string; Read_dec;
     Equal_scalar; Equal_bytes; Equal_list; Equal_tail;
@@ -108,6 +110,7 @@ let name helper =
   | Shift_count -> "$shift_count"
   | To_int -> "$int"
   | Round -> "$round"
+  | Float_to_dec -> "$float_to_dec"
   | Float_to_string -> "$float_to_string"
   | Dec_scale -> "$dec_scale"
   | Dec_check -> "$dec_check"
@@ -184,7 +187,7 @@ let requires helper =
   | Div -> [ Checked; Panic ]
   | Pow -> [ Checked; Power; Panic ]
   | Round -> [ To_int ]
-  | Dec_ratio | Read_dec -> [ Dec_check ]
+  | Dec_ratio | Read_dec | Float_to_dec -> [ Dec_check ]
   | Dec_multiply | Dec_divide -> [ Dec_scale; Dec_ratio ]
   | Dec_power -> [ Dec_scale; Dec_multiply; Dec_divide; Power ]
   | Dec_round -> [ Dec_ratio; Dec_check ]
@@ -313,17 +316,31 @@ let source helper =
 }
 |}
   | To_int ->
-      {|function $int(value) {
+      {|function $int(value, some, none) {
   if (!Number.isInteger(value) || !$in_range(value)) {
+    if (some) return none;
     throw new Error("cannot convert " + value + " to an Int");
   }
-  return BigInt(value);
+  const n = BigInt(value);
+  return some ? some(n) : n;
 }
 |}
   | Round ->
       (* [Math.round] rounds halves up, so [-2.5] would become [-2]. *)
       {|function $round(value) {
   return $int(value < 0 ? -Math.round(-value) : Math.round(value));
+}
+|}
+  | Float_to_dec ->
+      (* A binary fraction has only twos in its reduced denominator, so
+         it fits the scale 10^18 iff multiplying by 2^18 makes it whole.
+         This shift is exact unless it overflows. Apply the remaining 5^18
+         in integer arithmetic, never to the rounded decimal spelling. *)
+      {|function $float_to_dec(value, some, none) {
+  const units = value * 2 ** 18;
+  if (!Number.isInteger(units)) return none;
+  const ticks = $dec_check(BigInt(units) * 5n ** 18n);
+  return typeof ticks === "bigint" ? some(ticks) : none;
 }
 |}
   | Float_to_string ->

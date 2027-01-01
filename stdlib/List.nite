@@ -9,7 +9,8 @@
 ## first to last. `List.find` and `List.any?` stop at the first `True`,
 ## and `List.all?` at the first `False`.
 module List exposing
-    ( Summable(..)
+    ( Multiplicative(..)
+    , Summable(..)
     , all?
     , any?
     , at
@@ -26,6 +27,8 @@ module List exposing
     , last
     , length
     , map
+    , maximum
+    , minimum
     , partition
     , range
     , reverse
@@ -326,6 +329,75 @@ fun sum_decimals(list : List<Dec>) : Dec =
 
 fun sum_floats(list : List<Float>) : Float =
     fold(list, fn (total, n) -> total + n, ~initial = 0f64)
+
+
+## A type whose values can be multiplied together. `Int`, `Dec` and
+## `Float` each start with their own one and multiply from left to right.
+##
+## ```
+## List.product([]) == 1
+## ```
+constraint Multiplicative<a> =
+    ## The product of the elements. Every intermediate `Int` or `Dec` must
+    ## fit, even if a later element is zero. Round each `Dec` multiplication.
+    ##
+    ## ```
+    ## List.product([2, 3, 4]) == 24
+    ## List.product([1.0 / 3, 3]) == 0.999999999999999999
+    ## List.product([]) == 1f64
+    ## ```
+    fun product(list : List<a>) : a
+end
+
+
+implement Multiplicative for Int = product_ints
+
+
+implement Multiplicative for Dec = product_decimals
+
+
+implement Multiplicative for Float = product_floats
+
+
+fun product_ints(list : List<Int>) : Int =
+    fold(list, fn (total, n) -> total * n, ~initial = 1)
+
+
+fun product_decimals(list : List<Dec>) : Dec =
+    fold(list, fn (total, n) -> total * n, ~initial = 1.0)
+
+
+fun product_floats(list : List<Float>) : Float =
+    fold(list, fn (total, n) -> total * n, ~initial = 1f64)
+
+
+fun best(list : List<a>, pick : (a, a) uses e -> a) uses e : Option<a> =
+    match list with
+    | [] -> None
+    | head :: rest -> Some(fold(rest, pick, ~initial = head))
+    end
+
+
+## The least element in `List.sort` order, or `None` for an empty list.
+## Keep the first of any ties. A single pass, without sorting.
+##
+## ```
+## List.minimum([0.5, -1.25, 2]) == Some(-1.25)
+## List.minimum(["red", "blue"]) == Some("blue")
+## ```
+fun minimum(list : List<a>) : Option<a> where a : Comparable =
+    best(list, Order.min)
+
+
+## The greatest element in `List.sort` order, or `None` for an empty list.
+## Keep the first of any ties. `NaN` comes after every other `Float`.
+##
+## ```
+## List.maximum([3, 7, 5]) == Some(7)
+## List.maximum(List.range(~from = 1, ~through = 0)) == None
+## ```
+fun maximum(list : List<a>) : Option<a> where a : Comparable =
+    best(list, Order.max)
 
 
 ## The elements in ascending order. Elements that tie keep their order.

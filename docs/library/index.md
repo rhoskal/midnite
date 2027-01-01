@@ -11,11 +11,11 @@
 - [Dec](Dec.md): Fixed-point decimal numbers with 18 places after the point.
 - [Env](Env.md): Read individual environment variables.
 - [File](File.md): Directories and UTF-8 text files.
-- [Float](Float.md): Approximate binary64 numbers. Write `f64` on a literal, as in `1.34f64`.
+- [Float](Float.md): Binary64 arithmetic, mathematical functions and conversions.
 - [Function](Function.md): Functions to pass to other functions.
 - [Http](Http.md): Requests and responses as values (experimental).
 - [Http.Server](Http.Server.md): Serve an application under `midnite run` (experimental).
-- [Int](Int.md): An `Int` as a `Dec`, a `Float`, a `String` or a `Char`.
+- [Int](Int.md): Parity, common factors and conversions from `Int`.
 - [Json](Json.md): Read and write JSON without rounding numbers or merging object members (experimental).
 - [Json.Decode](Json.Decode.md): Read JSON into application types with ordinary functions (experimental).
 - [List](List.md): Lists: what is in one, and the lists that are made of one.

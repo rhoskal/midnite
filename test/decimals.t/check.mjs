@@ -10,6 +10,8 @@ const smallest = "-170141183460469231731.687303715884105728";
 const largest = "170141183460469231731.687303715884105727";
 assert.equal(dec.write(low), smallest);
 assert.equal(dec.write(high), largest);
+assert.throws(() => dec.abs(low), /decimal overflow/);
+assert.throws(() => dec.product(high), /decimal overflow/);
 assert.throws(() => dec.intermediate(high), /decimal overflow/);
 assert.throws(() => dec.argument(high), /decimal overflow/);
 assert.deepEqual(dec.read(smallest), { $: "Some", $0: low });

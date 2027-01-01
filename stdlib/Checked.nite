@@ -11,10 +11,14 @@
 ## ```
 module Checked exposing
     ( Error(..)
+    , abs
+    , abs_int
     , add
     , add_int
     , divide
     , divide_int
+    , gcd_int
+    , lcm_int
     , multiply
     , multiply_int
     , negate
@@ -28,7 +32,7 @@ module Checked exposing
     )
 
 import Dec
-import Result exposing (Result)
+import Result exposing (Result(..))
 
 
 ## The result does not fit, a divisor is zero, an `Int` power has a
@@ -67,6 +71,18 @@ foreign fun subtract(left : Dec, right : Dec) : Result<Dec, Error>
 ## Checked.negate(-7.0) == Ok(7.0)
 ## ```
 foreign fun negate(n : Dec) : Result<Dec, Error>
+
+
+## Like `Dec.abs`, but return the error for the smallest `Dec`.
+##
+## ```
+## Checked.abs(-170141183460469231731.687303715884105728) == Err(Checked.Overflow)
+## ```
+fun abs(n : Dec) : Result<Dec, Error> =
+    if n < 0 then
+        negate(n)
+    else
+        Ok(n)
 
 
 ## Multiply, rounding once to 18 decimal places, nearest with ties to even.
@@ -132,6 +148,18 @@ foreign fun subtract_int(left : Int, right : Int) : Result<Int, Error>
 foreign fun negate_int(n : Int) : Result<Int, Error>
 
 
+## Like `Int.abs`, but return the error for the smallest `Int`.
+##
+## ```
+## Checked.abs_int(-9223372036854775808) == Err(Checked.Overflow)
+## ```
+fun abs_int(n : Int) : Result<Int, Error> =
+    if n < 0 then
+        negate_int(n)
+    else
+        Ok(n)
+
+
 ## The integer product, if it fits.
 ##
 ## ```
@@ -167,3 +195,34 @@ foreign fun remainder_int(left : Int, right : Int) : Result<Int, Error>
 ## Checked.power_int(2, ~exponent = -1) == Err(Checked.NegativeExponent)
 ## ```
 foreign fun power_int(base : Int, ~exponent : Int) : Result<Int, Error>
+
+
+## The nonnegative greatest common divisor, if it fits. Two zeros give zero.
+##
+## ```
+## Checked.gcd_int(-9223372036854775808, 0) == Err(Checked.Overflow)
+## Checked.gcd_int(-9223372036854775808, -1) == Ok(1)
+## ```
+fun gcd_int(left : Int, right : Int) : Result<Int, Error> =
+    if right == 0 then
+        abs_int(left)
+    else
+        gcd_int(right, left mod right)
+
+
+## The nonnegative least common multiple, if it fits. A zero on either
+## side gives zero.
+##
+## ```
+## Checked.lcm_int(9223372036854775807, 2) == Err(Checked.Overflow)
+## Checked.lcm_int(-6, 8) == Ok(24)
+## ```
+fun lcm_int(left : Int, right : Int) : Result<Int, Error> =
+    if left == 0 or right == 0 then
+        Ok(0)
+    else
+        let
+            Ok(factor) <- gcd_int(left, right)
+            Ok(product) <- multiply_int(left div factor, right)
+        in
+        abs_int(product)

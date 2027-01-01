@@ -39,10 +39,12 @@ type helper =
       (** [$shift_count(count)]: the count for a shift, failing unless it is
           between 0 and 63 inclusive. *)
   | To_int
-      (** [$int(value)]: a whole [Float] as an [Int]; fails when it is not one,
-          as for [NaN], an infinity, or a value outside the range of an [Int].
-      *)
+      (** [$int(value)]: a whole [Float] as an [Int]; fails for a fraction,
+          [NaN], an infinity, or a value outside the range of an [Int]. Pass
+          [some] and [none] to return an option instead of failing. *)
   | Round  (** [$round(value)]: the nearest [Int], halves away from zero. *)
+  | Float_to_dec
+      (** Return the exact [Dec] or the supplied failure, without rounding. *)
   | Float_to_string
       (** [$float_to_string(value)]: a [Float] as text, always with a decimal
           point or an exponent. *)

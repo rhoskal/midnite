@@ -156,6 +156,7 @@ let test_library_argument_roles () =
     match (module_name, name) with
     (* Parts or settings, with no subject to pipe in. *)
     | "Date", ("from_parts" | "day_number")
+    | "Float", "atan2"
     | "Http", ("request" | "parse_target")
     | "List", ("range" | "range_onto")
     | "Timestamp", ("from_utc" | "from_counts")
@@ -313,6 +314,14 @@ let test_library_calls_say_the_name () =
         (diagnostic (source without)).hint;
       ignore (checked (source with_name)))
     [
+      ( "Float.atan2",
+        "y",
+        "Float.atan2(1, ~x = 2)",
+        "Float.atan2(~y = 1, ~x = 2)" );
+      ( "Float.close?",
+        "within",
+        "Float.close?(1, 2, 1)",
+        "Float.close?(1, 2, ~within = 1)" );
       ("List.at", "index", "List.at([1], 0)", "List.at([1], ~index = 0)");
       ( "List.contains?",
         "element",
@@ -1741,6 +1750,11 @@ let chain_of_types =
            (index + 1)))
   ^ "type T10000 = A10000 | B10000((Int) -> Int)\nmain = 1"
 
+let float_to_int_hint =
+  "use `Float.to_int(…)` and handle `None` for an exact conversion, or round \
+   with `Float.round(…)`, `Float.floor(…)`, `Float.ceiling(…)` or \
+   `Float.truncate(…)`"
+
 (* Formatting a value in a later branch must not choose the arithmetic of
    its definition, even when an intervening call has a fresh result type. *)
 let test_numeric_boundaries () =
@@ -1949,6 +1963,27 @@ let () =
           test_case "a Dec already converted to Int" `Quick
             (hints "this is already an Int, so there is nothing to convert"
                "n = 2\nmain = Dec.to_int(n)");
+          test_case "a Float calculation needs an explicit approximation" `Quick
+            (hints "use `Dec.to_float(…)` to approximate this Dec as a Float"
+               "n = 2.25\nmain = Float.sqrt(n)");
+          test_case "a decimal literal in a math function" `Quick
+            (hints "write this Float as `2.25f64`" "main = Float.sqrt(2.25)");
+          test_case "decimal and floating rounding have different signatures"
+            `Quick
+            (hints "write this Float as `2.5f64`" "main = Float.round(2.5)");
+          test_case "a Float is not necessarily an exact Dec" `Quick
+            (hints
+               "use `Float.to_dec(…)` and handle `None` if the binary value \
+                doesn't fit exactly, or read the original digits with \
+                `String.to_dec(…)`"
+               "x = 0.1f64\nmain : Dec = x");
+          test_case "a Dec needs its own conversion" `Quick
+            (hints
+               "`Int.to_float` takes an Int; for a Dec, use `Dec.to_float(…)`"
+               "main = Int.to_float(1.25)");
+          test_case "an Int needs its own magnitude" `Quick
+            (hints "`Float.abs` takes a Float; for an Int, use `Int.abs(…)`"
+               "n = -3\nmain = Float.abs(n)");
           test_case "points to Int.to_float" `Quick
             (hints "convert this Int with `Int.to_float(…)`"
                "n = 2\nmain = 1.5f64 * n");
@@ -1967,15 +2002,9 @@ let () =
             (hints "convert this Int with `Int.to_float(…)`"
                "fun half(x : Float) : Float = x / 2\nn = 3\nmain = half(n)");
           test_case "suggests rounding for an annotation" `Quick
-            (hints
-               "convert this Float with `Float.round(…)`, `Float.floor(…)`, \
-                `Float.ceiling(…)` or `Float.truncate(…)`"
-               "main : Int = 7.0f64 / 2");
+            (hints float_to_int_hint "main : Int = 7.0f64 / 2");
           test_case "suggests rounding for a return value" `Quick
-            (hints
-               "convert this Float with `Float.round(…)`, `Float.floor(…)`, \
-                `Float.ceiling(…)` or `Float.truncate(…)`"
-               "fun f(x : Float) : Int = x\nmain = 1");
+            (hints float_to_int_hint "fun f(x : Float) : Int = x\nmain = 1");
         ] );
       ( "the functions of Int and Float",
         [
@@ -2296,6 +2325,7 @@ let () =
                  ("spelling", "(Json.Decimal) -> String");
                  ("int", "(Int) -> Json.Value");
                  ("dec", "(Dec) -> Json.Value");
+                 ("float", "(Float) -> Option<Json.Value>");
                  ("describe", "(Json.Error) -> String");
                  ("parse", "(String) -> Result<Json.Value, Json.Error>");
                  ("to_string", "(Json.Value) -> String");
@@ -2329,6 +2359,7 @@ main = Json.Decimal("0,true")|});
                  ("bool", "(Json.Value) -> Result<Bool, Json.Decode.Error>");
                  ("int", "(Json.Value) -> Result<Int, Json.Decode.Error>");
                  ("dec", "(Json.Value) -> Result<Dec, Json.Decode.Error>");
+                 ("float", "(Json.Value) -> Result<Float, Json.Decode.Error>");
                  ( "nullable",
                    "(Json.Value, (Json.Value) -> Result<a, Json.Decode.Error>) \
                     -> Result<Option<a>, Json.Decode.Error>" );
@@ -2490,6 +2521,9 @@ main = Http.parse_target(~method = Http.Get, ~path = "/health")|});
                     List<a>>" );
                  ("fold", "(List<a>, (b, a) uses e -> b, b) uses e -> b");
                  ("sum", "(List<a>) -> a where a : List.Summable");
+                 ("product", "(List<a>) -> a where a : List.Multiplicative");
+                 ("minimum", "(List<a>) -> Option<a> where a : Comparable");
+                 ("maximum", "(List<a>) -> Option<a> where a : Comparable");
                  ("sort", "(List<a>) -> List<a> where a : Comparable");
                  ( "sort_by",
                    "(List<a>, (a) uses e -> b) uses e -> List<a> where b : \
@@ -2761,6 +2795,8 @@ main = Http.parse_target(~method = Http.Get, ~path = "/health")|});
                     (checked
                        (Printf.sprintf "fun it() = %s\nmain = 1" function_name)))
                 [
+                  ("List.min", "List.minimum");
+                  ("List.max", "List.maximum");
                   ("List.head", "List.first");
                   ("List.hd", "List.first");
                   ("List.nth", "List.at");
@@ -2848,10 +2884,17 @@ main = Http.parse_target(~method = Http.Get, ~path = "/health")|});
                   ("String.downcase", "String.to_lower");
                   ("String.toInt", "String.to_int");
                   ("String.to_integer", "String.to_int");
+                  ("Int.even", "Int.even?");
+                  ("Int.odd", "Int.odd?");
                   ("Int.parse", "String.to_int");
                   ("Int.from_string", "String.to_int");
                   ("Int.of_string", "String.to_int");
                   ("String.toFloat", "String.to_float");
+                  ("Float.pow", "Float.power");
+                  ("Float.ln", "Float.log");
+                  ("Float.is_finite", "Float.finite?");
+                  ("Float.is_infinite", "Float.infinite?");
+                  ("Float.is_nan", "Float.nan?");
                   ("Float.parse", "String.to_float");
                   ("Float.from_string", "String.to_float");
                   ("Float.of_string", "String.to_float");
@@ -3696,9 +3739,7 @@ main = 0|});
                 Float"
                "fun double(x) = x * 2\nmain = double(1.5f64)");
           test_case "an inferred type keeps the conversion hint" `Quick
-            (hints
-               "convert this Float with `Float.round(…)`, `Float.floor(…)`, \
-                `Float.ceiling(…)` or `Float.truncate(…)`"
+            (hints float_to_int_hint
                "fun double(x) = x * 2\nmain = double(1.5f64)");
           test_case "an inferred return type is checked where it is used" `Quick
             (rejects "2:17: `and` needs a Bool on each side, but this is an Int"
@@ -11985,11 +12026,10 @@ main = twice("a")|});
                   ("parse_float", "String.to_float");
                   ("parseFloat", "String.to_float");
                 ]);
-          test_case "to_float without its module is told the two that have one"
-            `Quick
+          test_case "to_float without its module is told which have one" `Quick
             (hints
-               "`Int` and `String` each expose a `to_float`: write \
-                `Int.to_float` or `String.to_float`"
+               "`Dec`, `Int` and `String` each expose a `to_float`: write \
+                `Dec.to_float`, `Int.to_float` or `String.to_float`"
                "main = to_float(1)");
         ] );
       ( "characters",
@@ -12333,10 +12373,7 @@ main = Team("a", ["b", "c"])|});
                 one is a String"
                {|main = [1, 2, 3.0f64, "a"]|});
           test_case "a Float among Ints is told how to convert" `Quick
-            (hints
-               "convert this Float with `Float.round(…)`, `Float.floor(…)`, \
-                `Float.ceiling(…)` or `Float.truncate(…)`"
-               "n = 1\nmain = [n, 2.0f64]");
+            (hints float_to_int_hint "n = 1\nmain = [n, 2.0f64]");
           test_case "an Int among Floats is told how to convert" `Quick
             (hints "convert this Int with `Int.to_float(…)`"
                "n = 2\nmain = [1.0f64, n]");
@@ -13770,9 +13807,7 @@ main = f('a')|});
                "main = Int.max");
           test_case "a value that a standard module does not have gets a hint"
             `Quick
-            (hints
-               "`Int` exposes `to_char`, `to_dec`, `to_float` and `to_string`"
-               "main = Int.max");
+            (hints "use `Order.max(…)` with `import Order`" "main = Int.max");
           test_case "a type of a standard module by its whole name" `Quick
             (accepts "Option<Int>" "main : Option.Option<Int> = Some(1)");
           test_case "a constructor of a standard module by its whole name"

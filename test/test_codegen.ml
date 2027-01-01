@@ -8,6 +8,10 @@ let step = Runtime.source Runtime.Step ^ "\n"
 let in_range = Runtime.source Runtime.In_range ^ "\n"
 let panic = Runtime.source Runtime.Panic ^ "\n"
 let checked = in_range ^ panic ^ Runtime.source Runtime.Checked ^ "\n"
+
+let rounded =
+  Runtime.source Runtime.To_int ^ "\n" ^ Runtime.source Runtime.Round ^ "\n"
+
 let equal_tail = Runtime.source Runtime.Equal_tail ^ "\n"
 
 let primitive_order =
@@ -1169,21 +1173,12 @@ export { main };
           test_case "a helper is included once, with the helpers it calls"
             `Quick
             (generates_checked
-               {|function $int(value) {
-  if (!Number.isInteger(value) || !$in_range(value)) {
-    throw new Error("cannot convert " + value + " to an Int");
-  }
-  return BigInt(value);
-}
-
-function $round(value) {
-  return $int(value < 0 ? -Math.round(-value) : Math.round(value));
-}
-
-const main = $checked($round(2.5) + $round(-2.5));
+               (rounded
+              ^ {|const main = $checked($round(2.5) + $round(-2.5));
 
 export { main };
 |}
+               )
                "main = Float.round(2.5f64) + Float.round(-2.5f64)");
           test_case "names JavaScript reserves are renamed, exports are not"
             `Quick
@@ -1474,19 +1469,8 @@ export { class$ as class, main };
           test_case "a built-in passed as a value is wrapped in a function"
             `Quick
             (generates
-               (in_range
-              ^ {|function $int(value) {
-  if (!Number.isInteger(value) || !$in_range(value)) {
-    throw new Error("cannot convert " + value + " to an Int");
-  }
-  return BigInt(value);
-}
-
-function $round(value) {
-  return $int(value < 0 ? -Math.round(-value) : Math.round(value));
-}
-
-function convert(f, x) {
+               (in_range ^ rounded
+              ^ {|function convert(f, x) {
   return f(x);
 }
 
@@ -2066,14 +2050,47 @@ export { main };
                [ ("main.nite", "main = Int.to_char(97)") ]);
           test_case "the module of Int" `Quick
             (generates_module "midnite/Int.mjs"
-               {|import * as $Option from "./Option.mjs";
+               ({|import * as $Option from "./Option.mjs";
+
+|} ^ checked
+              ^ Runtime.source Runtime.Div ^ "\n" ^ Runtime.source Runtime.Mod
+              ^ "\n"
+              ^ {|function abs(n) {
+  return n < 0n ? $checked(-n) : n;
+}
+
+function even$q(n) {
+  return $mod(n, 2n) === 0n;
+}
+
+function odd$q(n) {
+  return !even$q(n);
+}
+
+function gcd(left, right) {
+  while (true) {
+    if (right === 0n) {
+      return abs(left);
+    } else {
+      const $next_left = right;
+      right = $mod(left, right);
+      left = $next_left;
+      continue;
+    }
+  }
+}
+
+function lcm(left, right) {
+  return left === 0n || right === 0n ? 0n : abs($checked($div(left, gcd(left, right)) * right));
+}
 
 function to_char(n) {
   return n < 0n || n > 1114111n ? $Option.None : 55296n <= n && n <= 57343n ? $Option.None : $Option.Some(Number(n));
 }
 
-export { to_char };
+export { abs, even$q, odd$q, gcd, lcm, to_char };
 |}
+               )
                [ ("main.nite", "main = Int.to_char(97)") ]);
           test_case "a program that only converts an Int has no module of Int"
             `Quick
@@ -3299,19 +3316,8 @@ main = 0|});
         [
           test_case "in a function body becomes an if chain" `Quick
             (generates
-               (in_range
-              ^ {|function $int(value) {
-  if (!Number.isInteger(value) || !$in_range(value)) {
-    throw new Error("cannot convert " + value + " to an Int");
-  }
-  return BigInt(value);
-}
-
-function $round(value) {
-  return $int(value < 0 ? -Math.round(-value) : Math.round(value));
-}
-
-function Circle($0) {
+               (in_range ^ rounded
+              ^ {|function Circle($0) {
   return { $: "Circle", $0: $0 };
 }
 
@@ -5272,12 +5278,14 @@ import * as $Pair from "./Pair.mjs";
               check bool "export" true
                 (String.ends_with
                    ~suffix:
-                     "export { sum as $generic$sum, empty$q, length, first, \
-                      last, at, contains$q as $generic$contains$q, find, \
-                      any$q, all$q, map, filter, filter_map, partition, fold, \
-                      sort as $generic$sort, sort_by as $generic$sort_by, \
-                      reverse, take, drop, flatten, zip, unzip, range, join, \
-                      to_string, $impl$1, $impl$2, $impl$3 };\n"
+                     "export { sum as $generic$sum, product as \
+                      $generic$product, empty$q, length, first, last, at, \
+                      contains$q as $generic$contains$q, find, any$q, all$q, \
+                      map, filter, filter_map, partition, fold, minimum as \
+                      $generic$minimum, maximum as $generic$maximum, sort as \
+                      $generic$sort, sort_by as $generic$sort_by, reverse, \
+                      take, drop, flatten, zip, unzip, range, join, to_string, \
+                      $impl$1, $impl$2, $impl$3, $impl$4, $impl$5, $impl$6 };\n"
                    (List.assoc "midnite/List.mjs"
                       (modules [ ("main.nite", "main = List.length([1])") ]))));
           test_case "a search in a String is a method of JavaScript's" `Quick

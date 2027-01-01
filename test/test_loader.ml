@@ -239,7 +239,8 @@ let test_library_files_import_what_they_say () =
                 "Pair (Pair(..))";
               ]
           | Some "String" -> [ "Char"; "List"; "Option (Option(..))" ]
-          | Some ("Int" | "Dec" | "Bytes") -> [ "Option (Option(..))" ]
+          | Some ("Int" | "Dec" | "Float" | "Order" | "Bytes") ->
+              [ "Option (Option(..))" ]
           | _ -> [])
           (imports_of file.path files))
     files
@@ -322,10 +323,35 @@ let test_library_declares_foreign_functions () =
   check (list string) "Int"
     [ "to_dec"; "to_float"; "to_string"; "as_char" ]
     (foreign "Int");
-  check (list string) "Dec" [ "round"; "whole"; "to_string" ] (foreign "Dec");
+  check (list string) "Dec"
+    [ "round"; "whole"; "to_float"; "to_string" ]
+    (foreign "Dec");
   check (list string) "Char" [ "to_int"; "to_string" ] (foreign "Char");
   check (list string) "Float"
-    [ "power"; "round"; "floor"; "ceiling"; "truncate"; "to_string" ]
+    [
+      "abs";
+      "power";
+      "sqrt";
+      "hypot";
+      "exp";
+      "log";
+      "log2";
+      "log10";
+      "sin";
+      "cos";
+      "tan";
+      "asin";
+      "acos";
+      "atan";
+      "atan2";
+      "whole";
+      "decimal";
+      "round";
+      "floor";
+      "ceiling";
+      "truncate";
+      "to_string";
+    ]
     (foreign "Float");
   check (list string) "String"
     [
@@ -950,8 +976,7 @@ let () =
           test_case "one that lists nothing gets a hint" `Quick
             (hints
                "leave this line out; to use a name of `Float` without the \
-                module in front, list it, as in `import Float exposing \
-                (ceiling)`"
+                module in front, list it, as in `import Float exposing (abs)`"
                "main.nite"
                [ ("main.nite", "import Float\nmain = 1") ]);
           test_case "one of a module that has no functions" `Quick

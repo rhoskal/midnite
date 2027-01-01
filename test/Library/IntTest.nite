@@ -1,0 +1,59 @@
+module Library.IntTest exposing
+    ( common_factors
+    , magnitudes
+    , parity
+    )
+
+import Support.Table as Table
+import Test
+
+
+low = -9223372036854775808
+
+
+high = 9223372036854775807
+
+
+fun parity() =
+    Table.examples(
+        [ Pair(low, Pair(True, False))
+        , Pair(-3, Pair(False, True))
+        , Pair(0, Pair(True, False))
+        , Pair(2, Pair(True, False))
+        , Pair(high, Pair(False, True))
+        ],
+        fn (n) -> Pair(Int.even?(n), Int.odd?(n))
+    )
+
+
+fun magnitudes() =
+    List.map([low + 1, -42, 0, high], Int.abs)
+    |> Test.equal(~expected = [high, 42, 0, high])
+
+
+fun common_factors() =
+    let
+        fun both(x, y) =
+            Pair(Int.gcd(x, y), Int.lcm(x, y))
+    in
+    [ both(0, 0)
+    , both(0, -7)
+    , both(-7, 0)
+    , both(-18, -24)
+    , both(18, -24)
+    , both(-high, high)
+    , Pair(Int.gcd(low, -1), Int.lcm(low, 0))
+    , Pair(Int.gcd(12, low), Int.lcm(0, low))
+    ]
+    |> Test.equal(
+        ~expected =
+            [ Pair(0, 0)
+            , Pair(7, 0)
+            , Pair(7, 0)
+            , Pair(6, 72)
+            , Pair(6, 72)
+            , Pair(high, high)
+            , Pair(1, 0)
+            , Pair(4, 0)
+            ]
+    )

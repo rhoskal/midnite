@@ -7,12 +7,14 @@ module Library.DecTest exposing
     , invalid_json
     , invalid_text
     , invoice
+    , magnitudes
     , monthly_interest
     , overflow_is_local
     , posting
     , power_order
     , rounding_modes
     , thirds
+    , to_float
     )
 
 import Checked
@@ -76,6 +78,28 @@ fun exponent_limits() =
         , Pair("1" <> zeros <> "e-10000", Some("1.0"))
         ],
         written
+    )
+
+
+fun magnitudes() =
+    let
+        largest = 170141183460469231731.687303715884105727
+    in
+    List.map([-largest, -1.0e-18, 0, largest], Dec.abs)
+    |> Test.equal(~expected = [largest, 1.0e-18, 0, largest])
+
+
+# At this magnitude neighbouring Floats are two apart. Converting the
+# unscaled tick count to a Float first loses the distinction at the tie.
+fun to_float() =
+    Table.examples(
+        [ Pair(9007199254740993.0, 9007199254740992f64)
+        , Pair(9007199254740993.000000000000000001, 9007199254740994f64)
+        , Pair(-9007199254740995.0, -9007199254740996f64)
+        , Pair(-9007199254740994.999999999999999999, -9007199254740994f64)
+        , Pair(1.0e-18, 1.0e-18f64)
+        ],
+        Dec.to_float
     )
 
 

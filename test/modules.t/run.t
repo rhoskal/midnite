@@ -246,7 +246,7 @@ declared again.
    1 | import Float
      |        ^^^^^
   
-  hint: leave this line out; to use a name of `Float` without the module in front, list it, as in `import Float exposing (ceiling)`
+  hint: leave this line out; to use a name of `Float` without the module in front, list it, as in `import Float exposing (abs)`
   
   midnite: could not compile library/redundant.nite
   [123]

@@ -627,8 +627,8 @@ let test_html_index () =
       (library_pages Standard_library.modules)
   in
   has "a name of a module in a summary leads to its page" library
-    "<p>An <a href=\"Int.html\"><code>Int</code></a> as a <a \
-     href=\"Dec.html\"><code>Dec</code></a>"
+    "<p>Parity, common factors and conversions from <a \
+     href=\"Int.html\"><code>Int</code></a>."
 
 (* What checking the examples of the program [files] gives: nothing, or the
    first mistake as "file:line:column: message". *)

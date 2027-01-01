@@ -1,9 +1,11 @@
 module Library.ListTest exposing
     ( any_and_all
     , empty_partition
+    , extrema
     , index_limits
     , join_with_separator
     , partition_in_order
+    , products
     , range_limits
     , range_through_zero
     , slices
@@ -68,14 +70,40 @@ fun index_limits() =
     )
 
 
-fun even?(n) =
-    n mod 2 == 0
+fun products() =
+    let
+        fun multiply(xs) =
+            List.product(xs)
+    in
+    [ multiply([2, -3, 4]) == -24
+    , multiply([1.0e-18, 0.5, 2]) == 0.0
+    , multiply([2, 1.0e-18, 0.5]) == 1.0e-18
+    , Float.nan?(multiply([Float.infinity, 0]))
+    , multiply([]) == 1
+    , multiply([]) == 1.0
+    , multiply([]) == 1f64
+    ]
+    |> Test.equal(~expected = [True, True, True, True, True, True, True])
+
+
+fun extrema() =
+    let
+        fun bounds(xs) =
+            Pair(List.minimum(xs), List.maximum(xs))
+    in
+    Table.examples(
+        [ Pair([], Pair(None, None))
+        , Pair([1], Pair(Some(1), Some(1)))
+        , Pair([1, high, 0, low], Pair(Some(low), Some(high)))
+        ],
+        bounds
+    )
 
 
 fun any_and_all() =
     Table.examples(
         [Pair([], Pair(False, True)), Pair(numbers, Pair(True, False))],
-        fn (xs) -> Pair(List.any?(xs, even?), List.all?(xs, even?))
+        fn (xs) -> Pair(List.any?(xs, Int.even?), List.all?(xs, Int.even?))
     )
 
 
@@ -91,12 +119,12 @@ fun join_with_separator() =
 
 fun partition_in_order() =
     List.range(~from = 1, ~through = 7)
-    |> List.partition(even?)
+    |> List.partition(Int.even?)
     |> Test.equal(~expected = Pair([2, 4, 6], [1, 3, 5, 7]))
 
 
 fun empty_partition() =
-    List.partition([], even?)
+    List.partition([], Int.even?)
     |> Test.equal(~expected = Pair([], []))
 
 

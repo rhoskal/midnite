@@ -1,6 +1,8 @@
 module Library.CheckedTest exposing
-    ( division
+    ( common_factors
+    , division
     , integer_limits
+    , magnitudes
     , mixed_steps
     , powers
     )
@@ -35,6 +37,52 @@ fun integer_limits() =
             , Err(Checked.Overflow)
             , Err(Checked.Overflow)
             , Ok(low)
+            ]
+    )
+
+
+fun magnitudes() =
+    let
+        smallest = -170141183460469231731.687303715884105728
+    in
+    Pair(
+        List.map([low, -high, 0, high], Checked.abs_int),
+        List.map([smallest, -1.25, 0, 1.25], Checked.abs)
+    )
+    |> Test.equal(
+        ~expected =
+            Pair(
+                [Err(Checked.Overflow), Ok(high), Ok(0), Ok(high)],
+                [Err(Checked.Overflow), Ok(1.25), Ok(0.0), Ok(1.25)]
+            )
+    )
+
+
+fun common_factors() =
+    let
+        overflow = Err(Checked.Overflow)
+    in
+    [ Checked.gcd_int(low, low)
+    , Checked.gcd_int(0, low)
+    , Checked.gcd_int(low, -1)
+    , Checked.gcd_int(-12, low)
+    , Checked.lcm_int(low, low)
+    , Checked.lcm_int(low, 1)
+    , Checked.lcm_int(low, 0)
+    , Checked.lcm_int(high, 2)
+    , Checked.lcm_int(-high, high)
+    ]
+    |> Test.equal(
+        ~expected =
+            [ overflow
+            , overflow
+            , Ok(1)
+            , Ok(4)
+            , overflow
+            , overflow
+            , Ok(0)
+            , overflow
+            , Ok(high)
             ]
     )
 

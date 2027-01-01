@@ -308,10 +308,11 @@ let foreign_calls :
     Js.Call (Js.Member (Js.Ident "BigInt", method_name), [ Js.Number "64"; n ])
   in
   let signed = bits "asIntN" and unsigned = bits "asUintN" in
-  let whole math_function context arguments =
-    Js.Call
-      ( helper context Runtime.To_int,
-        [ Js.Call (Js.Member (Js.Ident "Math", math_function), arguments) ] )
+  let math name _ arguments =
+    Js.Call (Js.Member (Js.Ident "Math", name), arguments)
+  in
+  let whole name context arguments =
+    Js.Call (helper context Runtime.To_int, [ math name context arguments ])
   in
   (* JavaScript looks for one String in another by UTF-16 units, and finds it
      where it would be found by characters. A String of Midnite never holds
@@ -390,6 +391,11 @@ let foreign_calls :
         | [ n ] -> Js.Binary (Multiply, n, helper context Runtime.Dec_scale)
         | _ -> invalid_arg "Codegen: Int.to_dec takes one argument" );
     ("Dec.whole", runtime Dec_to_int);
+    (* Read the exact digits in one rounding. Converting the tick count to
+       a number before dividing by the scale would round twice. *)
+    ( "Dec.to_float",
+      fun context arguments ->
+        convert "Number" context [ runtime Dec_to_string context arguments ] );
     ("Dec.to_string", runtime Dec_to_string);
     ( "Dec.round",
       fun ((context, at) as site) args ->
@@ -416,19 +422,31 @@ let foreign_calls :
     ( "Char.to_string",
       fun _ arguments ->
         Js.Call (Js.Member (Js.Ident "String", "fromCodePoint"), arguments) );
+    ("Float.abs", math "abs");
+    ("Float.sqrt", math "sqrt");
+    ("Float.hypot", math "hypot");
+    ("Float.exp", math "exp");
+    ("Float.log", math "log");
+    ("Float.log2", math "log2");
+    ("Float.log10", math "log10");
+    ("Float.sin", math "sin");
+    ("Float.cos", math "cos");
+    ("Float.tan", math "tan");
+    ("Float.asin", math "asin");
+    ("Float.acos", math "acos");
+    ("Float.atan", math "atan");
+    ("Float.atan2", math "atan2");
     ( "Float.power",
       fun _ -> function
         | [ base; exponent ] -> Js.Binary (Exponent, base, exponent)
         | _ -> invalid_arg "Codegen: Float.power takes two arguments" );
-    ( "Float.round",
-      fun context arguments -> Js.Call (helper context Runtime.Round, arguments)
-    );
+    ("Float.whole", runtime To_int);
+    ("Float.decimal", runtime Float_to_dec);
+    ("Float.round", runtime Round);
     ("Float.floor", whole "floor");
     ("Float.ceiling", whole "ceil");
     ("Float.truncate", whole "trunc");
-    ( "Float.to_string",
-      fun context arguments ->
-        Js.Call (helper context Runtime.Float_to_string, arguments) );
+    ("Float.to_string", runtime Float_to_string);
     ( "Bytes.length",
       fun _ -> function
         | [ value ] ->
