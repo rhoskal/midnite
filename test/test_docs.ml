@@ -287,10 +287,8 @@ let test_library_metadata () =
      full coverage, and deleting a module's tags cannot opt it out. *)
   let pending =
     [
-      "Bitwise";
       "Bytes";
       "Char";
-      "Checked";
       "Cli";
       "Clock";
       "Console";
@@ -299,7 +297,6 @@ let test_library_metadata () =
       "File";
       "Http";
       "Http.Server";
-      "Int";
       "Json";
       "Json.Decode";
       "String";
@@ -818,8 +815,7 @@ let test_html_index () =
       (library_pages Standard_library.modules)
   in
   has "a name of a module in a summary leads to its page" library
-    "<p>Parity, common factors and conversions from <a \
-     href=\"Int.html\"><code>Int</code></a>."
+    "<p>Operations on the 64 bits of an <a href=\"Int.html\"><code>Int</code></a>."
 
 (* What checking the examples of the program [files] gives: nothing, or the
    first mistake as "file:line:column: message". *)

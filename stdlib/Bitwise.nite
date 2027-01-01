@@ -8,6 +8,8 @@
 ## back at the other end. Both take a count `~by` from `0` through `63`.
 ## Zero leaves the number unchanged. A count outside that range stops the
 ## program.
+##
+## @since 0.1.0
 module Bitwise exposing
     ( band
     , bnot
@@ -31,6 +33,9 @@ module Bitwise exposing
 ## ```
 ## Bitwise.band(0b1100, ~mask = 0b1010) == 0b1000
 ## ```
+##
+## @stability stable
+## @since 0.1.0
 foreign fun band(n : Int, ~mask : Int) : Int
 
 
@@ -39,6 +44,9 @@ foreign fun band(n : Int, ~mask : Int) : Int
 ## ```
 ## Bitwise.bor(0b1100, ~mask = 0b1010) == 0b1110
 ## ```
+##
+## @stability stable
+## @since 0.1.0
 foreign fun bor(n : Int, ~mask : Int) : Int
 
 
@@ -47,6 +55,9 @@ foreign fun bor(n : Int, ~mask : Int) : Int
 ## ```
 ## Bitwise.bxor(0b1100, ~mask = 0b1010) == 0b0110
 ## ```
+##
+## @stability stable
+## @since 0.1.0
 foreign fun bxor(n : Int, ~mask : Int) : Int
 
 
@@ -56,47 +67,69 @@ foreign fun bxor(n : Int, ~mask : Int) : Int
 ## Bitwise.bnot(0) == -1
 ## Bitwise.bnot(-0x8000_0000_0000_0000) == 0x7FFF_FFFF_FFFF_FFFF
 ## ```
+##
+## @stability stable
+## @since 0.1.0
 foreign fun bnot(n : Int) : Int
 
 
-## Shift the bits of `n` to the left, filling with zeros on the right.
+## Shift `n` left, filling with zeros on the right.
+##
+## Bits shifted past the sign bit are discarded without overflow.
+## A count outside `0` through `63` stops the program.
 ##
 ## ```
 ## Bitwise.shift_left(0b101, ~by = 2) == 0b10100
 ## Bitwise.shift_left(1, ~by = 63) == -0x8000_0000_0000_0000
 ## Bitwise.shift_left(-0x8000_0000_0000_0000, ~by = 1) == 0
 ## ```
+##
+## @stability stable
+## @since 0.1.0
 foreign fun shift_left(n : Int, ~by : Int) : Int
 
 
-## Shift the bits of `n` to the right, filling with copies of the sign bit.
-## A negative number stays negative.
+## Shift `n` right, filling with copies of the sign bit.
+##
+## A negative number stays negative. Use `shift_right_logical` to fill
+## with zeros instead. A count outside `0` through `63` stops the program.
 ##
 ## ```
 ## Bitwise.shift_right(-3, ~by = 1) == -2
 ## Bitwise.shift_right(-1, ~by = 1) == -1
 ## ```
+##
+## @stability stable
+## @since 0.1.0
 foreign fun shift_right(n : Int, ~by : Int) : Int
 
 
-## Shift the bits of `n` to the right, filling with zeros even for a negative
-## number.
+## Shift `n` right, filling with zeros even when `n` is negative.
+##
+## A count outside `0` through `63` stops the program.
 ##
 ## ```
 ## Bitwise.shift_right_logical(-1, ~by = 1) == 0x7FFF_FFFF_FFFF_FFFF
 ## Bitwise.shift_right_logical(-1, ~by = 0) == -1
 ## ```
+##
+## @stability stable
+## @since 0.1.0
 foreign fun shift_right_logical(n : Int, ~by : Int) : Int
 
 
-## Rotate the bits of `n` to the left, wrapping the leftmost bits around
-## to the right.
+## Rotate `n` left, wrapping the leftmost bits around to the right.
+##
+## A count outside `0` through `63` stops the program.
 ##
 ## ```
 ## Bitwise.rotate_left(0x1200_0000_0000_0034, ~by = 8) == 0x3412
 ## Bitwise.rotate_left(-0x8000_0000_0000_0000, ~by = 1) == 1
 ## Bitwise.rotate_left(42, ~by = 0) == 42
 ## ```
+##
+## @stability stable
+## @since 0.1.0
 fun rotate_left(n : Int, ~by : Int) : Int =
     if by == 0 then
         n
@@ -108,14 +141,18 @@ fun rotate_left(n : Int, ~by : Int) : Int =
         bor(shifted, ~mask = wrapped)
 
 
-## Rotate the bits of `n` to the right, wrapping the rightmost bits around
-## to the left.
+## Rotate `n` right, wrapping the rightmost bits around to the left.
+##
+## A count outside `0` through `63` stops the program.
 ##
 ## ```
 ## Bitwise.rotate_right(0x3412, ~by = 8) == 0x1200_0000_0000_0034
 ## Bitwise.rotate_right(1, ~by = 1) == -0x8000_0000_0000_0000
 ## 11 |> Bitwise.rotate_left(~by = 63) |> Bitwise.rotate_right(~by = 63) == 11
 ## ```
+##
+## @stability stable
+## @since 0.1.0
 fun rotate_right(n : Int, ~by : Int) : Int =
     if by == 0 then
         n
@@ -127,13 +164,16 @@ fun rotate_right(n : Int, ~by : Int) : Int =
         bor(shifted, ~mask = wrapped)
 
 
-## The number of bits set in `n` (its Hamming weight). The sign bit counts.
+## The number of bits set in `n`, including the sign bit (Hamming weight).
 ##
 ## ```
 ## Bitwise.count_ones(0b1011) == 3
 ## Bitwise.count_ones(0) == 0
 ## Bitwise.count_ones(-1) == 64
 ## ```
+##
+## @stability stable
+## @since 0.1.0
 fun count_ones(n : Int) : Int =
     count_ones_from(n, ~count = 0)
 
@@ -157,18 +197,25 @@ fun count_ones_from(n : Int, ~count : Int) : Int =
 ## Bitwise.count_zeros(0) == 64
 ## Bitwise.count_zeros(-1) == 0
 ## ```
+##
+## @stability stable
+## @since 0.1.0
 fun count_zeros(n : Int) : Int =
     64 - count_ones(n)
 
 
 ## The number of consecutive zeros starting at the sign bit of `n`.
-## A negative `Int` has no leading zeros.
+##
+## Zero has 64 leading zeros. A negative `Int` has none.
 ##
 ## ```
 ## Bitwise.leading_zeros(0b101100) == 58
 ## Bitwise.leading_zeros(0) == 64
 ## Bitwise.leading_zeros(-1) == 0
 ## ```
+##
+## @stability stable
+## @since 0.1.0
 fun leading_zeros(n : Int) : Int =
     if n == 0 then
         64
@@ -187,11 +234,16 @@ fun leading_zeros_from(n : Int, ~count : Int) : Int =
 
 ## The number of consecutive zeros starting at the rightmost bit of `n`.
 ##
+## Zero has 64 trailing zeros. An odd `Int` has none.
+##
 ## ```
 ## Bitwise.trailing_zeros(0b101100) == 2
 ## Bitwise.trailing_zeros(0) == 64
 ## Bitwise.trailing_zeros(-8) == 3
 ## ```
+##
+## @stability stable
+## @since 0.1.0
 fun trailing_zeros(n : Int) : Int =
     if n == 0 then
         64
@@ -215,6 +267,9 @@ fun trailing_zeros_from(n : Int, ~count : Int) : Int =
 ## Bitwise.hamming_distance(42, 42) == 0
 ## Bitwise.hamming_distance(0, -1) == 64
 ## ```
+##
+## @stability stable
+## @since 0.1.0
 fun hamming_distance(left : Int, right : Int) : Int =
     left
     |> bxor(~mask = right)
