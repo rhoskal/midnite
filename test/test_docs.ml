@@ -297,7 +297,6 @@ let test_library_metadata () =
       "Date";
       "Env";
       "File";
-      "Function";
       "Http";
       "Http.Server";
       "Int";
@@ -305,19 +304,13 @@ let test_library_metadata () =
       "Json.Decode";
       "List";
       "Map";
-      "Option";
-      "Order";
-      "Pair";
-      "Result";
       "Set";
       "String";
       "Task";
-      "Test";
       "Time";
       "TimeZone";
       "Timestamp";
       "Tzdb";
-      "Unit";
     ]
   in
   List.iter

@@ -1,8 +1,10 @@
 ## Two values together.
 ##
-## A `Pair` is for a function that has two things to give back, as
-## `List.partition` has. More than two belong in a type that names each of
-## them. Every file has `Pair` without an import.
+## Use a `Pair` to return two values from a function, as `List.partition`
+## does. For more values, prefer a type with named fields. Every file has
+## `Pair` without an import.
+##
+## @since 0.1.0
 module Pair exposing
     ( Pair(..)
     , first
@@ -10,31 +12,40 @@ module Pair exposing
     )
 
 
-## Two values, side by side.
+## An ordered pair of values, which may have different types.
 ##
 ## ```
 ## Pair(1, "one") /= Pair(2, "two")
 ## List.partition([1, 2, 3], fn (n) -> n > 1) == Pair([2, 3], [1])
 ## ```
+##
+## @stability stable
+## @since 0.1.0
 type Pair<a, b> = Pair(a, b)
 
 
-## The first of the two.
+## The first value in `pair`.
 ##
 ## ```
 ## Pair.first(Pair(1, "one")) == 1
 ## ```
+##
+## @stability stable
+## @since 0.1.0
 fun first(pair : Pair<a, b>) : a =
     match pair with
     | Pair(value, _) -> value
     end
 
 
-## The second of the two.
+## The second value in `pair`.
 ##
 ## ```
 ## Pair.second(Pair(1, "one")) == "one"
 ## ```
+##
+## @stability stable
+## @since 0.1.0
 fun second(pair : Pair<a, b>) : b =
     match pair with
     | Pair(_, value) -> value

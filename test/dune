@@ -163,6 +163,7 @@
 (cram
  (applies_to docs)
  (deps
+  %{project_root}/docs/library/Pair.md
   %{project_root}/docs/library/index.md
   (glob_files %{project_root}/stdlib/*.nite)))
 

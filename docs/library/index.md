@@ -20,16 +20,16 @@
 - [Json.Decode](Json.Decode.md): Read JSON into application types with ordinary functions (experimental).
 - [List](List.md): Lists: what is in one, and the lists that are made of one.
 - [Map](Map.md): Look up values by key.
-- [Option](Option.md): A value that may not be there.
+- [Option](Option.md): A value that may be absent.
 - [Order](Order.md): Compare two values in the order used by `List.sort`, `Set` and `Map`.
 - [Pair](Pair.md): Two values together.
-- [Result](Result.md): What an operation that can fail gives back.
+- [Result](Result.md): The outcome of an operation that can fail.
 - [Set](Set.md): Distinct elements, in ascending order.
 - [String](String.md): Text: how long it is, the parts of it, and what it reads as.
 - [Task](Task.md): Run jobs together and wait for them to finish.
-- [Test](Test.md): Check the result of a test.
+- [Test](Test.md): Check conditions and compare test results with expected values.
 - [Time](Time.md): Time of day without a date or a time zone.
 - [TimeZone](TimeZone.md): Convert between instants and local calendar readings in a named zone.
 - [Timestamp](Timestamp.md): Instants on the UTC timeline, to the nanosecond.
 - [Tzdb](Tzdb.md): Versioned snapshots of the IANA time zone database.
-- [Unit](Unit.md): One value for an answer that carries no data.
+- [Unit](Unit.md): A result that carries no data.

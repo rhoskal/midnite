@@ -2,13 +2,15 @@
 
 Two values together.
 
-A `Pair` is for a function that has two things to give back, as
-`List.partition` has. More than two belong in a type that names each of
-them. Every file has `Pair` without an import.
+Use a `Pair` to return two values from a function, as `List.partition`
+does. For more values, prefer a type with named fields. Every file has
+`Pair` without an import.
 
-- `Pair`: Two values, side by side.
-- `first`: The first of the two.
-- `second`: The second of the two.
+**3 stable** · Since 0.1.0
+
+- `Pair`: An ordered pair of values, which may have different types.
+- `first`: The first value in `pair`.
+- `second`: The second value in `pair`.
 
 ## `Pair`
 
@@ -17,12 +19,16 @@ type Pair<a, b> = Pair(a, b)
 # derives Eq where a : Eq, b : Eq
 ```
 
-Two values, side by side.
+An ordered pair of values, which may have different types.
 
-```
+**Example**
+
+```midnite
 Pair(1, "one") /= Pair(2, "two")
 List.partition([1, 2, 3], fn (n) -> n > 1) == Pair([2, 3], [1])
 ```
+
+**Stable** · Since 0.1.0
 
 ## `first`
 
@@ -30,11 +36,15 @@ List.partition([1, 2, 3], fn (n) -> n > 1) == Pair([2, 3], [1])
 fun first(pair : Pair<a, b>) : a
 ```
 
-The first of the two.
+The first value in `pair`.
 
-```
+**Example**
+
+```midnite
 Pair.first(Pair(1, "one")) == 1
 ```
+
+**Stable** · Since 0.1.0
 
 ## `second`
 
@@ -42,8 +52,12 @@ Pair.first(Pair(1, "one")) == 1
 fun second(pair : Pair<a, b>) : b
 ```
 
-The second of the two.
+The second value in `pair`.
 
-```
+**Example**
+
+```midnite
 Pair.second(Pair(1, "one")) == "one"
 ```
+
+**Stable** · Since 0.1.0
