@@ -338,7 +338,7 @@ type occurrence = {
   location : Location.t;
   definition : Location.t option;
   declaration : string;
-  doc : Ast.doc option;
+  doc : Docs.Comment.t option;
 }
 
 (* Match signatures to declarations within one file. Only a resolved definition
@@ -347,7 +347,7 @@ let descriptions (file : Type_checker.checked) syntax items =
   let names = Hashtbl.create 16 and sites = Hashtbl.create 16 in
   List.iter
     (fun (d : Type_checker.documented) ->
-      Hashtbl.replace names d.name (d.declaration, d.doc))
+      Hashtbl.replace names d.name (d.declaration, Docs.Comment.of_doc d.doc))
     items;
   let rec add description (s : Outline.symbol) =
     Hashtbl.replace sites s.name.location description;
@@ -363,7 +363,7 @@ let descriptions (file : Type_checker.checked) syntax items =
   List.iter
     (fun (s : Outline.symbol) ->
       match s.kind with
-      | Module -> add ("module " ^ s.name.node, file.module_doc) s
+      | Module -> add ("module " ^ s.name.node, Docs.Comment.of_module file) s
       | Implementation -> ()
       | Effect | Constraint ->
           own s;

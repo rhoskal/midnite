@@ -11,8 +11,13 @@ type 'a located = { location : Location.t; node : 'a }
 
     This is used to annotate AST nodes with their origin in the source code. *)
 
-(** The intended stability of a documented API. *)
-type stability = Stable | Experimental
+(** The author's judgement about a declaration, independent of its version
+    history. An omitted tag leaves that judgement unspecified. *)
+type stability =
+  | Stable
+      (** The author considers the API settled and will make a best effort to
+          maintain it. This is not a guarantee of compatibility. *)
+  | Experimental  (** The API is still being tried and may change or go away. *)
 
 type deprecation = {
   version : string;  (** First version that discourages this name. *)

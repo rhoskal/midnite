@@ -8,7 +8,6 @@
 ## preserved. `round`, `floor`, `ceiling` and `truncate` stop the program
 ## if the result is not a finite number in the `Int` range.
 ##
-## @stability stable
 ## @since 0.1.0
 module Float exposing
     ( abs

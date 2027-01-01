@@ -75,7 +75,7 @@ let completion ~client document =
     let item (i : Assist.item) =
       let textEdit = `TextEdit (TextEdit.create ~range ~newText:i.insert) in
       let tags, deprecated =
-        match i.doc with
+        match Option.bind i.doc Docs.Comment.source with
         | Some { deprecated = Some _; _ } -> deprecation
         | _ -> (None, None)
       in

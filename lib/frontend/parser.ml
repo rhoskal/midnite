@@ -78,7 +78,7 @@ let no_doc parser ~hint message =
 (* The doc comment of the declaration that starts at the next token, if one
    stands above it. Its lines follow one another, and the declaration starts
    on the line after the last. *)
-let take_doc parser : Ast.doc option =
+let take_doc ?(on = `Declaration) parser : Ast.doc option =
   match parser.pending with
   | [] -> None
   | first :: _ as pending ->
@@ -134,7 +134,7 @@ let take_doc parser : Ast.doc option =
         Diagnostics.fail last.location ~hint:"remove the empty line"
           "a doc comment ends with text, and the last line of this one is empty";
       let location = Location.merge first.location last.location in
-      Some (Doc_comment.parse ~location lines)
+      Some (Doc_comment.parse ~on ~location lines)
 
 (* Parse with [read] where a [|] that follows an expression [is_read] by what
    is open around it, or is not: between parentheses nothing reads one,
@@ -3796,7 +3796,7 @@ let parse_implementation parser : Ast.implementation =
 let header parser =
   match (peek parser).kind with
   | Module ->
-      let doc = take_doc parser in
+      let doc = take_doc ~on:`Module parser in
       Some (module_header ~doc parser)
   | _ -> None
 

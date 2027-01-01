@@ -9551,6 +9551,36 @@ let declarations (checked : checked) =
         documented checked decl.name local)
       checked.type_declarations
 
+(* A type has one entry regardless of its constructors. An operation or a
+   constraint member has its own entry, in addition to the group's. *)
+let map_reference (checked : checked) ~entry ~typ listed =
+  let expand = function
+    | Ast.ExposedValue name -> [ entry name.node ]
+    | ExposedUpper { name; members; _ } -> (
+        let name = name.node in
+        let capability (c : Ast.capability) = c.name.node = name in
+        let group (e : Ast.effect_decl) = e.name.node = name in
+        match
+          ( List.find_opt capability checked.capabilities,
+            List.find_opt group checked.effect_declarations )
+        with
+        | Some c, _ -> [ entry name; entry c.member.name.node ]
+        | None, Some group ->
+            entry name
+            :: List.map
+                 (fun (op : Ast.operation) -> entry op.name.node)
+                 group.operations
+        | None, None -> [ typ name ~constructors:members ])
+  in
+  List.concat_map expand listed
+
+let public_docs (checked : checked) =
+  let docs = Hashtbl.of_seq (List.to_seq checked.docs) in
+  let entry = Hashtbl.find_opt docs in
+  map_reference checked ~entry
+    ~typ:(fun name ~constructors:_ -> entry name)
+    (Option.value ~default:[] checked.listed)
+
 let reference (checked : checked) =
   Option.map
     (fun listed ->
@@ -9572,41 +9602,13 @@ let reference (checked : checked) =
           (String.concat "\n" (declaration :: implementations))
       in
       let entry name = document name (Hashtbl.find declarations name) in
-      List.concat_map
-        (fun (item : Ast.exposed) ->
-          let name = (Ast.exposed_name item).node in
-          match item with
-          | ExposedValue _ -> [ entry name ]
-          | ExposedUpper _
-            when List.exists
-                   (fun (decl : Ast.capability) -> decl.name.node = name)
-                   checked.capabilities ->
-              let decl =
-                List.find
-                  (fun (decl : Ast.capability) -> decl.name.node = name)
-                  checked.capabilities
-              in
-              [ entry name; entry decl.member.name.node ]
-          | ExposedUpper { members; _ } -> (
-              match
-                List.find_opt
-                  (fun (group : Ast.effect_decl) -> group.name.node = name)
-                  checked.effect_declarations
-              with
-              | Some group ->
-                  entry name
-                  :: List.map
-                       (fun (op : Ast.operation) -> entry op.name.node)
-                       group.operations
-              | None ->
-                  let declaration =
-                    List.find
-                      (fun (decl : type_declaration) -> decl.name = name)
-                      checked.type_declarations
-                  in
-                  [
-                    document name
-                      (written_type ~constructors:members declaration);
-                  ]))
-        listed)
+      let typ name ~constructors =
+        let declaration =
+          List.find
+            (fun (decl : type_declaration) -> decl.name = name)
+            checked.type_declarations
+        in
+        document name (written_type ~constructors declaration)
+      in
+      map_reference checked ~entry ~typ listed)
     checked.listed

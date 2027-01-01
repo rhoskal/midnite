@@ -110,8 +110,8 @@ type occurrence = {
   definition : Location.t option;  (** Literals have no definition to visit. *)
   declaration : string;
       (** The checked signature or the type of the literal. *)
-  doc : Ast.doc option;
-      (** Its doc comment, including example boundaries and API metadata. *)
+  doc : Docs.Comment.t option;
+      (** Its comment and, for a module, public stability counts. *)
 }
 
 val occurrences : t -> occurrence list

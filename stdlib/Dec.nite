@@ -12,7 +12,6 @@
 ## 1.0 / 3 * 3 == 0.999999999999999999
 ## ```
 ##
-## @stability stable
 ## @since 0.1.0
 module Dec exposing
     ( Rounding(..)

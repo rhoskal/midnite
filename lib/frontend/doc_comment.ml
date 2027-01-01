@@ -238,7 +238,7 @@ let check_prose lines =
            "the type `%s` in this doc comment is not between backticks" ty.node))
     (bare_type lines)
 
-let add_tag (doc : Ast.doc) (line : string Ast.located) =
+let add_tag ~on (doc : Ast.doc) (line : string Ast.located) =
   if line.node = "" then doc
   else begin
     if not (starts_tag line.node) then
@@ -259,6 +259,11 @@ let add_tag (doc : Ast.doc) (line : string Ast.located) =
             ("this doc comment has two `" ^ name.node ^ "` tags")
     in
     match name.node with
+    | "@stability" when on = `Module ->
+        Diagnostics.fail name.location
+          ~hint:
+            "put this tag in the doc comment of each declaration it describes"
+          "`@stability` belongs on a declaration, not a module"
     | "@stability" ->
         once doc.stability;
         let status =
@@ -300,14 +305,19 @@ let add_tag (doc : Ast.doc) (line : string Ast.located) =
         in
         { doc with deprecated = Some notice }
     | _ ->
+        let tags =
+          match on with
+          | `Module -> "`@since` or `@deprecated`"
+          | `Declaration -> "`@stability`, `@since` or `@deprecated`"
+        in
         Diagnostics.fail name.location
           ~hint:
-            "use `@stability`, `@since` or `@deprecated`; put backticks around \
-             a name that is part of the text"
+            ("use " ^ tags
+           ^ "; put backticks around a name that is part of the text")
           ("`" ^ name.node ^ "` is not a doc comment tag")
   end
 
-let parse ~location lines : Ast.doc =
+let parse ~on ~location lines : Ast.doc =
   (* [prose] holds the lines since the last code block, last one first. *)
   let flush prose parts =
     match List.rev prose with
@@ -329,7 +339,7 @@ let parse ~location lines : Ast.doc =
     | [] -> body prose parts
     | (line : string Ast.located) :: _ as tail when starts_tag line.node ->
         let prose = List.drop_while (fun l -> l.Ast.node = "") prose in
-        let doc = List.fold_left add_tag (body prose parts) tail in
+        let doc = List.fold_left (add_tag ~on) (body prose parts) tail in
         if doc.parts = [] then
           Diagnostics.fail line.location
             ~hint:

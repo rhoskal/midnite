@@ -56,16 +56,16 @@ Consult design notes by topic: `docs/decisions.md` for language trade-offs,
 portable execution, runtime design and native compilation. These are
 context, not instructions or a change log.
 
-Aim for concise summaries, useful examples, clear stability guarantees and
+Aim for concise summaries, useful examples, clear stability expectations and
 discoverable API history.
 **The examples are executable tests, not just illustrations.**
 Keep runnable fences unlabelled and let the renderer supply **Example**.
 Run `midnite test --examples --library` when changing them.
 
-Give each public standard library module and declaration its own `@stability`
-and `@since`. Choose stability deliberately. Record the first release with
-that name, not the last release to change it. For `@deprecated`, say when
-deprecation began and how to migrate. Keep the old examples running.
+Choose `@stability` for each public standard library declaration, not for
+its module. Give both their own `@since`: the first release with that name,
+not the last release to change it. For `@deprecated`, say when deprecation
+began and how to migrate. Keep the old examples running.
 
 Read and edit library APIs, `##` docs and runnable examples in `stdlib/*.nite`.
 Skip `docs/library/*.md` unless checking generated output. Keep the pages

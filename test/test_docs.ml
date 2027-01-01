@@ -282,24 +282,61 @@ let test_library_pages () =
                  ## Private.\n\
                  foreign fun hidden(n : Int) : Int"))))
 
-(* Once a standard library module publishes its stability and history,
-   require an explicit choice for each name it exposes, including new ones. *)
 let test_library_metadata () =
-  let require name = function
-    | Some { Ast.stability = Some _; since = Some _; _ } -> ()
-    | _ -> failf "%s needs its own `@stability` and `@since`" name
+  (* Remove each exception as its module is migrated. New modules start with
+     full coverage, and deleting a module's tags cannot opt it out. *)
+  let pending =
+    [
+      "Bitwise";
+      "Bytes";
+      "Char";
+      "Checked";
+      "Cli";
+      "Clock";
+      "Console";
+      "Date";
+      "Env";
+      "File";
+      "Function";
+      "Http";
+      "Http.Server";
+      "Int";
+      "Json";
+      "Json.Decode";
+      "List";
+      "Map";
+      "Option";
+      "Order";
+      "Pair";
+      "Result";
+      "Set";
+      "String";
+      "Task";
+      "Test";
+      "Time";
+      "TimeZone";
+      "Timestamp";
+      "Tzdb";
+      "Unit";
+    ]
   in
   List.iter
     (fun (page : Reference.page) ->
-      match page.doc with
-      | None | Some { stability = None; since = None; deprecated = None; _ } ->
-          ()
-      | Some _ ->
-          require page.name page.doc;
-          List.iter
-            (fun (entry : Type_checker.documented) ->
-              require (page.name ^ "." ^ entry.name) entry.doc)
-            page.exposes)
+      let required = not (List.mem page.name pending) in
+      let tag name label (doc : Ast.doc option) read =
+        check bool
+          (name ^ " " ^ label)
+          required
+          (Option.is_some (Option.bind doc read))
+      in
+      let since name doc = tag name "@since" doc (fun d -> d.since) in
+      since page.name page.doc;
+      List.iter
+        (fun (entry : Type_checker.documented) ->
+          let name = page.name ^ "." ^ entry.name in
+          since name entry.doc;
+          tag name "@stability" entry.doc (fun d -> d.stability))
+        page.exposes)
     (library_pages Standard_library.modules)
 
 let test_library_error () =
@@ -508,7 +545,6 @@ let has_not label text part =
 let test_tagged_docs () =
   let source =
     {|## Counting.
-## @stability stable
 ## @since 1.0.0
 module Count exposing (one, two, three)
 
@@ -538,9 +574,9 @@ three = 3|}
   check string "the summary, not the tags, in the index"
     "# Modules\n\n- [Count](Count.md): Counting.\n"
     (Markdown.index ~title:"Modules" pages);
-  has "module tags and plain summaries" markdown
+  has "module counts and plain summaries" markdown
     "Counting.\n\n\
-     **Stable** · Since 1.0.0\n\n\
+     **1 experimental** · **2 unspecified** · Since 1.0.0\n\n\
      - `one`: One.\n\
      - `two`: Two.\n\
      - `three`: Three.\n";
@@ -555,9 +591,9 @@ three = 3|}
      first = Count.one\n\
      ```\n\n\
      Since 1.1.0\n";
-  has "an experimental API in a stable module has no implicit version" markdown
+  has "an experimental API has no implicit version" markdown
     "Two.\n\n**Experimental**\n";
-  check bool "an untagged declaration inherits neither tag" true
+  check bool "an untagged declaration has no footer" true
     (String.ends_with ~suffix:"Three.\n" markdown);
   let html = Html.page ~title:"Modules" pages page in
   has "one example block as HTML" html
@@ -565,11 +601,58 @@ three = 3|}
      <pre><code class=\"language-midnite\">Count.one == 1\n\
      Count.one &lt; 2\n\
      </code></pre>";
-  has "a version alone makes no stability promise" html "<p>Since 1.1.0</p>";
+  has "the same counts in HTML" html
+    "<p><strong>1 experimental</strong> · <strong>2 unspecified</strong> · \
+     Since 1.0.0</p>";
+  has "a version alone gives no stability" html "<p>Since 1.1.0</p>";
   has "its own stability" html "<p><strong>Experimental</strong></p>";
   has "neither tag" html "<p>Three.</p>\n</section>";
   has_not "no raw tags in HTML" html "@stability";
   has_not "no raw tags in Markdown" markdown "@since"
+
+let test_module_overview () =
+  let source =
+    {|module Shapes exposing (Shape(..), Draw(..), Label(..))
+## A shape.
+## @stability stable
+type Shape = Circle | Square
+
+## Drawing.
+## @stability experimental
+effect Draw =
+  ## Draw a shape.
+  ## @stability stable
+  fun draw(shape : Shape) : Unit
+end
+
+constraint Label<a> =
+  ## A description.
+  ## @stability experimental
+  fun label(item : a) : String
+end
+
+## Not exposed.
+## @stability stable
+hidden = 1|}
+  in
+  let program = checked_program [ ("Shapes.nite", source) ] in
+  let page = List.hd (Reference.of_program program) in
+  let file =
+    List.find
+      (fun (m : Type_checker.checked) -> m.name = Some page.name)
+      program.modules
+  in
+  check bool "counts need no module comment" true (page.doc = None);
+  check (option string)
+    "one per public entry, not per constructor or private name"
+    (Some "2 stable · 2 experimental · 1 unspecified")
+    (Option.map Comment.plain_text (Comment.of_module file));
+  let markdown = Markdown.page page in
+  has "the same counts on the page" markdown
+    "# Shapes\n\n\
+     **2 stable** · **2 experimental** · **1 unspecified**\n\n\
+     - `Shape`";
+  has "stable without a version" markdown "A shape.\n\n**Stable**\n"
 
 let test_deprecated_docs () =
   let source =
@@ -596,6 +679,7 @@ fun double(n : Int) = n + n|}
      Scale.twice(4) == 8\n\
      ```\n";
   has_not "no raw tag" markdown "@deprecated";
+  has_not "no counts without any stated stability" markdown "unspecified";
   let html = Html.page ~title:"Modules" pages page in
   has "the replacement is a link" html
     "<p><strong>Deprecated since 1.2.0</strong> — Use <a \
@@ -1118,7 +1202,7 @@ let () =
           test_case "a script has none" `Quick test_script_has_no_page;
           test_case "a module with dots in its name" `Quick test_dotted_names;
           test_case "the standard library" `Quick test_library_pages;
-          test_case "each public name has its own tags" `Quick
+          test_case "module history and explicit tags on public entries" `Quick
             test_library_metadata;
           test_case "a mistake in the library" `Quick test_library_error;
           test_case "what a name between backticks leads to" `Quick test_targets;
@@ -1369,6 +1453,8 @@ let () =
           test_case "the text is as it was written" `Quick
             test_markdown_keeps_the_text;
           test_case "API metadata and example blocks" `Quick test_tagged_docs;
+          test_case "stability of public declarations" `Quick
+            test_module_overview;
           test_case "deprecation and migration advice" `Quick
             test_deprecated_docs;
           test_case "the reference of the library has every page" `Quick

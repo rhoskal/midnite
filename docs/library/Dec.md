@@ -16,7 +16,7 @@ Each result must fit. For errors as values, `import Checked`.
 1.0 / 3 * 3 == 0.999999999999999999
 ```
 
-**Stable** · Since 0.1.0
+**6 stable** · Since 0.1.0
 
 - `Rounding`: How `Dec.round` chooses between neighbouring values.
 - `abs`: The magnitude of `n`.

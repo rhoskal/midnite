@@ -4,7 +4,7 @@ open Semantics
 let extension = ".md"
 
 (* The text of a doc comment as a paragraph of its own, or nothing. *)
-let add_doc buffer (doc : Ast.doc option) =
+let add_doc buffer doc =
   Option.iter
     (fun doc -> Printf.bprintf buffer "\n%s\n" (Comment.markdown doc))
     doc
@@ -16,7 +16,7 @@ let summary (doc : Ast.doc option) =
 let page (page : Reference.page) =
   let buffer = Buffer.create 1024 in
   Printf.bprintf buffer "# %s\n" page.name;
-  add_doc buffer page.doc;
+  add_doc buffer (Comment.of_page page);
   if page.exposes <> [] then Buffer.add_char buffer '\n';
   List.iter
     (fun (documented : Type_checker.documented) ->
@@ -27,7 +27,7 @@ let page (page : Reference.page) =
     (fun (documented : Type_checker.documented) ->
       Printf.bprintf buffer "\n## `%s`\n\n```midnite\n%s\n```\n" documented.name
         documented.declaration;
-      add_doc buffer documented.doc)
+      add_doc buffer (Comment.of_doc documented.doc))
     page.exposes;
   Buffer.contents buffer
 

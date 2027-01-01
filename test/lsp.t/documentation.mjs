@@ -24,8 +24,9 @@ for (const [kind, support, marker] of [
     const indented = ["  Measure.double(0) == 0", "  ~~~~"];
     const body = ["Double a number.", "", "```", ...examples, "", ...display, "", "  ~~~", ...indented];
     const lines = [
-      "## Measurements.", "## @stability experimental", "## @since 1.0.0",
-      "module Measure exposing (double, twice)",
+      "## Measurements.", "## @since 1.0.0", "## @deprecated 1.3.0 Use `Scale` instead.",
+      "module Measure exposing (double, twice, triple)",
+      "## Multiply by three.", "## @stability experimental", "fun triple(x : Int) = x * 3",
       "## Multiply by two.", "## @stability stable", "## @since 1.0.0",
       "## @deprecated 1.2.0 Use `Measure.double` instead.",
       "fun twice(x : Int) = double(x)", "six = twice(3)",
@@ -41,7 +42,16 @@ for (const [kind, support, marker] of [
       assert.equal(reply.error, undefined);
       return reply.result;
     }
-    // A new function with just @since makes no promise about stability.
+    // Even inside the module, count only public declarations. The deprecated
+    // function still counts as stable; its replacement has no stability tag.
+    const strong = text => markdown ? `**${text}**` : text;
+    const moduleHover = await query("hover", lines.findIndex(line => line.startsWith("module ")), 9);
+    const counts = ["1 stable", "1 experimental", "1 unspecified"].map(strong).join(" · ");
+    assert.ok(moduleHover.contents.value.endsWith(
+      `\n\n${strong("Deprecated since 1.3.0")} — Use \`Scale\` instead.\n\nMeasurements.\n\n${counts} · Since 1.0.0`,
+    ));
+
+    // A declaration with just @since inherits neither deprecation nor stability.
     const doc = markdown ? [
       "Double a number.", "", "**Example**", "", "```midnite doc", ...examples, "", ...display,
       "", "  **Example**", "", "  ~~~midnite doc", ...indented, "", "Since 1.2.0",
@@ -63,8 +73,8 @@ for (const [kind, support, marker] of [
 
     // Prefer the standard completion tag over the older deprecated flag.
     const old = lines.indexOf("six = twice(3)");
-    const notice = markdown ? "**Deprecated since 1.2.0**" : "Deprecated since 1.2.0";
-    const status = markdown ? "**Stable**" : "Stable";
+    const notice = strong("Deprecated since 1.2.0");
+    const status = strong("Stable");
     const advice = `${notice} — Use \`Measure.double\` instead.\n\nMultiply by two.\n\n${status} · Since 1.0.0`;
     const name = lines[old].indexOf("twice") + 2;
     const [twice] = await query("completion", old, name);
@@ -77,8 +87,17 @@ for (const [kind, support, marker] of [
     const oldHelp = await query("signatureHelp", old, lines[old].indexOf("3"));
     assert.deepEqual(oldHelp.signatures[0].documentation, twice.documentation);
 
-    // An imported function keeps its own stability and version.
+    // An imported module reports its entries, not a stability of its own.
     const price = use + 1;
+    const qualifier = lines[price].indexOf("Dec") + 2;
+    const [dec] = await query("completion", price, qualifier);
+    assert.equal(dec.label, "Dec");
+    const overview = markdown ? dec.documentation.value : dec.documentation;
+    assert.match(overview, markdown ? /\*\*6 stable\*\* · Since [\d.]+$/ : /6 stable · Since [\d.]+$/);
+    const decHover = await query("hover", price, qualifier);
+    assert.ok(decHover.contents.value.endsWith("\n\n" + overview));
+
+    // The function keeps its own stability and version.
     const position = lines[price].indexOf("round") + 2;
     const [round] = await query("completion", price, position);
     const text = markdown ? round.documentation.value : round.documentation;

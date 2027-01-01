@@ -6614,9 +6614,33 @@ let () =
                     ("## One.\n## @since " ^ value ^ "\none = 1")
                     ())
                 [ "0.1"; "1.2.3.4"; "0..0"; "1.02.3"; "v1.2.3"; "1.2.3 more" ]);
+          test_case "omitting stability is not an empty tag" `Quick
+            (fails_with "2:4: `@stability` needs `stable` or `experimental`"
+               "## One.\n## @stability\none = 1");
           test_case "unknown stability" `Quick
             (fails_with "2:15: `@stability` needs `stable` or `experimental`"
                "## One.\n## @stability beta\none = 1");
+          test_case "a module can't declare stability" `Quick
+            (fails_with
+               "3:4: `@stability` belongs on a declaration, not a module"
+               "## Numbers.\n\
+                ## @since 0.1.0\n\
+                ## @stability stable\n\
+                module N exposing (one)\n\
+                one = 1");
+          test_case "where to put a module's stability tag" `Quick
+            (hints
+               "put this tag in the doc comment of each declaration it \
+                describes"
+               "## Numbers.\n\
+                ## @stability experimental\n\
+                module N exposing (one)\n\
+                one = 1");
+          test_case "only suggest tags allowed on a module" `Quick
+            (hints
+               "use `@since` or `@deprecated`; put backticks around a name \
+                that is part of the text"
+               "## Numbers.\n## @see one\nmodule N exposing (one)\none = 1");
           test_case "a missing deprecation version" `Quick
             (fails_with "2:4: `@deprecated` needs a version number"
                "## One.\n## @deprecated\none = 1");

@@ -1176,7 +1176,6 @@ A module is one file with a header. Save this as `Geometry/Shape.nite`:
 ````midnite
 ## Areas of plane figures.
 ##
-## @stability stable
 ## @since 1.0.0
 module Geometry.Shape exposing
     ( Shape(..)
@@ -2296,11 +2295,6 @@ order. Put each on its own line, directly after `## `.
 
 Write versions as three decimal numbers without leading zeros. The version
 in `@deprecated` can't be earlier than `@since`.
-
-A declaration doesn't inherit tags from its module. In
-[the example above](#files-and-modules), `Geometry.Shape` is stable and
-dates from 1.0.0. Its `area` function is experimental and first appeared
-in 1.1.0.
 
 A stable function can also be deprecated. Here, existing callers can still
 rely on `Scale.twice`, but new code should use `Scale.double`. The tags

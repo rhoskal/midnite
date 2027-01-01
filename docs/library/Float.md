@@ -10,7 +10,7 @@ trigonometric functions, `exp` and logarithms can vary by platform.
 preserved. `round`, `floor`, `ceiling` and `truncate` stop the program
 if the result is not a finite number in the `Int` range.
 
-**Stable** · Since 0.1.0
+**29 stable** · Since 0.1.0
 
 - `abs`: The magnitude of `x`.
 - `acos`: The inverse cosine, from zero to pi.

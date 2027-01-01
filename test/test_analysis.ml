@@ -286,7 +286,7 @@ let test_binding_identity () =
   let field = jump 3 33 "value" "src/Geometry/Shape.nite:3:19" in
   check string "settled read" "value : Int" field.declaration;
   check (option string) "field docs" (Some "A box.")
-    (Option.map Doc_comment.text field.doc);
+    (Option.map Docs.Comment.plain_text field.doc);
   let other_field = jump 5 38 "value" "src/Other.nite:2:19" in
   check string "other field" "value : String" other_field.declaration;
   let target line col name at = ignore (jump line col name at) in
@@ -475,7 +475,7 @@ let test_library_hover () =
   check_location snapshot "/work/stdlib/List.nite.inc:2:1" "one" one.location;
   check string "table signature" "one : Int" one.declaration;
   check (option string) "table docs" (Some "A number 😀.")
-    (Option.map Doc_comment.text one.doc);
+    (Option.map Docs.Comment.plain_text one.doc);
   let twice =
     hover path (String.length doc + String.length "one = 1\nforeign fun ")
   in
@@ -488,8 +488,8 @@ let test_library_hover () =
   check_location snapshot "/work/stdlib/List.nite.inc:2:1" "one"
     (Option.get use.definition);
   check (option string) "cross-module docs"
-    (Option.map Doc_comment.text one.doc)
-    (Option.map Doc_comment.text use.doc);
+    (Option.map Docs.Comment.plain_text one.doc)
+    (Option.map Docs.Comment.plain_text use.doc);
   let argument =
     hover path (String.length doc + String.length "one = 1\nforeign fun twice(")
   in
