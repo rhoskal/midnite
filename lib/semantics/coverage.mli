@@ -57,6 +57,22 @@ val unreachable : siblings:siblings -> earlier:pattern list -> pattern -> bool
     {!Prefix} that it starts with, and a {!Prefix} by a shorter one that it
     starts with. *)
 
+type 'a shadow =
+  | Duplicate of 'a  (** An earlier branch matches exactly the same values. *)
+  | Covered_by of 'a  (** An earlier branch also matches other values. *)
+  | Together  (** No earlier branch suffices on its own. *)
+
+type 'a problem =
+  | Unreachable of 'a * 'a shadow
+      (** The first unreachable branch and what hides it. *)
+  | Missing of pattern  (** An uncovered example. *)
+
+val check_match : siblings:siblings -> ('a * pattern) list -> 'a problem option
+(** Check a whole match in source order, using the supplied labels to identify
+    branches. Report the first unreachable branch, naming the first earlier
+    branch that hides it on its own if there is one. Only if every branch is
+    reachable look for a missing case. *)
+
 val to_string : pattern -> string
 (** [to_string pattern] writes a pattern as source, with [_] for [Anything]:
     ["Node(Leaf, _, _)"], and ["http:" <> _] for a {!Prefix}. A list is written

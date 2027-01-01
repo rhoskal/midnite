@@ -1641,6 +1641,25 @@ let checks_in_time source () =
   check bool "in less than five seconds" true
     (seconds (fun () -> Signatures.file (checked source)) < 5.0)
 
+(* Measure the checker alone. Rebuilding a list of the remaining work on
+   every step would take about sixteen times the space at four times the size. *)
+let check_allocation_growth source () =
+  let allocated count =
+    let files = get (load_files ~library:[] [ ("test.nite", source count) ]) in
+    let before = Gc.allocated_bytes () in
+    ignore (get (Type_checker.check_program ~library:[] files));
+    Gc.allocated_bytes () -. before
+  in
+  let small = allocated 256 and large = allocated 1024 in
+  check bool "four times the size, under eight times the allocation" true
+    (large < 8. *. small)
+
+let literal_branches pattern count =
+  let branch i = Printf.sprintf "| %s -> 1\n" (pattern i) in
+  "fun index(n) = match n with\n"
+  ^ String.concat "" (List.init count branch)
+  ^ "| _ -> 0 end\nmain = 0"
+
 let many_bindings count declaration use =
   declaration ^ "\nfun big() = let\n"
   ^ String.concat ""
@@ -9276,6 +9295,8 @@ main = 0|});
       ( "coverage",
         [
           test_case "catch-all after independent flags" `Quick covered_flags;
+          test_case "many literal branches" `Quick
+            (check_allocation_growth (literal_branches string_of_int));
           test_case "a constructor that no branch matches" `Quick
             (rejects
                "2:26: this `match` does not cover every case: nothing matches \
@@ -13420,6 +13441,18 @@ main = f('a')|});
         ] );
       ( "coverage of the starts of Strings",
         [
+          test_case "many disjoint starts" `Quick
+            (check_allocation_growth
+               (literal_branches (Printf.sprintf "\"item%d-\" <> _")));
+          test_case "a shorter start takes over from the longer ones" `Quick
+            (related "3:3" "\"a\" <> _"
+               "already matches everything this pattern matches"
+               {|fun f(n) = match n with
+| "ab" <> _ -> 0
+| "a" <> _ -> 1
+| "ac" -> 2
+| _ -> 3 end
+main = f("")|});
           test_case "a start and a name cover every String" `Quick
             (accepts "Int"
                {|main = match "ab" with | "a" <> _ -> 1 | other -> 0 end|});
@@ -13494,6 +13527,11 @@ main = f('a')|});
                "fun f(n) = match n with | \"http\" -> 0 | \"http\" <> _ -> 1 | \
                 _ -> 2 end\n\
                 main = f(\"\")");
+          test_case "a duplicate points to the literal before a broader start"
+            `Quick
+            (related "1:27" "\"ab\"" "matches exactly the same values"
+               {|fun f(n) = match n with | "ab" -> 0 | "a" <> _ -> 1 | "ab" -> 2 | _ -> 3 end
+main = f("")|});
           test_case "a String under a start that it does not have" `Quick
             (accepts "Int"
                "fun f(n) = match n with | \"http\" <> _ -> 0 | \"htt\" -> 1 | \

@@ -142,6 +142,17 @@ let rec useful ~siblings rows row =
              rows that take anything can stop it. *)
           useful ~siblings (default rows) rest)
 
+(* A dense run of literals can rule out one candidate per branch. Don't
+   search the whole column again for each candidate. *)
+let unused literals make next first =
+  let used = Hashtbl.create 16 in
+  List.iter (fun literal -> Hashtbl.replace used literal ()) literals;
+  let rec find candidate =
+    let literal = make candidate in
+    if Hashtbl.mem used literal then find (next candidate) else literal
+  in
+  find first
+
 (* A list of [width] values that no row matches, as patterns. *)
 let rec uncovered ~siblings rows width =
   if List.exists List.is_empty rows then None
@@ -175,44 +186,26 @@ let rec uncovered ~siblings rows width =
                  name, or else the shortest run of one letter that no row
                  names: the first letter from [a] on that no row has a string
                  start with. *)
-              let starts letter =
-                List.exists
-                  (fun text ->
-                    match text with
-                    | Prefix start -> String.starts_with ~prefix:letter start
-                    | _ -> false)
-                  texts
+              let start = function
+                | Prefix s ->
+                    Some (Uchar.utf_decode_uchar (String.get_utf_8_uchar s 0))
+                | _ -> None
               in
-              let rec letter_from candidate =
-                let letter = Buffer.create 4 in
-                Buffer.add_utf_8_uchar letter candidate;
-                let letter = Buffer.contents letter in
-                if starts letter then letter_from (Uchar.succ candidate)
-                else letter
-              in
-              let letter = letter_from (Uchar.of_char 'a') in
-              let rec unused candidate =
-                if List.mem (Text candidate) texts then
-                  unused (candidate ^ letter)
-                else candidate
-              in
-              Text (unused "")
+              let letter = Buffer.create 4 in
+              Buffer.add_utf_8_uchar letter
+                (unused
+                   (List.filter_map start texts)
+                   Fun.id Uchar.succ (Uchar.of_char 'a'));
+              let letter = Buffer.contents letter in
+              unused texts (fun s -> Text s) (fun s -> s ^ letter) ""
           | Character _ :: _ as characters ->
               (* The first letter from [a] on that no row names. *)
-              let rec unused candidate =
-                if List.mem (Character candidate) characters then
-                  unused (Uchar.succ candidate)
-                else candidate
-              in
-              Character (unused (Uchar.of_char 'a'))
+              unused characters
+                (fun c -> Character c)
+                Uchar.succ (Uchar.of_char 'a')
           | numbers ->
               (* The smallest number from zero up that no row names. *)
-              let rec unused candidate =
-                if List.mem (Number candidate) numbers then
-                  unused (Int64.succ candidate)
-                else candidate
-              in
-              Number (unused 0L)
+              unused numbers (fun n -> Number n) Int64.succ 0L
         in
         Option.map
           (fun rest -> first :: rest)
@@ -226,6 +219,75 @@ let missing ~siblings patterns =
 
 let unreachable ~siblings ~earlier pattern =
   not (useful ~siblings (List.map row earlier) [ pattern ])
+
+type 'a shadow = Duplicate of 'a | Covered_by of 'a | Together
+type 'a problem = Unreachable of 'a * 'a shadow | Missing of pattern
+
+(* Only on failure do we need to find the first single branch that hides
+   this one, if any. Keep source order even for overlapping string prefixes. *)
+let shadow ~siblings earlier pattern =
+  let hides (_, other) = unreachable ~siblings ~earlier:[ other ] pattern in
+  match List.find_opt hides (List.rev earlier) with
+  | Some (at, other) ->
+      if unreachable ~siblings ~earlier:[ pattern ] other then Duplicate at
+      else Covered_by at
+  | None -> Together
+
+(* Keep disjoint prefixes. Strings starting with [prefix] are consecutive
+   in lexical order, so only the last prefix at or before [text] can match.
+   A new, shorter prefix replaces all the longer ones it covers. Each can
+   be removed only once. *)
+module Prefixes = Set.Make (String)
+
+let prefixed prefixes text =
+  match
+    Prefixes.find_last_opt
+      (fun start -> String.compare start text <= 0)
+      prefixes
+  with
+  | Some prefix -> String.starts_with ~prefix text
+  | None -> false
+
+let rec add_prefix prefixes prefix =
+  match
+    Prefixes.find_first_opt
+      (fun start -> String.compare start prefix >= 0)
+      prefixes
+  with
+  | Some start when String.starts_with ~prefix start ->
+      add_prefix (Prefixes.remove start prefixes) prefix
+  | _ -> Prefixes.add prefix prefixes
+
+let check_match ~siblings branches =
+  (* A top-level literal can only hide the same literal. A prefix can hide
+     strings and longer prefixes. Neither can hide a catch-all. Nested
+     literals must stay in the matrix with the rest of their row. *)
+  let literals = lazy (Hashtbl.create 16) in
+  let rec scan rows prefixes earlier = function
+    | [] ->
+        Option.map
+          (fun p -> Missing p)
+          (missing ~siblings (List.rev_map snd earlier))
+    | ((at, pattern) as branch) :: rest -> (
+        let hidden () =
+          Some (Unreachable (at, shadow ~siblings earlier pattern))
+        in
+        let next rows prefixes = scan rows prefixes (branch :: earlier) rest in
+        if rows <> [] && not (useful ~siblings rows [ pattern ]) then hidden ()
+        else
+          match pattern with
+          | (Text text | Prefix text) when prefixed prefixes text -> hidden ()
+          | Prefix start -> next rows (add_prefix prefixes start)
+          | Number _ | Character _ | Text _ ->
+              let literals = Lazy.force literals in
+              if Hashtbl.mem literals pattern then hidden ()
+              else (
+                Hashtbl.add literals pattern ();
+                next rows prefixes)
+          | Anything when rest = [] -> None
+          | Anything | Constructed _ -> next (row pattern :: rows) prefixes)
+  in
+  scan [] Prefixes.empty [] branches
 
 (* The patterns for the elements at the front of the list that [pattern]
    matches, and the pattern for the list that is left after them. *)

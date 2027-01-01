@@ -4263,51 +4263,32 @@ let siblings env name =
 (* Fail if a branch of the [match] at [keyword] can never be chosen, or if
    some value gets past all of them. The patterns have been checked. *)
 let check_coverage env (keyword : Location.t) (branches : Ast.branch list) =
-  let siblings = siblings env in
-  let patterns =
-    List.fold_left
-      (fun earlier (branch : Ast.branch) ->
-        let pattern = simplified env branch.pattern in
-        if
-          Coverage.unreachable ~siblings ~earlier:(List.map snd earlier) pattern
-        then begin
-          (* One branch that is enough to hide this one, if there is one. *)
-          let alone =
-            List.find_opt
-              (fun (_, other) ->
-                Coverage.unreachable ~siblings ~earlier:[ other ] pattern)
-              earlier
-          in
-          let related, hint =
-            match alone with
-            | Some ((first : Ast.pattern), other) ->
-                if Coverage.unreachable ~siblings ~earlier:[ pattern ] other
-                then
-                  ( [
-                      Diagnostics.related first.location
-                        "matches exactly the same values";
-                    ],
-                    "remove one of these branches" )
-                else
-                  ( [
-                      Diagnostics.related first.location
-                        "already matches everything this pattern matches";
-                    ],
-                    "put the more specific pattern first" )
-            | None ->
-                ( [],
-                  "remove this branch; the branches above already match \
-                   everything it does" )
-          in
-          Diagnostics.fail branch.pattern.location ~related ~hint
-            "this branch can never be chosen"
-        end;
-        earlier @ [ (branch.pattern, pattern) ])
-      [] branches
+  let pattern (branch : Ast.branch) =
+    (branch.pattern.location, simplified env branch.pattern)
   in
-  match Coverage.missing ~siblings (List.map snd patterns) with
+  match
+    Coverage.check_match ~siblings:(siblings env) (List.map pattern branches)
+  with
   | None -> ()
-  | Some example ->
+  | Some (Unreachable (at, shadow)) ->
+      let related, hint =
+        match shadow with
+        | Duplicate first ->
+            ( [ Diagnostics.related first "matches exactly the same values" ],
+              "remove one of these branches" )
+        | Covered_by first ->
+            ( [
+                Diagnostics.related first
+                  "already matches everything this pattern matches";
+              ],
+              "put the more specific pattern first" )
+        | Together ->
+            ( [],
+              "remove this branch; the branches above already match everything \
+               it does" )
+      in
+      Diagnostics.fail at ~related ~hint "this branch can never be chosen"
+  | Some (Missing example) ->
       let rec has (wanted : Coverage.pattern -> bool)
           (pattern : Coverage.pattern) =
         wanted pattern
