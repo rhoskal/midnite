@@ -416,6 +416,29 @@ if ($exit.$ === "Failure") {
       check bool name false (contains "node:" javascript))
     compiled.files
 
+let test_module_roots () =
+  let library =
+    with_bool
+      "module Bool exposing (wrap)\n\
+       import Option exposing (Option(..))\n\
+       fun wrap(x) = Some(x)"
+  in
+  let program =
+    checked_program ~library
+      [
+        ("Unused.nite", "module Unused exposing (n)\nn = 1 div 0");
+        ("main.nite", "import Bool\nimport Unused\nmain = 1");
+      ]
+  in
+  let paths roots =
+    List.map fst (Codegen.generate_program ~roots program).modules
+  in
+  check (list string) "a user initializer is never pruned" [ "Unused.mjs" ]
+    (paths []);
+  check (list string) "a caller's imports bring their own dependencies"
+    [ "midnite/Option.mjs"; "midnite/Bool.mjs"; "Unused.mjs" ]
+    (paths [ "Bool" ])
+
 let test_runner_imports_library () =
   (* Only the runner refers to the ES module. *)
   let source =
@@ -1076,6 +1099,8 @@ let () =
       ( "modules",
         [
           test_case "the example program" `Quick test_example;
+          test_case "the caller can add roots but cannot prune user modules"
+            `Quick test_module_roots;
           test_case "values come after functions, in the order they need" `Quick
             (generates_checked
                {|function helper() {
