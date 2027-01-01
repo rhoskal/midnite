@@ -251,6 +251,8 @@ type interface = {
   values : (Effects.scheme * Core.binding) Names.t;
       (** The values and functions it exposes, by name. Its [main] is never one
           of them. *)
+  constants : Arithmetic.constant list;
+      (** Known signs of exposed exact values, for checking after inference. *)
   parameters : parameters Names.t;
       (** The parameters of each function among them. *)
   private_values : Name_set.t;
@@ -8690,6 +8692,11 @@ let suite_tests (env : env) ~known_as ~functions ~signatures
       (Printf.sprintf "the test suite `%s` does not list any tests" suite);
   tests
 
+let imported_constants (env : env) =
+  Names.fold
+    (fun _ imported all -> List.rev_append imported.interface.constants all)
+    env.modules.imports []
+
 (* Check one file of a program. [interfaces] is what the modules checked
    before it offer, by name. The result comes with what this file offers in
    turn, if it is a module. Only for the entry do we ask how to run [main]
@@ -8866,7 +8873,9 @@ let check_file ?(runs = false) ?progress ~occurrences ~library
     Core.finish ~owner:env.modules.own ~known_as ~pure
       [ (env.core, evidence, fst observed) ]
   in
-  Arithmetic.check core ~values ~functions;
+  let facts =
+    Arithmetic.check core ~imports:(imported_constants env) ~values ~functions
+  in
   (* An implementation travels with its public type and constraint. Its
      prerequisites are then part of the public contract, but the function
      that supplies it need not be named by clients. *)
@@ -8949,21 +8958,30 @@ let check_file ?(runs = false) ?progress ~occurrences ~library
         let exposed_names = Name_set.of_list exposed in
         let declared_values = Name_set.of_list declared in
         let exposed_values = Name_set.inter declared_values exposed_names in
+        let values =
+          Name_set.fold
+            (fun name values ->
+              match type_of name with
+              | Some (ty, token) when name <> "main" ->
+                  Names.add name
+                    (Effects.rename known_as ty, Core.binding core token)
+                    values
+              | Some _ | None -> values)
+            exposed_values Names.empty
+        in
         ( Some exposed,
           Some
             {
               module_name = header.module_name.node;
               standard;
-              values =
-                Name_set.fold
-                  (fun name values ->
-                    match type_of name with
-                    | Some (ty, token) when name <> "main" ->
-                        Names.add name
-                          (Effects.rename known_as ty, Core.binding core token)
-                          values
-                    | Some _ | None -> values)
-                  exposed_values Names.empty;
+              values;
+              constants =
+                Names.fold
+                  (fun _ (_, binding) constants ->
+                    match Arithmetic.constant facts binding with
+                    | None -> constants
+                    | Some c -> c :: constants)
+                  values [];
               parameters =
                 Name_set.fold
                   (fun name parameters ->
@@ -9448,10 +9466,11 @@ let check_examples ?(occurrences = false) ~library (program : program)
       List.concat_map (fun (env : env) -> Effects.pure_locals env.effects) envs
     in
     let pure = List.map (fun (decl, _) -> Ast.decl_name decl) functions in
-    let known_as =
+    let known_as, constants =
       match envs with
-      | [] -> Fun.id
-      | env :: _ -> known_as env.modules ~own:Name_set.empty
+      | [] -> (Fun.id, [])
+      | env :: _ ->
+          (known_as env.modules ~own:Name_set.empty, imported_constants env)
     in
     let core =
       Core.finish ~owner:None ~known_as ~pure:(pure @ pure_locals)
@@ -9460,7 +9479,9 @@ let check_examples ?(occurrences = false) ~library (program : program)
              (env.core, evidence, fst (Effects.observed env.effects)))
            checked)
     in
-    Arithmetic.check core ~values:[] ~functions:(List.map fst functions);
+    ignore
+      (Arithmetic.check core ~imports:constants ~values:[]
+         ~functions:(List.map fst functions));
     let imports, printed =
       (* Every example of a module has the same imports. *)
       match checked with

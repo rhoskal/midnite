@@ -361,6 +361,8 @@ changes. The same applies to generated provider names.
   fixed without changing the loop.
 - Check [arithmetic preconditions](language.md#checking-divisors-and-exponents)
   on resolved types and bindings. Proofs don't select a representation.
+  Recheck clients when an exposed constant loses a known sign: changing
+  `rate = 1.08` to `rate = 0.0` keeps its type but invalidates `100 / Config.rate`.
   A [validated divisor](../test/Language/ArithmeticSafetyTest.nite) can
   survive a wait like any other value. The checked functions evaluate both
   operands in order even when the result is `None`.

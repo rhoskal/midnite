@@ -64,23 +64,34 @@ module Ids = Map.Make (struct
   let compare = compare
 end)
 
-(* An alias denotes the very same immutable value, so a guard on either
-   name refines both. Store the original id, not a chain of names. *)
+type constant = Core.id * Sign.t
 type signs = Sign.t Ids.t
 
+(* An alias denotes the very same immutable value, so a guard on either
+   name refines both. Store the original id, not a chain of names. *)
 type facts = {
   aliases : Core.id Ids.t;
   signs : signs;
   alternatives : (signs * signs) list;
 }
 
-let empty = { aliases = Ids.empty; signs = Ids.empty; alternatives = [] }
+let original_id facts id =
+  Option.value (Ids.find_opt id facts.aliases) ~default:id
+
+(* Export the sign under the public binding's own id. Its source can be
+   private or even an import that the client doesn't know about. *)
+let constant facts (binding : Core.binding) =
+  match binding.typ with
+  | Int | Rational ->
+      Option.map
+        (fun known -> (binding.id, known))
+        (Ids.find_opt (original_id facts binding.id) facts.signs)
+  | _ -> None
 
 let binding core facts (expr : Ast.expr) =
   match expr.node with
   | Var _ | QualifiedVar _ ->
-      let id = (Core.reference core expr).binding.id in
-      Some (Option.value (Ids.find_opt id facts.aliases) ~default:id)
+      Some (original_id facts (Core.reference core expr).binding.id)
   | _ -> None
 
 let sign signs id = Option.value (Ids.find_opt id signs) ~default:Sign.unknown
@@ -90,6 +101,9 @@ let assume facts id known =
   let after = Sign.refine before known in
   if before = after then facts
   else { facts with signs = Ids.add id after facts.signs }
+
+let narrow facts original known =
+  match original with None -> facts | Some id -> assume facts id known
 
 let bind core facts name original known =
   let id = (Core.binding core name).id in
@@ -122,6 +136,7 @@ let guarded_power core facts base exponent =
       List.exists (fun (a, b) -> safe a && safe b) facts.alternatives
   | _ -> false
 
+(* Possible signs of [left - right] for each outcome of a comparison. *)
 let comparison (op : Ast.binary_op) =
   let open Sign in
   match op with
@@ -243,7 +258,7 @@ let unwraps_divisor core callee =
       && binding.name = "value"
   | _ -> false
 
-let check core ~values ~functions =
+let check core ~imports ~values ~functions =
   let open Sign in
   let rec evaluate facts (expr : Ast.expr) =
     let visit = evaluate facts in
@@ -319,9 +334,6 @@ let check core ~values ~functions =
         join a (evaluate n no)
     | Match { subject; branches; _ } ->
         let initial = visit subject and original = source subject in
-        let narrow facts known =
-          match original with None -> facts | Some id -> assume facts id known
-        in
         let rec arms facts remaining = function
           | [] -> assert false
           | (branch : Ast.branch) :: rest ->
@@ -330,7 +342,7 @@ let check core ~values ~functions =
                 | PatternNumber n ->
                     let value, _ = Core.pattern_number core n in
                     let known = literal value in
-                    ( narrow facts known,
+                    ( narrow facts original known,
                       if known = zero then nonzero else unknown )
                 | PatternName name ->
                     (bind core facts name original remaining, unknown)
@@ -340,7 +352,9 @@ let check core ~values ~functions =
               if rest = [] then answer
               else
                 join answer
-                  (arms (narrow facts later) (refine remaining later) rest)
+                  (arms
+                     (narrow facts original later)
+                     (refine remaining later) rest)
         in
         arms facts initial branches
     | Call _ | Pipe _ ->
@@ -372,16 +386,15 @@ let check core ~values ~functions =
     | Binary (((Eq | NotEq | Lt | LtEq | Gt | GtEq) as op), left, right) ->
         let a = evaluate facts left in
         let b = evaluate facts right in
-        let split operand orient =
-          match binding core facts operand with
-          | None -> (facts, facts)
-          | Some id ->
-              let yes, no = comparison op in
-              (assume facts id (orient yes), assume facts id (orient no))
+        let x = binding core facts left and y = binding core facts right in
+        (* For exact operands, if d = x - y then x = y + d and y = x - d.
+           Use the original signs on both sides, without computing a value. *)
+        let branch d =
+          let facts = narrow facts x (add b d) in
+          narrow facts y (add a (negate d))
         in
-        if b = zero then split left Fun.id
-        else if a = zero then split right negate
-        else (facts, facts)
+        let yes, no = comparison op in
+        (branch yes, branch no)
     | _ ->
         ignore (evaluate facts expr);
         (facts, facts)
@@ -394,5 +407,9 @@ let check core ~values ~functions =
         ignore (evaluate facts body);
         facts
   in
-  let constants = List.fold_left declaration empty values in
-  List.iter (fun fn -> ignore (declaration constants fn)) functions
+  let initial =
+    { aliases = Ids.empty; signs = Ids.of_list imports; alternatives = [] }
+  in
+  let constants = List.fold_left declaration initial values in
+  List.iter (fun fn -> ignore (declaration constants fn)) functions;
+  constants

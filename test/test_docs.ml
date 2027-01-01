@@ -1079,6 +1079,8 @@ let () =
                "T.nite:6:4: an example in a doc comment is `True`, but this is \
                 a function of type `(Int) -> Bool`"
                (with_example "fn (n) -> n == T.one"));
+          test_case "a constant divisor from the documented module" `Quick
+            (examples_pass (with_example "2 / T.one == 2"));
           test_case "an unsafe operator in an example" `Quick
             (examples_fail_with "T.nite:6:12: the divisor of `/` is zero"
                (with_example "T.one / 0 == 0"));

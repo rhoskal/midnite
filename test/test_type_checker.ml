@@ -10147,6 +10147,51 @@ unit = -scale * steps
 steps = alias
 alias = 2.0 ^ 100
 scale = 1.0e-400|});
+          test_case "constant signs cross imports, not private alias names"
+            `Quick
+            (files_have_signatures
+               [
+                 "fun per_second(n : Int) : Rational";
+                 "main : Pair<Rational, Int>";
+               ]
+               [
+                 ( "Config.nite",
+                   {|module Config exposing (rate, per_day)
+rate = 1.08
+per_day = seconds
+seconds = 24 * 60 * 60|}
+                 );
+                 ( "Units.nite",
+                   {|module Units exposing (price, day)
+import Config exposing (per_day)
+price = 100 / Config.rate
+day = per_day|}
+                 );
+                 ( "main.nite",
+                   {|import Units as U exposing (day)
+fun per_second(n) = if n >= day then U.price / n else 0
+main = Pair(1 / U.price, 1000000 div U.day)|}
+                 );
+               ]);
+          test_case "identically named constants have distinct signs" `Quick
+            (files_reject "main.nite:3:28: the divisor of `/` is zero"
+               [
+                 ("Config.nite", "module Config exposing (rate)\nrate = 1.08");
+                 ("Zero.nite", "module Zero exposing (rate)\nrate = 1.0 - 1");
+                 ( "main.nite",
+                   "import Zero\n\
+                    import Config\n\
+                    main = (1 / Config.rate) / Zero.rate" );
+               ]);
+          test_case "an imported call result still needs a check" `Quick
+            (files_reject "main.nite:2:12: the divisor of `/` might be zero"
+               [
+                 ( "Config.nite",
+                   "module Config exposing (rate)\n\
+                    fun read() = 1.08\n\
+                    rate = read()" );
+                 ("main.nite", "import Config\nmain = 1 / Config.rate");
+               ]);
           test_case "aliases refine the original, including in a capture" `Quick
             (accepts "Rational"
                {|fun once(read : () -> Int) =
@@ -10166,6 +10211,39 @@ fun c(n) = if 0 < n then 2 mod n else 1
 fun d(n) = if 0 <= n then 1 else 2 div n
 fun e(n) = if not (n /= 0) then 0 else 2 div n
 main = [a(1), b(0), c(1), d(0), e(-1)]|});
+          test_case "guards against positive bounds, including equality" `Quick
+            (signatures
+               [
+                 "fun share(total : a, n : Int) : Option<Rational> where a : \
+                  Exact";
+                 "fun reciprocal(n : a) : Rational where a : Exact, a : \
+                  Comparable";
+                 "fun quarter(n : Int) : Rational";
+                 "main : Int";
+               ]
+               {|fun share(total, n : Int) = if n >= 1 then Some(total / n) else None
+fun reciprocal(n) = if n > 5 then 1 / n else 0
+fun quarter(n : Int) = let assert n == 4 in 1 / n
+main = 0|});
+          test_case "either operand can supply the bound on either path" `Quick
+            (accepts "List<Int>"
+               {|fun a(x, y) = if x * x < y then 12 div y else 0
+fun b(x, y) = if y < 0 and y >= x then 12 mod x else 0
+fun c(n) = if -2 < n then 0 else 12 div n
+fun d(n) = if n < 1 then 0 else 12 div n
+main = [a(1, 2), b(-2, -1), c(-3), d(2)]|});
+          test_case "each bound can establish one way to take a power" `Quick
+            (accepts "Rational"
+               {|fun f(x : a, n : Int) : a where a : Fractional, a : Comparable =
+  if x >= 0.5 or n >= 1 then x ^ n else 0
+main = f(0.5, -1)|});
+          test_case "differing from a positive value doesn't rule out zero"
+            `Quick
+            (rejects "1:37: the divisor of `/` might be zero"
+               "fun f(x : Int) = if x /= 4 then 1 / x else 0\nmain = 0");
+          test_case "a negative lower bound admits zero" `Quick
+            (rejects "1:38: the divisor of `/` might be zero"
+               "fun f(x : Int) = if x >= -1 then 1 / x else 0\nmain = 0");
           test_case "short circuit and the common sign at a join" `Quick
             (accepts "Bool"
                {|fun f(x) = x /= 0 and 12 div x < 3
@@ -10305,6 +10383,15 @@ main = Pair(f(0, -1), g(2, -2))|});
           test_case "no facts from only one path through or" `Quick
             (rejects "1:46: the divisor of `div` might be zero"
                "fun f(x : Int) = if x > 0 or True then 1 div x else 0\nmain = 0");
+          test_case "either result of a conditional can be the divisor" `Quick
+            (rejects "1:25: the divisor of `/` might be zero"
+               "fun f(x : Int, b) = 1 / (if b then 1 else x)\nmain = 0");
+          test_case "both ways to fail a conjunction must be safe" `Quick
+            (rejects "1:53: the divisor of `/` might be zero"
+               "fun f(x : Int, b) = if x == 0 and b then 0 else 1 / x\nmain = 0");
+          test_case "a product of different bindings isn't a square" `Quick
+            (rejects "1:25: the divisor of `/` might be zero"
+               "fun f(x : Int, y) = 1 / (x * y + 1)\nmain = 0");
           test_case "no facts from a completed branch" `Quick
             (rejects "1:62: the divisor of `/` might be zero"
                "fun f(x : Int) = let y = if x > 0 then 1 div x else 1 in 1 / x\n\

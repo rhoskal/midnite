@@ -7,8 +7,8 @@
     A program is one file or several:
 
     - The files are checked one at a time, each after the modules it imports. A
-      module that has been checked offers the types of what its header exposes
-      and nothing else, so no type is ever inferred across two files.
+      module that has been checked offers the types of what its header exposes.
+      No type is ever inferred across two files.
     - [import Shape] makes what [Shape] exposes available as [Shape.area],
       [Shape.Circle] and [Shape.Shape]. A name that the import lists after
       [exposing] is in scope on its own as well, and counts as a top-level name
@@ -104,8 +104,9 @@
       corresponding divisor type. It isn't itself numeric.
     - After inference, require a nonzero divisor for [/] and integer division,
       and a nonnegative exponent if the base could be [Int] or rational zero.
-      Check guards, assertions and numeric patterns by binding identity. Facts
-      don't change a type, escape to a caller or excuse a missing pattern.
+      Check guards, assertions and numeric patterns by binding identity. A
+      client can rely on known signs of exposed constants. Facts don't change a
+      type, escape a function or excuse a missing pattern.
     - A comparison works on two values of one type: a [Comparable] type for [<]
       and its relatives, and an [Eq] type for [==] and [/=]. {!Equality} derives
       the prerequisites of structural equality from the fields of the

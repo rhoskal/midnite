@@ -334,7 +334,7 @@ let foreign (b : Core.binding) handlers args =
 
 let no_turn _ = failwith "turn outside a function"
 
-let run (program : Type_checker.program) =
+let load (program : Type_checker.program) =
   let globals = Hashtbl.create 128 in
   let read env = function
     | Source ({ scope = Top_level; _ } as b) -> (
@@ -624,14 +624,24 @@ let run (program : Type_checker.program) =
   in
   List.iter install program.modules;
   let entry = List.hd (List.rev program.modules) in
-  let test (test : Type_checker.test) =
+  fun name implicit ->
     let decl =
-      List.find (fun d -> (Ast.decl_name d).node = test.runs) entry.functions
+      List.find (fun d -> (Ast.decl_name d).node = name) entry.functions
     in
     let fn = Core.binding entry.core (Ast.decl_name decl) in
+    let callee = Hashtbl.find globals fn.id in
+    let args = List.map (evidence (empty entry.name)) implicit in
+    fun inputs -> apply [] callee (args @ inputs)
+
+let call program name =
+  let invoke = load program name [] in
+  fun inputs -> ignore (invoke (List.map (fun x -> Scalar x) inputs))
+
+let run program =
+  let invoke = load program in
+  let test (test : Type_checker.test) =
     Printf.printf "Running %s\n%!" (Type_checker.test_id test);
-    let args = List.map (evidence (empty entry.name)) test.evidence in
-    match apply [] (Hashtbl.find globals fn.id) args with
+    match invoke test.runs test.evidence [] with
     | Data ((Some "Test", "Pass"), []) -> ()
     | other -> Alcotest.failf "%s: %s" (Type_checker.test_id test) (show other)
   in

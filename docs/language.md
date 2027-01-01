@@ -748,18 +748,23 @@ fun gcd(a : Int, b : Int) : Int =
         gcd(b, a mod b)
 ```
 
-The checker follows comparisons with zero through `if`, `and`, `or`, `not`
-and [assertions](#assertions). For example, `d /= 0 and n mod d == 0` checks
-`d` before the remainder. At a join only guarantees shared by the paths
-survive. Matching zero rules it out in later branches, but arithmetic facts
-never excuse a missing pattern.
+The checker follows comparisons through `if`, `and`, `or`, `not` and
+[assertions](#assertions). For example, `count >= 1` establishes that
+`count` is positive, and `d /= 0 and n mod d == 0` checks `d` before the
+remainder. Where paths meet, only guarantees shared by all of them survive.
+Matching zero rules it out in later branches, but arithmetic facts never
+excuse a missing pattern.
 
-The checker also tracks constants, aliases and simple signs in exact
-arithmetic: for `x : Int`, `x * x + 1` is positive. It doesn't look inside
-arbitrary predicates or assume two calls return the same value. Bind the
-result once and check that name. If a nonnegative exponent is an internal
-invariant, `let assert places >= 0 in 10 ^ places` checks it at run time.
-Don't assert away an error the caller should be able to handle.
+Midnite tracks signs in exact arithmetic, not ranges. For `x : Int`,
+`x * x + 1` is positive, but `x > 1` doesn't tell the checker the sign of
+`x - 1`. Bind the difference once and check that name. Aliases share the
+same facts, and constants keep their known signs across imports. If `Config`
+exposes `rate = 1.08`, you can write `100 / Config.rate`.
+
+The checker doesn't look inside arbitrary predicates or assume two calls
+return the same value. If a nonnegative exponent is an internal invariant,
+`let assert places >= 0 in 10 ^ places` checks it at run time. Don't assert
+away an error the caller should be able to handle.
 
 To validate once and pass the proof to another function, use
 [`NonZero.from`](library/NonZero.md). It takes an `Int` or `Rational` and

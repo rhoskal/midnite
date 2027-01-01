@@ -9,18 +9,19 @@ let get = function
 
 let source path = In_channel.with_open_bin path In_channel.input_all
 
-let program ?(path = "main.nite") text =
-  let library = Standard_library.modules in
+let check_program ?(path = "main.nite") ~library text =
   let read path =
     try Ok (source path) with Sys_error message -> Error message
   in
   let list path =
     try Array.to_list (Sys.readdir path) with Sys_error _ -> []
   in
-  let files =
-    get (Loader.load ~library ~path ~source:text ~files:{ read; list })
-  in
-  get (Type_checker.check_program ~library files)
+  Result.bind
+    (Loader.load ~library ~path ~source:text ~files:{ read; list })
+    (Type_checker.check_program ~library)
+
+let program ?path text =
+  get (check_program ?path ~library:Standard_library.modules text)
 
 let checked ?path text = List.hd (List.rev (program ?path text).modules)
 
@@ -513,9 +514,134 @@ let nested_arms () =
     (Fun.const "match flag with | True -> ")
     (Printf.sprintf " | False -> %s end")
 
+(* The checker need not accept every safe program. Run every one it does
+   accept on concrete inputs, without consulting signs or branch facts. *)
+let arithmetic_programs bodies =
+  let accepted = ref 0 in
+  let number n = Literal.Int (Z.of_int n) in
+  let exercise body =
+    let source =
+      Printf.sprintf
+        "fun f(x : Int, n : Int, flag : Int) =\n\
+        \  let b = flag == 0 d = x r = x / 2 in %s\n\
+         main = 0"
+        body
+    in
+    match check_program ~library:[] source with
+    | Error d
+      when List.exists
+             (fun prefix -> String.starts_with ~prefix d.message)
+             [ "the divisor of"; "this exponent"; "this base"; "rational zero" ]
+      ->
+        ()
+    | Error d -> fail (Common.Diagnostics.render ~source d)
+    | Ok program ->
+        incr accepted;
+        let call = Ordered_eval.call program "f" in
+        for x = -3 to 3 do
+          for n = -3 to 3 do
+            for flag = 0 to 1 do
+              try call [ number x; number n; number flag ] with
+              | Failure msg
+                when String.starts_with ~prefix:"assertion failed at" msg ->
+                  (* A false assertion stops before the partial operation. *)
+                  ()
+              | exn ->
+                  failf "%s\nf(%d, %d, %d): %s" source x n flag
+                    (Printexc.to_string exn)
+            done
+          done
+        done
+  in
+  List.iter exercise bodies;
+  Printf.printf "Executed %d of %d programs\n" !accepted (List.length bodies);
+  if !accepted = 0 || !accepted = List.length bodies then
+    fail "expected both safe and unsafe programs"
+
+let combinations xs ys make =
+  List.concat_map (fun x -> List.concat_map (make x) ys) xs
+
+let arithmetic_expressions () =
+  let terms =
+    [
+      "x"; "n"; "0"; "1"; "-1"; "(x * n)"; "(x ^ 2)"; "(x div 2)"; "(n mod -2)";
+    ]
+  in
+  combinations terms terms (fun left right ->
+      [
+        left ^ " + " ^ right;
+        left ^ " - " ^ right;
+        left ^ " * " ^ right;
+        left ^ " div " ^ right;
+        left ^ " mod " ^ right;
+        "if b then " ^ left ^ " else " ^ right;
+        "match x with | 0 -> " ^ left ^ " | _ -> " ^ right ^ " end";
+      ])
+  |> List.concat_map (fun e -> [ "1 / (" ^ e ^ ")"; "x ^ (" ^ e ^ ")" ])
+  |> arithmetic_programs
+
+let guarded_arithmetic guards =
+  List.concat_map
+    (fun guard ->
+      let g = "(" ^ guard ^ ")" in
+      [
+        g ^ " and 1 mod x == 0";
+        g ^ " or 1 div x == 0";
+        "let assert " ^ g ^ " in 1 / d";
+        "if " ^ g ^ " then 0 else 1 / x";
+        "if " ^ g ^ " then n ^ x else 0";
+        "if " ^ g ^ " then 0 else n ^ -x";
+        "if " ^ g ^ " then r ^ n else 0";
+        "if " ^ g ^ " then 0 else r ^ n";
+      ])
+    guards
+  |> arithmetic_programs
+
+let arithmetic_comparisons () =
+  (* Bounds with every possible set of signs, on either side. *)
+  let bounds =
+    [ "-2"; "0"; "2"; "n * n"; "-(n * n)"; "(if b then -1 else 1)"; "n" ]
+  in
+  combinations bounds [ "=="; "/="; "<"; "<="; ">"; ">=" ] (fun bound op ->
+      [ "x " ^ op ^ " " ^ bound; bound ^ " " ^ op ^ " x" ])
+  |> guarded_arithmetic
+
+let arithmetic_paths () =
+  let tests =
+    [
+      "b";
+      "x == 0";
+      "not (d == 0)";
+      "x >= 1";
+      "x < 0";
+      "n >= 0";
+      "n < 0";
+      "n > 1";
+      "r == 0";
+      "r /= 0";
+      "r >= 0.5";
+      "r <= -0.5";
+    ]
+  in
+  combinations tests tests (fun left right ->
+      [
+        left ^ " and " ^ right;
+        left ^ " or " ^ right;
+        "if b then " ^ left ^ " else " ^ right;
+      ])
+  |> guarded_arithmetic
+
 let () =
   run "Ordered"
     [
+      ( "arithmetic safety",
+        [
+          test_case "computed divisors and exponents" `Quick
+            arithmetic_expressions;
+          test_case "comparisons against signed bounds" `Quick
+            arithmetic_comparisons;
+          test_case "alternative paths through a guard" `Quick arithmetic_paths;
+        ] );
       ( "destinations",
         [
           test_case "function and argument order" `Quick piping;
