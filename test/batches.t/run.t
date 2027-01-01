@@ -134,7 +134,8 @@ Numbering and reports continue where the previous worker left off.
 
 Check output names for *all* entries before starting even the first group.
 Here the very last suite would have two files named midnite/Option.mjs on
-a filesystem that ignores case.
+a filesystem that ignores case. Listing needs only the checked names, so
+it still succeeds.
 
   $ mkdir src/Midnite
   $ printf 'module Midnite.Option exposing (value)\nvalue = 1\n' > src/Midnite/Option.nite
@@ -145,6 +146,8 @@ a filesystem that ignores case.
   > fun one() = Test.equal(Some(Choice.value), ~expected = Some(1))
   > EOF
   $ rm launches
+  $ PATH="$PWD/bin:$PATH" midnite test --list --exact ZTest.one
+  ZTest.one
   $ PATH="$PWD/bin:$PATH" midnite test
   midnite: midnite/Option.mjs and Midnite/Option.mjs would be one file where a file system ignores case; give the module `Midnite.Option` another name
   [123]

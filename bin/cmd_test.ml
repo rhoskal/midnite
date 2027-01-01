@@ -69,6 +69,22 @@ let report_test (test : Checked.test) failure =
 
 let report_example (example : Checked.example) = report example.written_at
 
+(* The runner numbers results from zero within each batch. Keep the cases
+   in the same order without retaining the program that produced them. *)
+type 'a batch = { cases : 'a array; compiled : Javascript.Runner.checks }
+
+let prepare_suite program tests =
+  let compiled = Javascript.Runner.generate_tests program tests in
+  { cases = Array.of_list tests; compiled }
+
+let prepare_examples program groups =
+  let compiled = Javascript.Runner.generate_examples program groups in
+  let cases =
+    List.concat_map (fun (group : Checked.examples) -> group.each) groups
+    |> Array.of_list
+  in
+  { cases; compiled }
+
 (* A suite and a batch of examples have different kinds of cases. Keep the
    reader that knows those cases with the code that will report them. *)
 type job = {
@@ -229,14 +245,14 @@ let run path library examples filter exact list_only verbose =
           Error
             "--library runs the examples of the standard library, and takes no \
              file"
-      | None, true -> Test_plan.library ()
+      | None, true -> Test_plan.library ~prepare_examples
       | _, false ->
           let selection =
             match names with
             | Every -> if examples then Examples else All
             | _ -> Named names
           in
-          discover selection target
+          discover ~prepare_suite ~prepare_examples selection target
     in
     if plan.suites = [] && names <> Every then no_tests ()
     else if plan.suites = [] && plan.examples = [] && plan.single = None then

@@ -1,17 +1,15 @@
 open Frontend
 open Semantics
-open Javascript
 
 let ( let* ) = Result.bind
 let standard = Standard_library.modules
 
 type filter = Every | Contains of string | Exact of string
 type selection = All | Examples | Named of filter
-type 'a batch = { cases : 'a array; compiled : Runner.checks }
 
-type t = {
-  suites : Checked.test batch list;
-  examples : Checked.example batch list;
+type ('suite, 'examples) t = {
+  suites : 'suite list;
+  examples : 'examples list;
   single : string option;
 }
 
@@ -177,17 +175,11 @@ let could_match filter path source =
         (Checked.test_names header)
   | _ -> true
 
-let add_examples batches program = function
-  | [] -> Ok batches
-  | examples ->
-      let compiled = Runner.generate_examples program examples in
-      let cases =
-        List.concat_map (fun (group : Checked.examples) -> group.each) examples
-        |> Array.of_list
-      in
-      Ok ({ cases; compiled } :: batches)
+let add_examples prepare batches program = function
+  | [] -> batches
+  | groups -> prepare program groups :: batches
 
-let add_suite selection build suites (program : Checked.program) =
+let add_suite selection prepare suites (program : Checked.program) =
   let tests =
     match selection with
     | Examples -> []
@@ -198,19 +190,17 @@ let add_suite selection build suites (program : Checked.program) =
           program.tests
   in
   match tests with
-  | [] -> Ok suites
-  | first :: _ ->
-      let* result = build program tests in
-      Ok ((first.suite, result) :: suites)
+  | [] -> suites
+  | first :: _ -> (first.suite, prepare program tests) :: suites
 
-let library () =
+let library ~prepare_examples =
   match
     let* context = Docs.Reference.library_program ~library:standard in
     let* examples =
       Docs.Reference.check_examples context
         (Docs.Reference.of_library context.program)
     in
-    let* examples = add_examples [] context.program examples in
+    let examples = add_examples prepare_examples [] context.program examples in
     Ok { suites = []; examples; single = Some "the standard library" }
   with
   | Ok plan -> Ok plan
@@ -218,9 +208,9 @@ let library () =
       Cli.report diagnostic;
       Error "could not compile the standard library"
 
-(* Listing and running select the same checked tests. [build] decides what
-   to keep from each program: just the names, or a runnable batch. *)
-let compile_entries selection ~build (targets, single) =
+(* Prepare each batch while its program is available, so neither a listing
+   nor a run has to retain all the checked module graphs. *)
+let check_entries selection ~prepare_suite ~prepare_examples (targets, single) =
   let seen = Hashtbl.create 16 in
   (* Examples of a module all come from the same source. Two entry graphs
      may share that source but give other modules the same short name. *)
@@ -234,7 +224,7 @@ let compile_entries selection ~build (targets, single) =
   let compile ?source (suites, batches) path =
     Cli.compile ?source path ~emit:(fun context ->
         let program = context.program in
-        let* suites = add_suite selection build suites program in
+        let suites = add_suite selection prepare_suite suites program in
         let* batches =
           match selection with
           | Named _ -> Ok batches
@@ -244,7 +234,9 @@ let compile_entries selection ~build (targets, single) =
                 Docs.Reference.check_examples context
                   (Docs.Reference.of_program program)
               in
-              add_examples batches program (List.filter first_visit examples)
+              Ok
+                (add_examples prepare_examples batches program
+                   (List.filter first_visit examples))
         in
         Ok ((suites, batches), program))
   in
@@ -269,7 +261,8 @@ let compile_entries selection ~build (targets, single) =
     | [] ->
         let suites, batches = plan in
         let order (a, _) (b, _) = String.compare a b in
-        Ok (List.sort order suites |> List.map snd, List.rev batches, single)
+        let suites = List.sort order suites |> List.map snd in
+        Ok { suites; examples = List.rev batches; single }
     | path :: rest -> (
         let take ?source () =
           let* plan, _ = compile ?source plan path in
@@ -284,24 +277,20 @@ let compile_entries selection ~build (targets, single) =
   in
   initial ([], []) targets.suites targets.initial
 
-let collect selection ~build path =
+let discover ~prepare_suite ~prepare_examples selection path =
   try
-    compile_entries selection ~build
+    check_entries selection ~prepare_suite ~prepare_examples
       (targets selection (Cli.tree_path ~testing:true path))
   with
   | Sys_error message -> Error message
   | Unix.Unix_error (error, _, path) ->
       Error (path ^ ": " ^ Unix.error_message error)
 
-let discover selection path =
-  let build program tests =
-    let compiled = Runner.generate_tests program tests in
-    Ok { cases = Array.of_list tests; compiled }
-  in
-  let* suites, examples, single = collect selection ~build path in
-  Ok { suites; examples; single }
-
 let list_tests filter path =
-  let build _ tests = Ok (List.map Checked.test_id tests) in
-  let* names, _, _ = collect (Named filter) ~build path in
-  Ok (List.concat names)
+  let prepare_suite _ tests = List.map Checked.test_id tests in
+  let* plan =
+    discover ~prepare_suite
+      ~prepare_examples:(fun _ _ -> ())
+      (Named filter) path
+  in
+  Ok (List.concat plan.suites)
