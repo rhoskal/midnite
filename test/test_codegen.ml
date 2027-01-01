@@ -211,7 +211,7 @@ let test_foreign_functions_have_code () =
   in
   check (list string) "the foreign functions"
     (List.sort compare declared)
-    (List.sort compare Codegen.implemented)
+    (List.sort compare Foreign.implemented)
 
 (* Host answers occupy slots in declaration order, as in a [handle]. *)
 let test_host_answers () =

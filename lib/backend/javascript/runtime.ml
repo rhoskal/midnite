@@ -224,6 +224,33 @@ let requires helper =
   | Delay | Line_reader ->
       []
 
+type t = { locations : bool; mutable needed : helper list }
+
+let includes runtime helper = List.mem helper runtime.needed
+
+let rec require runtime helper =
+  if not (includes runtime helper) then begin
+    runtime.needed <- helper :: runtime.needed;
+    List.iter (require runtime) (requires helper)
+  end
+
+let create ?(locations = false) helpers =
+  let runtime = { locations; needed = [] } in
+  List.iter (require runtime) helpers;
+  runtime
+
+let use runtime helper =
+  require runtime helper;
+  Js.Ident (name helper)
+
+let located helper (runtime, at) args =
+  let args =
+    if runtime.locations then
+      args @ [ Js.String (Common.Location.to_string at) ]
+    else args
+  in
+  Js.Call (use runtime helper, args)
+
 let source helper =
   match helper with
   | In_range ->
@@ -1891,3 +1918,9 @@ function $listen(settings, listener, slot) {
   return listener(start, $list(slots), close);
 }
 |}
+
+let declarations runtime =
+  List.filter_map
+    (fun helper ->
+      if includes runtime helper then Some (Js.Raw (source helper)) else None)
+    all

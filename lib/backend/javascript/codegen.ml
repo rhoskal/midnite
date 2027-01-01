@@ -8,14 +8,11 @@ let handler_parameter = "$handlers"
 let state_parameter = "$state"
 
 type context = {
-  helpers : Runtime.helper list ref;
-      (** The runtime helpers the program needs. *)
+  runtime : Runtime.t;  (** The helpers needed by this module. *)
   own : string option;  (** The module that the file is, if it has a header. *)
   use_provider : string -> unit;
       (** Schedule a generated implementation used by this file. *)
   core : Core.t;
-  locations : bool;
-      (** Include source positions in arithmetic failures on [run]. *)
   handlers : bool ref option;
       (** [None] at top level and in a known pure invocation. Otherwise the flag
           says whether this body has used its handler parameter. *)
@@ -36,16 +33,7 @@ let handlers context =
       Js.Ident handler_parameter)
     context.handlers
 
-(* Refer to a runtime helper, noting that the module has to include it. *)
-let helper context (wanted : Runtime.helper) : Js.expr =
-  let rec need helper =
-    if not (List.mem helper !(context.helpers)) then begin
-      context.helpers := helper :: !(context.helpers);
-      List.iter need (Runtime.requires helper)
-    end
-  in
-  need wanted;
-  Js.Ident (Runtime.name wanted)
+let helper context = Runtime.use context.runtime
 
 (* In a pure invocation any waiting is confined to a local interpreter.
    Elsewhere a call can give its answer now or park. Only a caller with
@@ -233,21 +221,14 @@ let float_literal value =
     in
     shortest 1
 
-let located wanted (context, at) args =
-  let args =
-    if context.locations then args @ [ Js.String (Location.to_string at) ]
-    else args
-  in
-  Js.Call (helper context wanted, args)
-
 (* Check at the operation itself: a later calculation might bring an
    overflowing intermediate back into range. *)
 let checked context (expr : Ast.expr) value =
-  let site = (context, expr.location) in
+  let site = (context.runtime, expr.location) in
   match Core.type_of context.core expr with
-  | Int -> located Checked site [ value ]
+  | Int -> Runtime.located Checked site [ value ]
   | Dec ->
-      located Arithmetic_value site
+      Runtime.located Arithmetic_value site
         [ Js.Call (helper context Runtime.Dec_check, [ value ]) ]
   | Float -> value
   | _ -> invalid_arg "Codegen: arithmetic on a non-number"
@@ -257,7 +238,9 @@ let binary context expr (op : Ast.binary_op) left right =
   let operator op = Js.Binary (op, left, right) in
   let call wanted = Js.Call (helper context wanted, [ left; right ]) in
   let arithmetic wanted =
-    located Arithmetic_value (context, expr.location) [ call wanted ]
+    Runtime.located Arithmetic_value
+      (context.runtime, expr.location)
+      [ call wanted ]
   in
   match op with
   | Add -> checked context expr (operator Add)
@@ -283,260 +266,28 @@ let binary context expr (op : Ast.binary_op) left right =
   | Cons -> call Cons
   | Append -> call Append
 
-(* What a call to each foreign function of the standard library compiles to,
-   by the module and the name of the function. The code is written in place
-   rather than called by name. *)
-let foreign_calls :
-    (string * (context * Location.t -> Js.expr list -> Js.expr)) list =
-  let helper (context, _) = helper context in
-  let convert name _ arguments = Js.Call (Js.Ident name, arguments) in
-  (* A [bigint] has as many copies of the sign bit on the left as it needs.
-     Combining two signed 64-bit values or inverting one still fits. *)
-  let bitwise op _ = function
-    | [ n; mask ] -> Js.Binary (op, n, mask)
-    | _ -> invalid_arg "Codegen: a bitwise binary operation takes two arguments"
-  in
-  let shift move context = function
-    | [ n; by ] -> move n (located Shift_count context [ by ])
-    | _ -> invalid_arg "Codegen: a shift takes two arguments"
-  in
-  let bits method_name n =
-    Js.Call (Js.Member (Js.Ident "BigInt", method_name), [ Js.Number "64"; n ])
-  in
-  let signed = bits "asIntN" and unsigned = bits "asUintN" in
-  let math name _ arguments =
-    Js.Call (Js.Member (Js.Ident "Math", name), arguments)
-  in
-  let whole name context arguments =
-    located To_int context [ math name context arguments ]
-  in
-  (* JavaScript looks for one String in another by UTF-16 units, and finds it
-     where it would be found by characters. A String of Midnite never holds
-     half of a pair of surrogates, so the String that is looked for starts
-     and ends with a whole character, and so does every place it is found. *)
-  let search string_method name _ arguments =
-    match arguments with
-    | [ text; other ] -> Js.Call (Js.Member (text, string_method), [ other ])
-    | _ -> invalid_arg (Printf.sprintf "Codegen: %s takes two arguments" name)
-  in
-  let runtime wanted context arguments =
-    Js.Call (helper context wanted, arguments)
-  in
-  let result operation context arguments =
-    runtime Arithmetic_result context [ operation context arguments ]
-  in
-  let binary check op context = function
-    | [ a; b ] -> runtime check context [ Js.Binary (op, a, b) ]
-    | _ -> invalid_arg "Codegen: a binary operation takes two arguments"
-  in
-  let negate check context = function
-    | [ n ] -> runtime check context [ Js.Unary (Negate, n) ]
-    | _ -> invalid_arg "Codegen: negation takes one argument"
-  in
-  (* Foreign calls are inlined into their callers. Only private primitives of
-     Bytes can use this helper: a class emitted in another module would have
-     its own, incompatible private fields. *)
-  let bytes method_name context arguments =
-    Js.Call (Js.Member (helper context Runtime.Bytes, method_name), arguments)
-  in
-  [
-    ("Task.together", runtime Together);
-    ("Task.map", runtime Map_jobs);
-    ("Task.race", runtime Race);
-    ("Task.pause", runtime Pause);
-    ("Task.delay", runtime Delay);
-    ("Task.ensure", runtime Ensure);
-    ("Task.schedule", runtime Schedule);
-    ("Http.unescape", runtime Unescape);
-    (* A private factory, not an operation receiving the application. The
-       worker calls the application with the handlers at [serve]. *)
-    ( "Http.Server.prepare",
-      fun context -> function
-        | [ settings; listener; slot; handlers ] ->
-            Js.Call
-              ( helper context Perform,
-                [
-                  handlers;
-                  Js.String "Http.Server.Listen";
-                  Js.Number "0";
-                  settings;
-                  listener;
-                  slot;
-                ] )
-        | _ -> invalid_arg "Codegen: expected the private listener factory" );
-    ("Bitwise.band", bitwise BitAnd);
-    ("Bitwise.bor", bitwise BitOr);
-    ("Bitwise.bxor", bitwise BitXor);
-    ( "Bitwise.bnot",
-      fun _ -> function
-        | [ n ] -> Js.Unary (BitNot, n)
-        | _ -> invalid_arg "Codegen: Bitwise.bnot takes one argument" );
-    (* A left shift discards the bits that pass the sign bit. A logical
-       right shift starts with zeros above it and must give a signed [Int]
-       back even when the count is zero. *)
-    ( "Bitwise.shift_left",
-      shift (fun n by -> signed (Js.Binary (ShiftLeft, n, by))) );
-    ("Bitwise.shift_right", shift (fun n by -> Js.Binary (ShiftRight, n, by)));
-    ( "Bitwise.shift_right_logical",
-      shift (fun n by -> signed (Js.Binary (ShiftRight, unsigned n, by))) );
-    ( "Int.to_dec",
-      fun context -> function
-        | [ n ] -> Js.Binary (Multiply, n, helper context Runtime.Dec_scale)
-        | _ -> invalid_arg "Codegen: Int.to_dec takes one argument" );
-    ("Dec.whole", runtime Dec_to_int);
-    (* Read the exact digits in one rounding. Converting the tick count to
-       a number before dividing by the scale would round twice. *)
-    ( "Dec.to_float",
-      fun context arguments ->
-        convert "Number" context [ runtime Dec_to_string context arguments ] );
-    ("Dec.to_string", runtime Dec_to_string);
-    ( "Dec.round",
-      fun site args ->
-        located Arithmetic_value site [ runtime Dec_round site args ] );
-    ("Checked.add_dec", result (binary Dec_check Add));
-    ("Checked.subtract_dec", result (binary Dec_check Subtract));
-    ("Checked.negate_dec", result (negate Dec_check));
-    ("Checked.multiply_dec", result (runtime Dec_multiply));
-    ("Checked.divide_dec", result (runtime Dec_divide));
-    ("Checked.power_dec", result (runtime Dec_power));
-    ("Checked.round_dec", result (runtime Dec_round));
-    ("Checked.add_int", result (binary Int_check Add));
-    ("Checked.subtract_int", result (binary Int_check Subtract));
-    ("Checked.negate_int", result (negate Int_check));
-    ("Checked.multiply_int", result (binary Int_check Multiply));
-    ("Checked.divide_int", result (runtime Div));
-    ("Checked.remainder_int", result (runtime Mod));
-    ("Checked.power_int", result (runtime Pow));
-    ("Int.to_float", convert "Number");
-    ("Int.to_string", convert "String");
-    (* [Int.to_char] checks the scalar value before calling [as_char]. *)
-    ("Int.as_char", convert "Number");
-    ("Char.to_int", convert "BigInt");
-    ( "Char.to_string",
-      fun _ arguments ->
-        Js.Call (Js.Member (Js.Ident "String", "fromCodePoint"), arguments) );
-    ("Float.abs", math "abs");
-    ("Float.sqrt", math "sqrt");
-    ("Float.hypot", math "hypot");
-    ("Float.exp", math "exp");
-    ("Float.log", math "log");
-    ("Float.log2", math "log2");
-    ("Float.log10", math "log10");
-    ("Float.sin", math "sin");
-    ("Float.cos", math "cos");
-    ("Float.tan", math "tan");
-    ("Float.asin", math "asin");
-    ("Float.acos", math "acos");
-    ("Float.atan", math "atan");
-    ("Float.atan2", math "atan2");
-    ("Float.power", runtime Float_power);
-    ("Float.whole", runtime Float_to_int);
-    ("Float.decimal", runtime Float_to_dec);
-    ("Float.round", located Round);
-    ("Float.floor", whole "floor");
-    ("Float.ceiling", whole "ceil");
-    ("Float.truncate", whole "trunc");
-    ("Float.to_string", runtime Float_to_string);
-    ( "Bytes.length",
-      fun _ -> function
-        | [ value ] ->
-            Js.Call (Js.Ident "BigInt", [ Js.Member (value, "length") ])
-        | _ -> invalid_arg "Codegen: Bytes.length takes one argument" );
-    ("Bytes.pack", bytes "pack");
-    ("Bytes.read", bytes "read");
-    ("Bytes.slice", bytes "slice");
-    ("Bytes.join", bytes "join");
-    ("Bytes.encode_utf8", bytes "encode");
-    ("Bytes.decode_utf8", bytes "decode");
-    ("String.contains?", search "includes" "String.contains?");
-    ("String.starts_with?", search "startsWith" "String.starts_with?");
-    ("String.ends_with?", search "endsWith" "String.ends_with?");
-    (* What counts characters is a helper: JavaScript counts units of UTF-16,
-       of which a character from [10000] up takes two. *)
-    ( "String.length",
-      fun context arguments -> Js.Call (helper context Runtime.Length, arguments)
-    );
-    ( "String.take",
-      fun context arguments -> Js.Call (helper context Runtime.Take, arguments)
-    );
-    ( "String.drop",
-      fun context arguments -> Js.Call (helper context Runtime.Drop, arguments)
-    );
-    ( "String.split",
-      fun context arguments -> Js.Call (helper context Runtime.Split, arguments)
-    );
-    ( "String.trim_start",
-      fun context arguments ->
-        Js.Call (helper context Runtime.Trim_start, arguments) );
-    ( "String.trim_end",
-      fun context arguments ->
-        Js.Call (helper context Runtime.Trim_end, arguments) );
-    ("String.to_upper", runtime To_upper);
-    ("String.to_lower", runtime To_lower);
-    (* Both readers accept more than Midnite does. Check the spelling and
-       range before converting, and never read an [Int] through [Number]. *)
-    ("String.int?", runtime Is_int);
-    ("String.as_int", convert "BigInt");
-    ("String.read_dec", runtime Read_dec);
-    ("String.float?", runtime Is_float);
-    ("String.as_float", convert "Number");
-    ( "String.to_list",
-      fun context arguments ->
-        match arguments with
-        | [ text ] ->
-            (* [Array.from] walks a String character by character, and a Char
-               is the number of its character. *)
-            Js.Call
-              ( helper context Runtime.List,
-                [
-                  Js.Call
-                    ( Js.Member (Js.Ident "Array", "from"),
-                      [
-                        text;
-                        Js.Arrow
-                          ( [ "char" ],
-                            Js.Expression
-                              (Js.Call
-                                 ( Js.Member (Js.Ident "char", "codePointAt"),
-                                   [ Js.Number "0" ] )) );
-                      ] );
-                ] )
-        | _ -> invalid_arg "Codegen: String.to_list takes one argument" );
-  ]
-
-let implemented = List.map fst foreign_calls
-
-let foreign_key (binding : Core.binding) =
-  Option.get binding.id.owner ^ "." ^ binding.name
-
 let operation_slot (binding : Core.binding) =
   match binding.kind with
   | Operation { group; slot } -> (group, slot)
   | _ -> invalid_arg "Codegen: an operation without its group"
 
-let foreign_call context at key arguments : Js.expr =
-  match List.assoc_opt key foreign_calls with
-  | Some compile -> compile (context, at) arguments
-  | None ->
-      invalid_arg
-        (Printf.sprintf "Codegen: the foreign function %s has no code" key)
-
 (* A foreign function used as a value. It has no JavaScript function of its
    own to refer to, so one is written on the spot around the code that a call
    compiles to. *)
-let foreign_value context at (key, arity, general) : Js.expr =
+let foreign_value context at (binding : Core.binding) arity : Js.expr =
   let parameters =
     match arity with
     | 1 -> [ "x" ]
     | _ -> List.init arity (fun index -> Printf.sprintf "x%d" (index + 1))
   in
   let parameters =
-    if general then parameters @ [ handler_parameter ] else parameters
+    if binding.has_plain_entry then parameters
+    else parameters @ [ handler_parameter ]
   in
   Js.Arrow
     ( parameters,
       Js.Expression
-        (foreign_call context at key
+        (Foreign.call (context.runtime, at) binding
            (List.map (fun parameter -> Js.Ident parameter) parameters)) )
 
 (* A function that calls itself as the last thing it does is compiled to a
@@ -700,9 +451,7 @@ let rec expression context (expr : Ast.expr) : Js.expr =
         Core.reference context.core expr
       in
       match binding.kind with
-      | Foreign arity ->
-          foreign_value context expr.location
-            (foreign_key binding, arity, not binding.has_plain_entry)
+      | Foreign arity -> foreign_value context expr.location binding arity
       | _ ->
           bind_evidence
             (reference context binding)
@@ -794,7 +543,7 @@ and call context ~tail (callee, arguments) =
   let apply =
     match target with
     | Named { binding = { kind = Foreign _; _ } as binding; _ } ->
-        foreign_call context callee.location (foreign_key binding)
+        Foreign.call (context.runtime, callee.location) binding
     | Named { binding; evidence = supplied; _ } ->
         let fn = reference context binding in
         let supplied = List.map (evidence context) supplied in
@@ -1297,10 +1046,9 @@ let program ~locations ~(others : Checked.file list) ~down
   let use_provider, emit = structural_providers globals in
   let context =
     {
-      helpers = ref [];
+      runtime = Runtime.create ~locations [];
       own = globals.owner;
       core = checked.core;
-      locations;
       use_provider;
       handlers = None;
       suspends = ref false;
@@ -1385,11 +1133,7 @@ let program ~locations ~(others : Checked.file list) ~down
     | [] -> []
     | exports -> [ Js.Export exports ]
   in
-  let helpers =
-    Runtime.all
-    |> List.filter (fun helper -> List.mem helper !(context.helpers))
-    |> List.map (fun helper -> Js.Raw (Runtime.source helper))
-  in
+  let helpers = Runtime.declarations context.runtime in
   ( [ Js.Comment "Generated by the Midnite compiler. Do not edit." ]
     @ imports @ helpers
     @ List.map constructor globals.constructors
@@ -1650,19 +1394,6 @@ let shown_types ?(for_test = false) (printed : Checked.printed_type list)
   in
   Js.Object (List.filter_map describe printed)
 
-(* The requested helpers and their dependencies, in definition order. *)
-let helpers_for needs =
-  let rec with_required needed helper =
-    if List.mem helper needed then needed
-    else
-      List.fold_left with_required (helper :: needed) (Runtime.requires helper)
-  in
-  let needed = List.fold_left with_required [] needs in
-  List.filter (fun helper -> List.mem helper needed) Runtime.all
-
-let helper_sources helpers =
-  List.map (fun helper -> Js.Raw (Runtime.source helper)) helpers
-
 (* What the runner calls the ES module of the entry. *)
 let entry_namespace = "$entry"
 
@@ -1673,30 +1404,28 @@ let print_main ~entry (checked : Checked.program) =
     | None -> invalid_arg "Codegen: the entry has no main to print"
   in
   let main = Js.Member (Js.Ident entry_namespace, "main") in
-  let formatted printer =
-    (Js.Call (Js.Ident (Runtime.name printer), [ main ]), [ printer ])
-  in
+  let runtime = Runtime.create [] in
+  let formatted printer = Js.Call (Runtime.use runtime printer, [ main ]) in
   (* A [main] that is a [String] is what the program has to say, so the text
      itself is printed. Anything else is printed the way it is written, a
      string inside it included, and a [Char] on its own as well. Printing a
      [Dec] or [Float], alone or nested, uses its [to_string] helper. *)
-  let printed, needs =
+  let printed =
     match main_type with
-    | Int -> (Js.Call (Js.Ident "String", [ main ]), [])
+    | Int -> Js.Call (Js.Ident "String", [ main ])
     | Named ("Bool", []) ->
-        (Js.Conditional (main, Js.String "True", Js.String "False"), [])
+        Js.Conditional (main, Js.String "True", Js.String "False")
     | Dec -> formatted Dec_to_string
     | Float -> formatted Float_to_string
-    | String -> (main, [])
+    | String -> main
     | (Named _ | Char | Bytes) as ty ->
-        ( Js.Call
-            ( Js.Ident (Runtime.name Runtime.Show),
-              [
-                main;
-                described ~parameters:[] ty;
-                shown_types checked.printed [ ty ];
-              ] ),
-          [ Runtime.Show ] )
+        Js.Call
+          ( Runtime.use runtime Show,
+            [
+              main;
+              described ~parameters:[] ty;
+              shown_types checked.printed [ ty ];
+            ] )
     | Function _ -> invalid_arg "Codegen: main cannot be a function"
     | Variable _ -> invalid_arg "Codegen: the type of main is not known"
   in
@@ -1706,7 +1435,7 @@ let print_main ~entry (checked : Checked.program) =
          "Prints the `main` of a program that the Midnite compiler made.";
        Js.Import [ (entry_namespace, "./" ^ entry) ];
      ]
-    @ helper_sources (helpers_for needs)
+    @ Runtime.declarations runtime
     @ [
         Js.Evaluate
           (Js.Call (Js.Member (Js.Ident "console", "log"), [ printed ]));
@@ -1807,23 +1536,11 @@ let run_main ~entry (action : Checked.action) =
     if name = "Http.Server.Listen" then [ Runtime.Listen ]
     else List.map snd provider.answers
   in
-  let helpers =
-    let answers = List.concat_map slots selected in
-    if selected = [] then [] else helpers_for (Runtime.Run :: answers)
-  in
-  let imports =
-    let needs helper = List.mem helper helpers in
-    let input = needs Runtime.Line_reader in
-    (if input || needs Runtime.Write_line then [ ("$fs", "node:fs") ] else [])
-    @ (if input then [ ("$tty", "node:tty") ] else [])
-    @ (if input || needs Runtime.Host_request then [ ("$net", "node:net") ]
-       else [])
-    @ List.map (fun name -> (namespace name, "./" ^ standard_file name)) roots
-  in
+  let runtime = Runtime.create [] in
   let frame =
     let group (name, provider) =
       let answer helper =
-        let value = Js.Ident (Runtime.name helper) in
+        let value = Runtime.use runtime helper in
         (* A fresh input buffer for this handler, not for each read. *)
         match helper with
         | Runtime.Line_reader -> Js.Call (value, [])
@@ -1843,12 +1560,21 @@ let run_main ~entry (action : Checked.action) =
     else
       Js.Await
         (Js.Call
-           ( Js.Ident (Runtime.name Runtime.Run),
+           ( Runtime.use runtime Run,
              Js.Arrow ([], Js.Expression call)
              ::
-             (if List.mem Runtime.Listen helpers then
+             (if Runtime.includes runtime Listen then
                 [ Js.Ident "$manageListeners" ]
               else []) ))
+  in
+  let imports =
+    let needs = Runtime.includes runtime in
+    let input = needs Runtime.Line_reader in
+    (if input || needs Runtime.Write_line then [ ("$fs", "node:fs") ] else [])
+    @ (if input then [ ("$tty", "node:tty") ] else [])
+    @ (if input || needs Runtime.Host_request then [ ("$net", "node:net") ]
+       else [])
+    @ List.map (fun name -> (namespace name, "./" ^ standard_file name)) roots
   in
   let exit = Js.Ident "$exit" in
   let port = Js.Member (Js.Ident "$worker", "parentPort") in
@@ -1862,7 +1588,7 @@ let run_main ~entry (action : Checked.action) =
            :: ("$worker", "node:worker_threads")
            :: imports);
        ]
-      @ helper_sources helpers
+      @ Runtime.declarations runtime
       @ [
           Js.Const ("$exit", answer);
           Js.If
@@ -2003,7 +1729,7 @@ let generate_tests (checked : Checked.program) (tests : Checked.test list) =
              Js.Comment "Runs a test suite that the Midnite compiler made.";
              Js.Import [ (entry_namespace, "./" ^ entry) ];
            ]
-          @ helper_sources (helpers_for [ Runtime.Difference ])
+          @ Runtime.declarations (Runtime.create [ Difference ])
           @ [
               Js.Raw run_checks;
               Js.Const
@@ -2054,7 +1780,7 @@ let examples_runner (examples : Checked.examples list) =
               (namespace, "./" ^ examples_file examples.of_module))
             numbered);
      ]
-    @ helper_sources (helpers_for [ Runtime.Difference ])
+    @ Runtime.declarations (Runtime.create [ Difference ])
     @ [ Js.Raw run_checks ]
     (* The types that the sides of the examples of a module are made of, by
        the names that those examples write them with. *)

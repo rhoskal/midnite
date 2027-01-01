@@ -33,8 +33,8 @@
     and a [fun] that is passed along is referred to by name. A foreign function
     of the standard library has no JavaScript function behind it: a call to one
     is compiled in place, and one that is used as a value becomes an arrow
-    function around the same code. {!implemented} lists the ones this backend
-    has code for, which has to be all of them.
+    function around the same code. {!Foreign.implemented} lists the ones this
+    backend has code for, which has to be all of them.
 
     Constraints add leading arguments, one per promised operation. A function
     passed as a value binds those arguments first. [Comparable] promises both
@@ -169,10 +169,6 @@
 
 open Common
 open Semantics
-
-val implemented : string list
-(** The foreign functions that this backend has code for, each by its module and
-    its name: ["Float.round"]. *)
 
 val provided : (string * string list) list
 (** The effect groups [midnite run] can answer, each under its full name with
