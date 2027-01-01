@@ -13,8 +13,8 @@
 - [File](File.md): Inspect paths, list directories and read or write UTF-8 text files.
 - [Float](Float.md): Binary64 arithmetic, mathematical functions and conversions.
 - [Function](Function.md): Functions to pass to other functions.
-- [Http](Http.md): Requests and responses as values (experimental).
-- [Http.Server](Http.Server.md): Serve an application under `midnite run` (experimental).
+- [Http](Http.md): Build and inspect HTTP requests and responses as values.
+- [Http.Server](Http.Server.md): Serve an HTTP/1.1 application under `midnite run`.
 - [Int](Int.md): Signed 64-bit integers, common factors and conversions.
 - [Json](Json.md): Read and write JSON without rounding numbers or merging object members.
 - [Json.Decode](Json.Decode.md): Read JSON into application types with ordinary functions.

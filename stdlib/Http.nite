@@ -1,8 +1,10 @@
-## Requests and responses as values (experimental).
+## Build and inspect HTTP requests and responses as values.
 ##
-## Write `import Http`. Pass a request to the same function you give to
-## `Http.Server.serve`. Inspect the answer without opening a connection.
+## Write `import Http`. To test a route, pass a request to the same
+## function you give to `Http.Server.serve` and inspect the response.
 ## Bodies are UTF-8 text. No value in this module owns a live connection.
+##
+## @since 0.1.0
 module Http exposing
     ( HeaderError(..)
     , Headers
@@ -35,12 +37,17 @@ import Result exposing (Result(..))
 import String
 
 
-## A request method. Names are case-sensitive. A particular server may
+## A case-sensitive HTTP request method.
+##
+## `Other` keeps the spelling of an unrecognised method. A server may
 ## reject methods it doesn't understand before calling the application.
 ##
 ## ```
 ## Http.Get /= Http.Head
 ## ```
+##
+## @stability experimental
+## @since 0.1.0
 type Method =
     | Get
     | Head
@@ -52,12 +59,15 @@ type Method =
     | Other(String)
 
 
-## Recognize a method token, keeping the spelling of an unknown method.
+## Match a method token exactly, returning `Other(token)` for unknown names.
 ##
 ## ```
 ## Http.parse_method("POST") == Http.Post
 ## Http.parse_method("get") == Http.Other("get")
 ## ```
+##
+## @stability experimental
+## @since 0.1.0
 fun parse_method(token : String) : Method =
     match token with
     | "GET" -> Get
@@ -71,25 +81,36 @@ fun parse_method(token : String) : Method =
     end
 
 
-## Ordered header lines. Names are stored in lowercase. Repeated lines
-## stay separate: in particular don't join `Set-Cookie` values with commas.
-## Equality compares the lines in order, with names in lowercase.
+## Ordered header lines with lowercase names.
+##
+## Repeated lines stay separate. In particular, don't join `Set-Cookie`
+## values with commas. Equality compares the lines in order, with names
+## in lowercase.
 ##
 ## ```
 ## Http.headers([]) == Ok(Http.request(~method = Http.Get, ~path = []).headers)
 ## ```
+##
+## @stability experimental
+## @since 0.1.0
 type Headers = Headers(List<Pair<String, String>>)
 
 
 implement Eq for Headers
 
 
-## An invalid field name or value, a repeated singleton, or a field that
-## the application may not set in a response.
+## Why a request or response header was rejected.
+##
+## `InvalidName` and `InvalidValue` identify the offending part of a line.
+## `RepeatedHeader` means a field that allows only one value appeared
+## twice. `ManagedHeader` means only the server can set that response field.
 ##
 ## ```
 ## Http.headers([Pair("Bad Name", "x")]) == Err(Http.InvalidName)
 ## ```
+##
+## @stability experimental
+## @since 0.1.0
 type HeaderError =
     | InvalidName
     | InvalidValue
@@ -186,37 +207,53 @@ fun checked(
     collect(lines, ~seen = [])
 
 
-## Check request header lines. Use token names. Values may contain printable
-## ASCII and horizontal tabs. The HTTP/1.1 host preserves other bytes from
-## 128 to 255 as characters with the same numbers, not as UTF-8. Treat them
-## as opaque. `Host`, `Content-Length`, `Content-Type`, `Authorization`,
-## `Location` and `Expect` must not repeat, even with different casing.
+## Validate request headers and store their names in lowercase.
+##
+## Names must be HTTP tokens. Values may contain printable ASCII and
+## horizontal tabs. The HTTP/1.1 host preserves bytes from 128 through
+## 255 as characters with the same numbers, not as UTF-8. Treat them
+## as opaque.
+##
+## `Host`, `Content-Length`, `Content-Type`, `Authorization`, `Location`
+## and `Expect` must not repeat, even with different casing.
 ##
 ## ```
 ## Http.headers([Pair("X-Note", "a\nb")]) == Err(Http.InvalidValue)
 ## ```
+##
+## @stability experimental
+## @since 0.1.0
 fun headers(lines : List<Pair<String, String>>) : Result<Headers, HeaderError> =
     checked(lines, ~response = False)
 
 
-## Check response fields. Values must be printable ASCII or horizontal tabs.
-## Leave framing, connection control, host and content coding to the server.
-## It checks the whole answer before writing.
+## Validate the headers an application can set on a response.
+##
+## Names must be HTTP tokens. Values may contain only printable ASCII
+## and horizontal tabs. Leave framing, connection control, host and
+## content coding to the server. It checks the whole response before
+## writing it.
 ##
 ## ```
 ## Http.response_headers([Pair("Content-Length", "1")]) == Err(Http.ManagedHeader)
 ## ```
+##
+## @stability experimental
+## @since 0.1.0
 fun response_headers(
     lines : List<Pair<String, String>>
 ) : Result<Headers, HeaderError> =
     checked(lines, ~response = True)
 
 
-## All the lines, in order.
+## All header lines in order, as pairs of lowercase names and original values.
 ##
 ## ```
 ## Http.fields(Http.ok("Hi").headers) == [Pair("content-type", "text/plain; charset=utf-8")]
 ## ```
+##
+## @stability experimental
+## @since 0.1.0
 fun fields(collection : Headers) : List<Pair<String, String>> =
     let
         Headers(lines) = collection
@@ -224,12 +261,17 @@ fun fields(collection : Headers) : List<Pair<String, String>> =
     lines
 
 
-## All the values with this name, ignoring ASCII case. Match on `[value]`
-## to require exactly one.
+## All values for `name` in header order, ignoring ASCII case.
+##
+## An invalid or missing name gives `[]`. Match on `[value]` to require
+## exactly one occurrence.
 ##
 ## ```
 ## Http.values(Http.ok("Hi").headers, ~name = "Content-Type") == ["text/plain; charset=utf-8"]
 ## ```
+##
+## @stability experimental
+## @since 0.1.0
 fun values(collection : Headers, ~name : String) : List<String> =
     let
         key = String.to_lower(name)
@@ -251,13 +293,18 @@ fun values(collection : Headers, ~name : String) : List<String> =
         []
 
 
-## A complete request. Path segments and query pairs are already decoded.
-## `?x&x=` gives `Pair("x", None)` followed by `Pair("x", Some(""))`.
-## No body is `""`.
+## A complete HTTP request with a decoded path and query.
+##
+## Query pairs keep their order and distinguish a missing value from
+## an empty one. `?x&x=` gives `Pair("x", None)` followed by
+## `Pair("x", Some(""))`. A request without a body has `body = ""`.
 ##
 ## ```
 ## Http.request(~method = Http.Get, ~path = ["items", "12"]).path == ["items", "12"]
 ## ```
+##
+## @stability experimental
+## @since 0.1.0
 type Request =
     Request(
         method : Method,
@@ -268,18 +315,24 @@ type Request =
     )
 
 
-## Make a request for a test from a method and decoded path segments.
-## Use `parse_target` instead when testing the spelling on the wire.
+## Make a test request from a method and decoded path segments.
+##
+## The query, headers and body start empty. Use `Http.parse_target`
+## instead to test the spelling of a path and query on the wire.
 ##
 ## ```
 ## Http.request(~method = Http.Get, ~path = []).body == ""
 ## ```
+##
+## @stability experimental
+## @since 0.1.0
 fun request(~method : Method, ~path : List<String>) : Request =
     Request(method, path, query = [], headers = Headers([]), body = "")
 
 
-## Replace the request body and any Content-Type with compact JSON and
-## `application/json`.
+## Set the request body to compact JSON and `Content-Type` to `application/json`.
+##
+## This replaces any previous `Content-Type` and keeps the other headers.
 ##
 ## ```
 ## (let
@@ -287,6 +340,9 @@ fun request(~method : Method, ~path : List<String>) : Request =
 ##      |> Http.with_json_body(~value = Json.Null)
 ##  in req.body) == "null"
 ## ```
+##
+## @stability experimental
+## @since 0.1.0
 fun with_json_body(req : Request, ~value : Json.Value) : Request =
     let
         keep =
@@ -301,11 +357,17 @@ fun with_json_body(req : Request, ~value : Json.Value) : Request =
     )
 
 
-## An unsafe or malformed target, or one beyond the decoding limits.
+## Why a request path or query couldn't be decoded.
+##
+## `InvalidTarget` means the target is malformed or unsafe. `TargetTooLong`
+## means it exceeds the length, segment or query pair limit.
 ##
 ## ```
 ## Http.parse_target(~method = Http.Get, ~target = "/a%2fb") == Err(Http.InvalidTarget)
 ## ```
+##
+## @stability experimental
+## @since 0.1.0
 type TargetError =
     | InvalidTarget
     | TargetTooLong
@@ -398,17 +460,24 @@ fun parts(
         |> walk(~seen = [], ~left = 128)
 
 
-## Read an origin-form target (a path starting with `/` and an optional
-## query). Split before decoding percent escapes as UTF-8. `+` stays `+`.
-## Reject controls, fragments, dot segments and encoded path separators.
-## Keep empty segments except that `/` gives `[]`. Don't decode again.
-## At most 8192 ASCII bytes, 128 segments and 128 query pairs.
+## Make a request from a path starting with `/` and an optional query.
+##
+## The target is split before decoding percent escapes as UTF-8. `+`
+## stays `+`. Empty segments are kept except that `/` gives `[]`.
+## Don't decode the result again. The headers and body start empty.
+##
+## Controls, fragments, dot segments and encoded path separators are
+## rejected. The limits are 8192 ASCII bytes, 128 path segments and
+## 128 query pairs.
 ##
 ## ```
 ## Http.parse_target(~method = Http.Get, ~target = "/a%20b/") ==
 ##   Ok(Http.request(~method = Http.Get, ~path = ["a b", ""]))
 ## Http.parse_target(~method = Http.Get, ~target = "/..") == Err(Http.InvalidTarget)
 ## ```
+##
+## @stability experimental
+## @since 0.1.0
 fun parse_target(~method : Method, ~target : String) : Result<Request, TargetError> =
     let
         fun allowed?(c) =
@@ -441,11 +510,16 @@ fun parse_target(~method : Method, ~target : String) : Result<Request, TargetErr
         Ok(Request(method, path, query, headers = Headers([]), body = ""))
 
 
-## Final response statuses. Use `Success` for 200; `Ok` is a result.
+## The final status of an HTTP response.
+##
+## Use `Http.Success` for status 200. `Ok` is a `Result` constructor.
 ##
 ## ```
 ## Http.ok("Hi").status == Http.Success
 ## ```
+##
+## @stability experimental
+## @since 0.1.0
 type Status =
     | Success
     | Created
@@ -483,6 +557,9 @@ type Status =
 ## ```
 ## Http.code(Http.Created) == 201
 ## ```
+##
+## @stability experimental
+## @since 0.1.0
 fun code(status : Status) : Int =
     match status with
     | Success -> 200
@@ -517,12 +594,17 @@ fun code(status : Status) : Int =
     end
 
 
-## A complete answer. The server computes the length in bytes. It doesn't
-## send a body for HEAD or for statuses 204, 205 and 304.
+## An HTTP response with a status, headers and a UTF-8 body.
+##
+## The server computes the length in bytes. It doesn't send a body
+## for `HEAD` requests or for statuses 204, 205 and 304.
 ##
 ## ```
 ## Http.Response(..Http.ok(""), status = Http.NoContent).body == ""
 ## ```
+##
+## @stability experimental
+## @since 0.1.0
 type Response = Response(status : Status, headers : Headers, body : String)
 
 
@@ -531,6 +613,9 @@ type Response = Response(status : Status, headers : Headers, body : String)
 ## ```
 ## Http.ok("Hello").body == "Hello"
 ## ```
+##
+## @stability experimental
+## @since 0.1.0
 fun ok(text : String) : Response =
     Response(
         status = Success,
@@ -541,9 +626,14 @@ fun ok(text : String) : Response =
 
 ## A compact JSON response with the given status.
 ##
+## The body is `Json.to_string(value)` and the content type is `application/json`.
+##
 ## ```
 ## Http.json(Json.Boolean(True), ~status = Http.Created).body == "true"
 ## ```
+##
+## @stability experimental
+## @since 0.1.0
 fun json(value : Json.Value, ~status : Status) : Response =
     Response(
         status,
@@ -557,15 +647,24 @@ fun json(value : Json.Value, ~status : Status) : Response =
 ## ```
 ## Http.not_found().status == Http.NotFound
 ## ```
+##
+## @stability experimental
+## @since 0.1.0
 fun not_found() : Response =
     Response(status = NotFound, headers = Headers([]), body = "")
 
 
-## Append one response header. Doesn't overwrite an earlier value.
+## Append a response header without overwriting earlier values.
+##
+## `Http.response_headers` checks the complete set of lines. Repeating a
+## field such as `Content-Type` gives `Err(Http.RepeatedHeader)`.
 ##
 ## ```
 ## Http.with_header(Http.ok(""), ~name = "Content-Type", ~value = "x") == Err(Http.RepeatedHeader)
 ## ```
+##
+## @stability experimental
+## @since 0.1.0
 fun with_header(
     response : Response,
     ~name : String,

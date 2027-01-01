@@ -283,25 +283,21 @@ let test_library_pages () =
                  foreign fun hidden(n : Int) : Int"))))
 
 let test_library_metadata () =
-  (* Remove each exception as its module is migrated. New modules start with
-     full coverage, and deleting a module's tags cannot opt it out. *)
-  let pending = [ "Http"; "Http.Server" ] in
+  let documented name = function
+    | None -> fail (name ^ " has no doc comment")
+    | Some doc ->
+        check bool (name ^ " has a summary") true (Doc_comment.summary doc <> "");
+        check bool (name ^ " @since") true (Option.is_some doc.since);
+        doc
+  in
   List.iter
     (fun (page : Reference.page) ->
-      let required = not (List.mem page.name pending) in
-      let tag name label (doc : Ast.doc option) read =
-        check bool
-          (name ^ " " ^ label)
-          required
-          (Option.is_some (Option.bind doc read))
-      in
-      let since name doc = tag name "@since" doc (fun d -> d.since) in
-      since page.name page.doc;
+      ignore (documented page.name page.doc);
       List.iter
         (fun (entry : Type_checker.documented) ->
           let name = page.name ^ "." ^ entry.name in
-          since name entry.doc;
-          tag name "@stability" entry.doc (fun d -> d.stability))
+          let doc = documented name entry.doc in
+          check bool (name ^ " @stability") true (Option.is_some doc.stability))
         page.exposes)
     (library_pages Standard_library.modules)
 
@@ -794,7 +790,8 @@ let test_html_index () =
       (library_pages Standard_library.modules)
   in
   has "a name of a module in a summary leads to its page" library
-    "<p>Operations on the 64 bits of an <a href=\"Int.html\"><code>Int</code></a>."
+    "<p>Operations on the 64 bits of an <a \
+     href=\"Int.html\"><code>Int</code></a>."
 
 (* What checking the examples of the program [files] gives: nothing, or the
    first mistake as "file:line:column: message". *)
@@ -1167,8 +1164,8 @@ let () =
           test_case "a script has none" `Quick test_script_has_no_page;
           test_case "a module with dots in its name" `Quick test_dotted_names;
           test_case "the standard library" `Quick test_library_pages;
-          test_case "module history and explicit tags on public entries" `Quick
-            test_library_metadata;
+          test_case "library summaries, history and declaration stability"
+            `Quick test_library_metadata;
           test_case "a mistake in the library" `Quick test_library_error;
           test_case "what a name between backticks leads to" `Quick test_targets;
           test_case "files that would be one" `Quick test_clashes;
