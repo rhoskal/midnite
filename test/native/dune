@@ -91,6 +91,12 @@
  (action
   (run %{cc} -std=c11 -O2 %{dep:dec.c} -o %{target})))
 
+(rule
+ (target power)
+ (deps power.h)
+ (action
+  (run %{cc} -std=c11 -O2 %{dep:power.c} -o %{target})))
+
 ; Use the project's C compiler, but don't rely on it to turn recursion into a loop.
 
 (rule

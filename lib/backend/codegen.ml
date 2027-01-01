@@ -269,7 +269,7 @@ let binary context expr (op : Ast.binary_op) left right =
   | IntDiv -> arithmetic Div
   | Mod -> arithmetic Mod
   | Pow when typ = Dec -> arithmetic Dec_power
-  | Pow when typ = Float -> call Float_pow_int
+  | Pow when typ = Float -> call Float_power
   | Pow -> arithmetic Pow
   | Eq -> operator StrictEqual
   | NotEq -> operator StrictNotEqual

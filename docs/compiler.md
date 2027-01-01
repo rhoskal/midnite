@@ -336,15 +336,70 @@ changes. The same applies to generated provider names.
 - Check [every `Int` intermediate](language.md#numbers) against the signed
   64-bit range, even when a later operation would bring it back in range.
   See [integer limits](../test/cli.t/integer_limits.mjs).
-- Aim for binary64 `Float`. Specify rounding, powers and printing where
-  differences matter; binary64 alone doesn't settle them. An ordering tie
-  doesn't imply [structural equality](language.md#comparing), even for two
+- Use binary64 for `Float`. That alone doesn't specify how to round a
+  [power](#rounding-a-power) or print a number. An ordering tie doesn't
+  imply [structural equality](language.md#comparing), even for two
   references to the same [reading containing `NaN`](../test/Library/OrderingTest.nite).
   Don't skip a comparison on the strength of sharing storage.
 - Keep [Unicode scalar semantics](decisions.md#equality-numbers-and-text).
   Check construction costs separately. Copying the whole UTF-8 prefix at
   every append in [`Json.quoted`](../stdlib/Json.nite) would copy about 20 GB
   for the CLI test's 100,000 moons, just 400 KB of text.
+
+### Rounding a power
+
+For a `Float` base, [`^`](language.md#operators) takes an exact signed count
+and [`Float.power`](library/Float.md#power) takes a binary64 exponent. Both
+round once. Handle zeros, infinities, `NaN` and the sign and domain of a
+negative base first. Even a half power isn't interchangeable with a square
+root on negative zero or negative infinity. Squaring and taking the
+reciprocal each need just one binary64 operation.
+
+For the general case the [JavaScript runtime](../lib/backend/runtime.ml) and
+[native reference](../test/native/power.h) use integer arithmetic:
+
+1. For finite positive `x` other than one, `|ln x|` is at least `2^-53`
+   (consider the two neighbours of one). At `|y| >= 2^63`, finite exponents
+   are even and `|y ln x| >= 1024`, so the magnitude rounds to zero or
+   infinity. At `0 < |y| < 2^-64`, `|y ln x| < 1074 ln(2) * 2^-64`, so
+   the result rounds to one.
+2. Write the remaining exponent as `±k / 2^r` in lowest terms. Then
+   `k < 2^63` and `r <= 116`. Invert for a negative exponent, take `r`
+   square roots and raise to `k` by squaring. Keep the binary exponent
+   separate from the significand: it can exceed 64 bits but never needs
+   to make a shift or an allocation that large.
+3. Round outwards at every step to get lower and upper bounds. Round each
+   bound directly to the final binary64 spacing, including for subnormals.
+   If they disagree, start again from the inputs with twice the precision.
+   An implementation that runs out of space must not return a guess.
+
+For fixed inputs the sequence of operations is finite and continuous on
+positive values. Away from a midpoint, both bounds eventually round to the
+same number as the rounding errors tend to zero.
+
+At a midpoint, including half the least subnormal and the overflow boundary,
+the exact magnitude `z` is an odd integer of at most 54 bits times a power
+of two. Compare prime exponents in `z^(2^r) = x^(±k)`. Since `k` and `2^r`
+are coprime, every prime exponent of `x` is divisible by `2^r`. For a
+negative power, `x` must itself be a power of two: an odd prime factor
+would remain in the denominator of `z`.
+
+So the reciprocal, if needed, and all the roots are exact. Taking a root
+cannot increase the odd part, which starts at no more than 53 bits. Each
+product is a power with exponent at most `k`, so its odd part is no larger
+than the odd part of `z`. The initial 128 bits therefore resolve exact ties.
+That isn't a bound on the precision needed **near** a tie.
+
+The [differential test](../test/powers.t/check.mjs) compares the two
+implementations on the same binary64 inputs. JavaScript uses Newton's
+method for roots and reads the count from the low end. The C reference
+finds one root bit at a time, reads the count from the high end and asks
+its caller for more space if the bounds disagree.
+
+Fractional powers can be expensive. The stored value of `2.4f64` is
+`5404319552844595 / 2^51`: for an ordinary positive base, that's 51 integer
+square roots per bound before the multiplications. A fast path must fall
+back to refinement if its error bound allows two rounded answers.
 
 ## Predictable space
 

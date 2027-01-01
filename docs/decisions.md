@@ -231,6 +231,12 @@ of its digits. Even a whole number can lose a unit: `9007199254740993`
 would become `9007199254740992`. The next integer fits again, so a simple
 magnitude limit would reject useful exact values too.
 
+The same loss matters in a power, even with a positive base. For
+`x = 1.0000000000000002f64`, `x ^ 3196577161300664269` is finite and the
+next power is infinite. Both counts round to the same `Float`. So `^`
+keeps the `Int` exponent [until the result is rounded](compiler.md#rounding-a-power).
+`Float.power` takes a `Float` exponent when that's what the caller has.
+
 **Why scalar values?** Code units expose the backend: JavaScript orders
 `"\u{1F600}"` before `"\u{FF5E}"`, UTF-8 the other way round. Allowing half
 a surrogate pair as a `Char` would let `List.to_string` build text with no

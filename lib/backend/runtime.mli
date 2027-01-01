@@ -37,11 +37,9 @@ type helper =
           multiplication, shared by [Int] and [Dec]. *)
   | Pow
       (** [$pow(base, exponent)]: fails on a negative exponent or overflow. *)
-  | Float_pow_int
-      (** A [Float] base raised to an [Int], preserving the exponent's parity.
-      *)
   | Float_power
-      (** [Float.power], with the IEEE special cases for [NaN] and infinity. *)
+      (** A [Float] raised to an [Int] by [^] or to a [Float] by [Float.power].
+          Keep the exponent exact and round once to binary64, ties to even. *)
   | Shift_count
       (** [$shift_count(count, at)]: the count for a shift, failing at the
           optional source location unless it is between 0 and 63 inclusive. *)

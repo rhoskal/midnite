@@ -8,7 +8,6 @@ type helper =
   | Mod
   | Power
   | Pow
-  | Float_pow_int
   | Float_power
   | Shift_count
   | To_int
@@ -85,7 +84,7 @@ type helper =
 let all =
   [
     In_range; Panic; Arithmetic_value; Int_check; Checked; Div; Mod; Power; Pow;
-    Float_pow_int; Float_power; Shift_count;
+    Float_power; Shift_count;
     To_int; Round; Float_to_int; Float_to_dec; Float_to_string;
     Dec_scale; Dec_check; Dec_ratio; Dec_multiply; Dec_divide; Dec_power;
     Dec_round; Arithmetic_result; Dec_to_int; Dec_to_string; Read_dec;
@@ -112,7 +111,6 @@ let name helper =
   | Mod -> "$mod"
   | Power -> "$power"
   | Pow -> "$pow"
-  | Float_pow_int -> "$float_pow_int"
   | Float_power -> "$float_power"
   | Shift_count -> "$shift_count"
   | To_int -> "$int"
@@ -219,11 +217,11 @@ let requires helper =
   | Listen -> [ Host_request; List; Step ]
   | Env_get | File_kind | File_read | File_write | File_create | File_publish ->
       [ Host_request ]
-  | Host_request | Now | In_range | Panic | Mod | Power | Float_pow_int
-  | Float_power | Float_to_string | Equal_scalar | Equal_bytes | Equal_list
-  | Equal_tail | Empty | Cons | Bytes | Length | Offset | Unescape | Space
-  | Case_map | Is_float | Compare | Perform | Step | Relation | Together | Race
-  | Pause | Delay | Line_reader ->
+  | Host_request | Now | In_range | Panic | Mod | Power | Float_power
+  | Float_to_string | Equal_scalar | Equal_bytes | Equal_list | Equal_tail
+  | Empty | Cons | Bytes | Length | Offset | Unescape | Space | Case_map
+  | Is_float | Compare | Perform | Step | Relation | Together | Race | Pause
+  | Delay | Line_reader ->
       []
 
 let source helper =
@@ -304,21 +302,102 @@ let source helper =
   return $power(base, exponent, 1n, (a, b) => $int_check(a * b));
 }
 |}
-  | Float_pow_int ->
-      (* A binary64 exponent loses the low bit of a large odd Int. Keep
-         the sign decision exact, including for negative zero. *)
-      {|function $float_pow_int(base, exponent) {
-  const magnitude = Math.abs(base) ** Number(exponent);
-  const negative = base < 0 || Object.is(base, -0);
-  return negative && (exponent & 1n) !== 0n ? -magnitude : magnitude;
-}
-|}
   | Float_power ->
-      (* Unlike IEEE pow, JavaScript gives NaN for 1 ** NaN and for
-         either sign of one raised to either infinity. *)
-      {|function $float_power(base, exponent) {
-  if (base === 1 || (base === -1 && Math.abs(exponent) === Infinity)) return 1;
-  return base ** exponent;
+      (* Keep the exponent exact, whether an Int or a binary fraction.
+         After the cutoffs, |y| = k / 2^roots, k < 2^63 and roots <= 116.
+         Round down and up at every step. Retry from the inputs until both
+         endpoints round to the same binary64 word. See docs/compiler.md
+         for the cutoffs and why exact midpoints terminate. *)
+      {|function $float_power(x, y) {
+  if (y === 0n || y === 0 || x === 1) return 1;
+  if (y === 1n || y === 1) return x;
+  if (y === -1n || y === -1) return 1 / x;
+  if (y === 2n || y === 2) return x * x;
+  if (Number.isNaN(x) || Number.isNaN(y)) return NaN;
+
+  const a = Math.abs(x), inverse = y < 0, magnitude = inverse ? -y : y;
+  const limit = (a > 1) !== inverse ? Infinity : 0;
+  if (magnitude >= 9223372036854775808n) return a === 1 ? 1 : limit;
+  const integer = typeof y === "bigint" || Number.isInteger(y);
+  let k = integer ? BigInt(magnitude) : null, roots = 0;
+  const negative = x < 0 || Object.is(x, -0);
+  const sign = negative && integer && (k & 1n) ? -1 : 1;
+  if (a === 0 || a === Infinity) return sign * limit;
+  if (negative && !integer) return NaN;
+  if (a === 1) return sign;
+
+  const view = new DataView(new ArrayBuffer(8)), hidden = 1n << 52n;
+  function unpack(value) {
+    view.setFloat64(0, value);
+    const word = view.getBigUint64(0);
+    let m = word & (hidden - 1n), e = (word >> 52n) - 1023n;
+    if (e !== -1023n) return [m + hidden, e];
+    e++;
+    while (m < hidden) { m <<= 1n; e--; }
+    return [m, e];
+  }
+  if (!integer) {
+    const [m, e] = unpack(magnitude);
+    if (e < -64n) return 1;
+    k = m;
+    roots = Number(52n - e);
+    while (!(k & 1n)) { k >>= 1n; roots--; }
+  }
+  const [input, exponent] = unpack(a);
+
+  function endpoint(bits, up) {
+    // [m, e] represents (m / unit) * 2^e, with unit <= m < twice.
+    const unit = 1n << (bits - 1n), twice = unit << 1n;
+    const threshold = unit * twice;
+    function normalize(m, e) {
+      return m === twice ? [unit, e + 1n] : [m, e];
+    }
+    function multiply([m, e], [v, f]) {
+      const product = m * v;
+      const carry = product >= threshold ? 1n : 0n;
+      const drop = bits - 1n + carry;
+      const bias = up ? (1n << drop) - 1n : 0n;
+      return normalize((product + bias) >> drop, e + f + carry);
+    }
+    function root([m, e]) {
+      // Make the exponent even. Newton's iteration from above stops at the floor.
+      const n = m << (bits - 1n + (e & 1n));
+      let s = twice;
+      for (;;) {
+        const next = (s + n / s) >> 1n;
+        if (next >= s) break;
+        s = next;
+      }
+      return normalize(up && s * s !== n ? s + 1n : s, e >> 1n);
+    }
+    const scaled = input << (bits - 53n);
+    let factor = inverse
+      ? normalize((threshold + (up ? scaled - 1n : 0n)) / scaled, -exponent - 1n)
+      : [scaled, exponent];
+    for (let i = 0; i < roots; i++) factor = root(factor);
+    let result = [unit, 0n];
+    for (let n = k; n; n >>= 1n) {
+      if (n & 1n) result = multiply(result, factor);
+      if (n > 1n) factor = multiply(factor, factor);
+    }
+
+    // Round directly to the final spacing, including below the least normal.
+    const [m, e] = result;
+    if (e > 1023n) return 2047n * hidden;
+    if (e < -1075n) return 0n;
+    const scale = e < -1022n ? -1022n : e;
+    const drop = bits - 53n + scale - e, half = 1n << (drop - 1n);
+    const q = m >> drop, r = m - (q << drop);
+    const round = r > half || (r === half && (q & 1n));
+    return (scale + 1022n) * hidden + q + (round ? 1n : 0n);
+  }
+  for (let bits = 128n; ; bits *= 2n) {
+    const lower = endpoint(bits, false);
+    if (lower === endpoint(bits, true)) {
+      view.setBigUint64(0, lower);
+      return sign * view.getFloat64(0);
+    }
+  }
 }
 |}
   | Shift_count ->

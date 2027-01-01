@@ -637,8 +637,12 @@ adds only in the `else` branch. `match` and `handle` stop at `end`.
   an error because the base defaults to `Int`.
   For a `Dec`, `^` squares repeatedly from the low bit of the exponent,
   rounding and checking each multiplication. A negative exponent takes
-  the rounded reciprocal first: `2.0 ^ -3` gives `0.125`. For a `Float`
-  exponent use `Float.power(4f64, ~exponent = 0.5f64)`.
+  the rounded reciprocal first: `2.0 ^ -3` gives `0.125`.
+- With a `Float` base, `^` uses the full `Int` exponent. For a `Float`
+  exponent use [`Float.power(4f64, ~exponent = 0.5f64)`](library/Float.md#power).
+  Both round the power of the stored values once to the nearest `Float`,
+  ties to even. For `x = 1.01f64`, `x ^ 3` gives `1.0303010000000001f64`,
+  while `x * x * x` rounds twice and gives `1.030301f64`.
 
 ### Bitwise
 

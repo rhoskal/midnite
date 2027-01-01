@@ -4,7 +4,7 @@ Binary64 arithmetic, mathematical functions and conversions.
 
 Write `f64` on a literal, as in `1.34f64`. Use `Float.close?` when
 comparing approximations. Angles are in radians. The last digits of
-trigonometric functions, exponentials and logarithms can vary by platform.
+trigonometric functions, `exp` and logarithms can vary by platform.
 
 `Float.to_int` and `Float.to_dec` return `None` if the value cannot be
 preserved. `round`, `floor`, `ceiling` and `truncate` stop the program
@@ -30,7 +30,7 @@ if the result is not a finite number in the `Int` range.
 - `nan`: Not a number. Use `Float.nan?` to test for it, not `==`.
 - `nan?`: Whether the value is `NaN`.
 - `pi`: The nearest `Float` to the ratio of a circle's circumference to its diameter.
-- `power`: A floating-point power, including fractional exponents. For an integer exponent use `^` instead. A zero exponent or a base of one gives one, even if the other input is `NaN`. A base of `-1` with either infinite exponent also gives one.
+- `power`: Raise `base` to a `Float` exponent. The power of the stored values rounds once to the nearest `Float`, ties to even. For an `Int` exponent use `^` instead: converting a large count to `Float` can change the answer.
 - `round`: The nearest `Int`. Halves go away from zero.
 - `sin`: The sine of an angle in radians.
 - `sqrt`: The square root, keeping the sign of zero. A negative input gives `NaN`.
@@ -300,10 +300,13 @@ Float.pi > 3.14f64
 fun power(base : Float, ~exponent : Float) : Float
 ```
 
-A floating-point power, including fractional exponents. For an integer
-exponent use `^` instead. A zero exponent or a base of one gives one,
-even if the other input is `NaN`. A base of `-1` with either infinite
-exponent also gives one.
+Raise `base` to a `Float` exponent. The power of the stored values rounds
+once to the nearest `Float`, ties to even. For an `Int` exponent use `^`
+instead: converting a large count to `Float` can change the answer.
+
+A zero exponent or a base of one gives one, even if the other input is
+`NaN`. A base of `-1` with either infinite exponent also gives one. A
+finite base below zero with a fractional exponent gives `NaN`.
 
 ```
 Float.power(4.0f64, ~exponent = 0.5f64) == 2.0f64

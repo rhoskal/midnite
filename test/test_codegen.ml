@@ -1817,7 +1817,7 @@ main = [later(3)]|});
           test_case "negating a sum" `Quick
             (compiles_to "-(1.0 + 2.0)" "-(1.0f64 + 2.0f64)");
           test_case "power is right-associative" `Quick
-            (compiles_to "$float_pow_int(2.0, $arithmetic_value($pow(3n, 2n)))"
+            (compiles_to "$float_power(2.0, $arithmetic_value($pow(3n, 2n)))"
                "2.0f64 ^ 3 ^ 2");
           test_case "a fractional exponent uses the Float power helper" `Quick
             (compiles_to "$float_power(4.0, 0.5)"
