@@ -222,7 +222,7 @@ let check_entries selection ~prepare_suite ~prepare_examples (targets, single) =
       true)
   in
   let compile ?source (suites, batches) path =
-    Cli.compile ?source path ~emit:(fun context ->
+    Cli.compile_with_interfaces ?source path ~emit:(fun context ->
         let program = context.program in
         let suites = add_suite selection prepare_suite suites program in
         let* batches =

@@ -67,7 +67,9 @@ let run file library output format : (unit, string) result =
                  file)
       in
       match
-        Cli.compile ~refuses ~emit:(documented Docs.Reference.of_program) file
+        Cli.compile_with_interfaces ~refuses
+          ~emit:(documented Docs.Reference.of_program)
+          file
       with
       | Error message -> Error message
       | Ok pages -> write ~title:"Modules" ~what:file pages)

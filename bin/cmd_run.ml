@@ -2,8 +2,7 @@ open Cmdliner
 
 let run file read write env listen args : (unit, string) result =
   let ( let* ) = Result.bind in
-  let emit (context : Semantics.Type_checker.context) =
-    let program = context.program in
+  let emit program =
     let* runnable = Javascript.Runner.generate_run program in
     let required =
       match program.action with Some action -> action.requires | None -> []

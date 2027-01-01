@@ -232,13 +232,19 @@ has to find the calls inside an argument or decide which one to run first.
 JavaScript still reads Core and `Control` directly, so we can compare the
 two routes.
 
-[Program](../lib/lowering/program.mli) puts the definitions together. For
-each file in dependency order, install the functions and evidence providers,
-then evaluate **every** top-level value once. A provider can belong to a
-module the caller never imported directly. Only the entry decides what to
-run after initialisation. The JavaScript generator shares this file assembly
-with the [Ordered interpreter](../test/ordered_eval.ml), not its lowering of
-function bodies.
+For a whole program, pass the result of `Type_checker.check_program` to
+[`Program.lower`](../lib/lowering/program.mli). For each file in dependency
+order, install the functions and evidence providers, then evaluate **every**
+top-level value once. A provider can belong to a module the caller never
+imported directly. Only the entry decides what to run after initialisation.
+The JavaScript generator shares `Program.assemble` with the
+[Ordered interpreter](../test/ordered_eval.ml), not its lowering of function
+bodies.
+
+[Documentation examples](language.md#running-the-examples) are additional
+clients. Use `Type_checker.check_with_interfaces` to keep the environment
+for checking them. Each checked client can then go through `Program.lower_file`
+without passing any inference state to the backend.
 
 ```sh
 dune exec test/core/calls.exe -- --ordered test/Language/Evaluation.nite piped
@@ -468,6 +474,10 @@ with [OCaml's managed stacks](https://arxiv.org/abs/2104.00250).
 A standalone program still needs an authority to grant access. Decide how
 it receives grants before porting [the managed host](../bin/request_host.ml);
 [requiring an operation isn't permission](decisions.md#managed-programs).
+Today the [JavaScript runner](../lib/backend/javascript/runner.mli) supplies
+handlers, while the [command](../bin/node.mli) owns the child process and
+its grants. Building an ES module does neither.
+
 Keep [server policy](../stdlib/Http.Server.nite), [exchange ownership](../lib/backend/javascript/serving.mjs)
 and [HTTP framing](../lib/backend/javascript/http1.mjs) separate. The [slot tests](../test/http.t/slots.mjs)
 ask when a slot can be reused, not which socket library to use. Resource

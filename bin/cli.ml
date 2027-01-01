@@ -168,7 +168,7 @@ let check_source ~source path =
   let emit (context : Type_checker.context) = Ok context.program.entry in
   compile_file ~source ~emit (tree_path ~testing:true path)
 
-let compile ?source ?runs ?refuses ~emit path =
+let compile_with_interfaces ?source ?runs ?refuses ~emit path =
   let path = tree_path ~testing:false path in
   match compile_file ?source ?runs ?refuses ~emit path with
   | Ok output -> Ok output
@@ -176,6 +176,10 @@ let compile ?source ?runs ?refuses ~emit path =
   | Error (Diagnostic { source; diagnostic }) ->
       report_with ~source diagnostic;
       Error (Printf.sprintf "could not compile %s" path)
+
+let compile ?runs ?refuses ~emit path =
+  compile_with_interfaces ?runs ?refuses path ~emit:(fun context ->
+      emit context.program)
 
 let source path =
   match Loader.standard_source ~library:Standard_library.modules path with
