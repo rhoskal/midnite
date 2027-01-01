@@ -260,6 +260,37 @@ type program = {
   eof : Location.t;
 }
 
+type definition =
+  | Type of type_decl
+  | Effect of effect_decl
+  | Capability of capability
+  | Implementation of implementation
+  | Foreign of foreign_decl
+  | Term of decl
+
+(* The parser preserves order within each kind. Merge those sorted runs,
+   keeping the original nodes for lookups in the checked file. *)
+let definitions (p : program) =
+  let location = function
+    | Type d -> d.location
+    | Effect d -> d.location
+    | Capability d -> d.location
+    | Implementation d -> d.location
+    | Foreign d -> d.location
+    | Term d -> d.location
+  in
+  let compare a b =
+    Int.compare (location a).span.start (location b).span.start
+  in
+  let add wrap xs rest = List.merge compare (List.map wrap xs) rest in
+  []
+  |> add (fun t -> Type t) p.types
+  |> add (fun e -> Effect e) p.effects
+  |> add (fun c -> Capability c) p.capabilities
+  |> add (fun i -> Implementation i) p.implementations
+  |> add (fun f -> Foreign f) p.foreign
+  |> add (fun d -> Term d) p.declarations
+
 let mk location node = { location; node }
 let unary_op_symbol op = match op with Negate -> "-" | Not -> "not"
 

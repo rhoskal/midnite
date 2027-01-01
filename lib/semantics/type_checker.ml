@@ -8577,29 +8577,31 @@ let check_file ?(runs = false) ?progress ~occurrences ~library
         (Printf.sprintf "`%s` does not expose its `main`"
            header.module_name.node)
   | _ -> ());
-  (* The names that the file declares, in source order: the foreign functions
-     are kept apart from the functions and the values until here. *)
+  let definitions = Ast.definitions program in
   let declared =
-    List.map
-      (fun (foreign : Ast.foreign_decl) ->
-        (foreign.location.span.start, foreign.name.node))
-      program.foreign
-    @ List.concat_map
-        (fun (group : Ast.effect_decl) ->
-          List.map
-            (fun (op : Ast.operation) -> (op.location.span.start, op.name.node))
-            group.operations)
-        program.effects
-    @ List.map
-        (fun (decl : Ast.capability) ->
-          (decl.member.location.span.start, decl.member.name.node))
-        program.capabilities
-    @ List.map
-        (fun (decl : Ast.decl) ->
-          (decl.location.span.start, (Ast.decl_name decl).node))
-        program.declarations
-    |> List.sort (fun (first, _) (second, _) -> compare first second)
-    |> List.map snd
+    let operation (op : Ast.operation) = op.name.node in
+    List.concat_map
+      (function
+        | Ast.Type _ | Implementation _ -> []
+        | Effect group -> List.map operation group.operations
+        | Capability c -> [ operation c.member ]
+        | Foreign f -> [ f.name.node ]
+        | Term d -> [ (Ast.decl_name d).node ])
+      definitions
+  in
+  let docs =
+    let doc name = function None -> [] | Some d -> [ (name, d) ] in
+    let operation (op : Ast.operation) = doc op.name.node op.doc in
+    List.concat_map
+      (function
+        | Ast.Type t -> doc t.name.node t.doc
+        | Effect g ->
+            doc g.name.node g.doc @ List.concat_map operation g.operations
+        | Capability c -> doc c.name.node c.doc @ operation c.member
+        | Implementation _ -> []
+        | Foreign f -> doc f.name.node f.doc
+        | Term d -> doc (Ast.decl_name d).node (Ast.decl_doc d))
+      definitions
   in
   let signatures, constraints, effect_bounds, pure =
     let include_if_any name parts rest =
@@ -8897,43 +8899,7 @@ let check_file ?(runs = false) ?progress ~occurrences ~library
         Option.map (fun (header : Ast.header) -> header.exposing) program.header;
       module_doc =
         Option.bind program.header (fun (header : Ast.header) -> header.doc);
-      docs =
-        (* Each with where its declaration starts, to put them in source
-           order. *)
-        List.map
-          (fun (decl : Ast.type_decl) ->
-            (decl.location.span.start, decl.name.node, decl.doc))
-          program.types
-        @ List.concat_map
-            (fun (group : Ast.effect_decl) ->
-              (group.location.span.start, group.name.node, group.doc)
-              :: List.map
-                   (fun (op : Ast.operation) ->
-                     (op.location.span.start, op.name.node, op.doc))
-                   group.operations)
-            program.effects
-        @ List.concat_map
-            (fun (decl : Ast.capability) ->
-              [
-                (decl.location.span.start, decl.name.node, decl.doc);
-                ( decl.member.location.span.start,
-                  decl.member.name.node,
-                  decl.member.doc );
-              ])
-            program.capabilities
-        @ List.map
-            (fun (foreign : Ast.foreign_decl) ->
-              (foreign.location.span.start, foreign.name.node, foreign.doc))
-            program.foreign
-        @ List.map
-            (fun (decl : Ast.decl) ->
-              ( decl.location.span.start,
-                (Ast.decl_name decl).node,
-                Ast.decl_doc decl ))
-            program.declarations
-        |> List.sort (fun (first, _, _) (second, _, _) -> compare first second)
-        |> List.filter_map (fun (_, name, doc) ->
-            Option.map (fun doc -> (name, doc)) doc);
+      docs;
       type_declarations;
       effect_declarations = program.effects;
       capabilities = program.capabilities;

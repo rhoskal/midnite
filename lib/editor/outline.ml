@@ -75,16 +75,17 @@ and helpers (expr : Ast.expr) =
 
 let of_program (program : Ast.program) =
   let header (h : Ast.header) = symbol Module h.module_name h.location in
-  let foreign (f : Ast.foreign_decl) = symbol Function f.name f.location in
-  let compare a b = Int.compare a.location.span.start b.location.span.start in
-  List.sort compare
-    (List.map header (Option.to_list program.header)
-    @ List.map type_decl program.types
-    @ List.map effect_group program.effects
-    @ List.map capability program.capabilities
-    @ List.map implementation program.implementations
-    @ List.map foreign program.foreign
-    @ List.map declaration program.declarations)
+  let definition (d : Ast.definition) =
+    match d with
+    | Type t -> type_decl t
+    | Effect e -> effect_group e
+    | Capability c -> capability c
+    | Implementation i -> implementation i
+    | Foreign f -> symbol Function f.name f.location
+    | Term d -> declaration d
+  in
+  List.map header (Option.to_list program.header)
+  @ List.map definition (Ast.definitions program)
 
 let parse ~filename source =
   Result.to_option
