@@ -115,7 +115,7 @@ let read_group jobs input =
 
 let run_group jobs =
   let checks = List.map (fun job -> job.checks) jobs in
-  let* status, (what, report) = Cli.run_checks checks (read_group jobs) in
+  let* status, (what, report) = Node.run_checks checks (read_group jobs) in
   match (status, report) with
   | 130, _ -> exit 130
   | 0, Some report -> Ok (report ())

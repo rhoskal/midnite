@@ -17,6 +17,7 @@
   main
   cli
   source_files
+  node
   request_host
   test_plan
   cmd_build

@@ -26,7 +26,7 @@ let run file read write env listen args : (unit, string) result =
   | Some message -> Error message
   | None -> (
       let* status =
-        Cli.run_node
+        Node.run
           ~allow_read:(inputs [ "File.Inspect"; "File.Read" ] read)
           ~allow_write:
             (inputs [ "File.Write"; "File.Create"; "File.Publish" ] write)
