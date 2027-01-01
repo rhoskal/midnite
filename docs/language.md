@@ -1423,13 +1423,16 @@ alone doesn't add the tables to the output.
 [`Json`](library/Json.md) and [`Json.Decode`](library/Json.Decode.md) are
 **experimental**. For a document of unknown shape, write `import Json`.
 `Json.parse(text)` gives a `Result<Json.Value, Json.Error>`. Objects keep
-member order and repeated names. Numbers keep their exact spelling, even
-outside the range of `Int`, `Dec` or `Float`. `Json.Decode.dec` requires an
-exact `Dec`; `Json.dec` writes its value, not the original spelling.
-`Json.Decode.float` rounds to a `Float` and rejects overflow. `Json.float`
-writes a finite value or gives `None` for infinities and `NaN`.
-Write compact JSON with `Json.to_string`
-or indent it with `Json.pretty(value, ~indent = 2)`.
+member order and repeated names. In `Json.Number(n)`, `n` is a `Json.Numeral`.
+`Json.spelling(n)` gives the exact text of the number, even outside the
+range of `Int`, `Dec` or `Float`. Equality compares spellings, so `1`,
+`1.0` and `1e0` are distinct.
+
+`Json.Decode.dec` requires an exact `Dec`; `Json.dec` writes its value,
+not the original spelling. `Json.Decode.float` rounds to a `Float` and
+rejects overflow. `Json.float` writes a finite value or gives `None` for
+infinities and `NaN`. Write compact JSON with `Json.to_string` or indent
+it with `Json.pretty(value, ~indent = 2)`.
 
 For a known shape, pass a reader to `Json.Decode.parse`. A reader is a
 pure function that takes a `Json.Value` and returns a `Result`. If you

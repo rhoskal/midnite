@@ -337,7 +337,9 @@ let test_labels () =
   let json = inspect "import Json as J\nmain = J.$" in
   check (option string) "constructor in the caller's vocabulary"
     (Some "Array(List<J.Value>)") (item "Array" json).detail;
-  excludes "Decimal" json;
+  check (option string) "public type of a JSON number"
+    (Some "Number(J.Numeral)") (item "Number" json).detail;
+  excludes "Numeral" json;
   let array =
     signature
       (inspect "import Json as J exposing (Value(..))\nmain = J.Array($")
