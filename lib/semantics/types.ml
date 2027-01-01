@@ -291,7 +291,7 @@ let outstanding ~requirements need ty =
     Ok (List.rev !pending)
   with Missing cause -> Error cause
 
-let unification ~commit ~requirements expected actual =
+let unification ~commit ?on_change ~requirements expected actual =
   (* Every change made so far, most recent first, with what it replaced. *)
   let trail = ref [] in
   let set variable state =
@@ -399,7 +399,23 @@ let unification ~commit ~requirements expected actual =
     try Ok (same expected actual) with Failed failure -> Error failure
   in
   if (not commit) || Result.is_error result then
-    List.iter (fun (variable, state) -> variable := state) !trail;
+    List.iter (fun (variable, state) -> variable := state) !trail
+  else
+    begin match on_change with
+    | None -> ()
+    | Some notify ->
+        (* A change of rank, needs or default scope alone doesn't affect
+           which unknown a read waits for. Only report committed changes. *)
+        List.iter
+          (fun (variable, before) ->
+            match (before, !variable) with
+            | Unsolved (l, p), Unsolved (r, q) when l = r && p.domain = q.domain
+              ->
+                ()
+            | Unsolved (_, p), _ -> notify p.number
+            | _ -> assert false)
+          !trail
+    end;
   result
 
 let unify = unification ~commit:true

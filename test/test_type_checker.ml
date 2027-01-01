@@ -1660,6 +1660,27 @@ let literal_branches pattern count =
   ^ String.concat "" (List.init count branch)
   ^ "| _ -> 0 end\nmain = 0"
 
+(* The entire chain waits for the enclosing function. Each read then
+   supplies the type of the next one. *)
+let deferred_fields count =
+  "type Cell = Cell(next : Cell)\nfun follow(cell) = let fun step() = cell"
+  ^ String.concat "" (List.init count (fun _ -> ".next"))
+  ^ " in step()\nmain = 0"
+
+(* Reading x0.next ties x1 to the outer function. That holds back x2,
+   then x3, and so on, in the opposite order to the reads. *)
+let backwards_fields count =
+  let param i = Printf.sprintf "x%d" (i + 1) in
+  let read i =
+    let n = count - i in
+    Printf.sprintf "v%d = if True then x%d else x%d.next\n" n n (n - 1)
+  in
+  "type Cell = Cell(next : Cell)\nfun follow(x0) = let\nfun step("
+  ^ String.concat ", " (List.init count param)
+  ^ ") = let\n"
+  ^ String.concat "" (List.init count read)
+  ^ "in 0\nin x0\nmain = 0"
+
 let many_bindings count declaration use =
   declaration ^ "\nfun big() = let\n"
   ^ String.concat ""
@@ -7661,6 +7682,26 @@ main = outer(Box(step = fn () -> 1))|}
               ^ "fun label(user) = if user.name == \"\" then False else \
                  user.active\n\
                  main = 1"));
+          test_case "the deciding read is checked before the ones it settles"
+            `Quick
+            (rejects
+               "3:27: the field `active` of `User` is a Bool, but it is used \
+                here as an Int"
+               (user_type ^ company_type
+              ^ "fun f(it) = [it.name + 1, it.active + 1]\nmain = 1"));
+          test_case "two fields share a type that a later read decides" `Quick
+            (has_signature "label" "fun label(pair : Duo<User>) : String"
+               (user_type ^ company_type
+              ^ "type Duo<a> = Duo(first : a, second : a)\n\
+                 fun label(pair) = let active = pair.first.active in \
+                 pair.second.name\n\
+                 main = 1"));
+          test_case "a field becomes a number through another field" `Quick
+            (rejects "4:41: this is an Int, not a record"
+               (user_type ^ company_type
+              ^ "type Duo<a> = Duo(first : a, second : a)\n\
+                 fun label(pair) = let name = pair.first.name in pair.second + 1\n\
+                 main = 1"));
           test_case "the type of the field is known from then on" `Quick
             (has_signature "total" "fun total(point : Point) : Float"
                (point_type ^ "fun total(point) = point.x + point.y\nmain = 1"));
@@ -7706,6 +7747,26 @@ main = outer(Box(step = fn () -> 1))|}
         ] );
       ( "a field whose value the declaration says",
         [
+          test_case "check known reads before the ones they settle" `Quick
+            (rejects "6:11: `Point` has no field named `bad`"
+               (point_type
+              ^ "fun known(p : Point) = p\n\
+                 fun f(a, b) =\n\
+                \  let\n\
+                \    x = a.x.one\n\
+                \    y = b.bad\n\
+                \  in [known(a), known(b)]\n\
+                 main = 1"));
+          test_case "report newly known reads in source order" `Quick
+            (rejects "5:13: this is a Float, not a record"
+               (point_type
+              ^ "fun known(p : Point) = p\n\
+                 fun f(a, b) =\n\
+                \  let\n\
+                \    x = a.x.one\n\
+                \    y = b.x.two\n\
+                \  in [known(a), known(b)]\n\
+                 main = 1"));
           test_case "a use after the dot" `Quick
             (has_signature "title" "fun title(company : Company) : String"
                (user_type ^ company_type
@@ -7965,6 +8026,10 @@ main = outer(Box(step = fn () -> 1))|}
         ] );
       ( "reading a field in a local function",
         [
+          test_case "a long chain of deferred reads" `Quick
+            (check_allocation_growth deferred_fields);
+          test_case "defer a chain of reads in reverse order" `Quick
+            (check_allocation_growth backwards_fields);
           test_case "a field of its own parameter" `Quick
             (has_signature "xs_of"
                "fun xs_of(points : List<Point>) : List<Float>"

@@ -233,12 +233,21 @@ val outstanding :
 (** The needs remaining on unsolved variables, or the first unmet prerequisite
     and the path to it. Does not solve any variables. *)
 
-val unify : requirements:requirements -> t -> t -> (unit, failure) result
+val unify :
+  ?on_change:(int -> unit) ->
+  requirements:requirements ->
+  t ->
+  t ->
+  (unit, failure) result
 (** [unify ~requirements expected actual] makes the two types the same by
     solving the unsolved variables in them. A variable is only solved as a type
     that meets all its needs, passing on the outstanding ones. When the two
     types cannot be made the same, every variable is left as it was before the
-    call, so both types can still be shown as they were. *)
+    call, so both types can still be shown as they were.
+
+    On success, [on_change] receives the original number of each variable
+    solved, linked to another, moved to an outer level or restricted in its
+    numeric domain. It may receive the same number more than once. *)
 
 val can_unify : requirements:requirements -> t -> t -> bool
 (** Whether {!unify} would succeed. Leaves both types unchanged even on success,

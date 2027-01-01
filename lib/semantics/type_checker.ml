@@ -324,6 +324,19 @@ type type_variable = {
           says to add a constraint. *)
 }
 
+(* A field read whose value had no known type at the dot. *)
+type field_read = {
+  whole : Location.t;  (** The read, [value.field]. *)
+  effects : Effects.scope;  (** Where the read was written. *)
+  modules : modules;
+  value : Ast.expr;
+  field : string Ast.located;
+  called_with : Ast.argument list;
+      (** Arguments to keep in a suggested module call, if any. *)
+  value_type : Types.t;
+  result : Types.t;  (** What stands for the type of the field until lookup. *)
+}
+
 (* What asks something of a type that was not known when it was checked. *)
 type asker =
   | Comparison of {
@@ -340,20 +353,7 @@ type asker =
           (** The type that stands in for each of its constrained type variables
               here, with the constraint. *)
     }
-  | Read of {
-      whole : Location.t;  (** The read, [value.field]. *)
-      effects : Effects.scope;  (** Where the read was written. *)
-      modules : modules;
-      value : Ast.expr;
-      field : string Ast.located;
-      called_with : Ast.argument list;
-          (** Arguments to keep in a suggested module call, if any. *)
-      value_type : Types.t;
-          (** The type of [value], which nothing had said at the dot. *)
-      result : Types.t;
-          (** What stands for the type of the field until the type that it is a
-              field of is known. *)
-    }
+  | Read of field_read
 
 (* An {!asker} that is waiting for the end of the declaration it is in. *)
 type waiting = {
@@ -2725,8 +2725,10 @@ let number_scope env ~group =
    either. [otherwise] reports a mismatch, which every place words in its own
    way. It is given a hint when the types differ only because of a constraint,
    and nothing otherwise. [at] is the expression whose type is [actual]. *)
-let unify_at env (at : Location.t) ~expected ~actual ~otherwise =
-  match Types.unify ~requirements:(requirements env) expected actual with
+let unify_at ?on_change env (at : Location.t) ~expected ~actual ~otherwise =
+  match
+    Types.unify ?on_change ~requirements:(requirements env) expected actual
+  with
   | Ok () -> Effects.fits env.effects at ~actual ~expected
   | Error Mismatch -> otherwise None
   | Error (Infinite (variable, ty)) -> infinite_type at variable ty
@@ -3074,7 +3076,7 @@ let method_argument ((name, named), ty) (arg : Ast.argument) =
 (* The type of the field that a dot reads in [value], whose type [ty] is known
    at least to its name. The place of the field goes to the backend. [level]
    is where the type variables of the field's type live, if it has any. *)
-let read_field env ~level ~called_with (value : Ast.expr)
+let read_field ?on_change env ~level ~called_with (value : Ast.expr)
     (field : string Ast.located) ty : Types.t =
   let it =
     match value.node with
@@ -3135,7 +3137,10 @@ let read_field env ~level ~called_with (value : Ast.expr)
                       "Type_checker: the type of a constructor is not a \
                        function"
               in
-              (match Types.unify ~requirements:(requirements env) result ty with
+              (match
+                 Types.unify ?on_change ~requirements:(requirements env) result
+                   ty
+               with
               | Ok () ->
                   Effects.fits env.effects field.location ~actual:ty
                     ~expected:result
@@ -3235,6 +3240,8 @@ let applied_to_unknowns env ~level name =
         (fun _ -> Types.fresh env.variables ~level)
         (Names.find name env.types).parameters )
 
+module Read_order = Map.Make (Int)
+
 (* Look again at the fields that were read from a value whose type was not
    known at the dot, now that the declarations called [owners] have been
    checked.
@@ -3246,166 +3253,181 @@ let applied_to_unknowns env ~level name =
    error, since nothing will ever say. A read of a value that belongs to a
    declaration further out keeps waiting, and the type of its field is not
    something a declaration in here can be generic in. *)
-let settle_reads env ~owners ~are_functions =
+let settle_reads env ~owners ~are_functions reads =
   let level = env.level + 1 in
-  let belongs_here ty =
+  let local_variable ty =
     match resolve ty with
-    | Variable { contents = Unsolved (own, _) } -> own > env.level
-    | _ -> false
+    | Variable { contents = Unsolved (own, p) } when own > env.level ->
+        Some p.number
+    | _ -> None
   in
-  let value_type (waiting : waiting) =
-    match waiting.asker with
-    | Read { value_type; _ } -> value_type
-    | Comparison _ | Use _ -> invalid_arg "Type_checker: not a read"
+  (* The type of [x.y] can settle [x.y.z]. Index the reads by the variable
+     they need, so solving it doesn't revisit unrelated reads.
+     Unifying two unknowns can change which variable a read waits for. *)
+  let blocked = Hashtbl.create 16 in
+  let waiting_on number =
+    Option.value ~default:[] (Hashtbl.find_opt blocked number)
   in
+  let ready = ref [] and outer = ref Read_order.empty in
+  let schedule ((index, read) as job) =
+    match resolve read.value_type with
+    | Variable { contents = Unsolved (own, { domain = Any; number; _ }) } ->
+        Hashtbl.replace blocked number (job :: waiting_on number);
+        if own <= env.level then outer := Read_order.add index read !outer
+    | _ -> ready := job :: !ready
+  in
+  let on_change number =
+    match waiting_on number with
+    | [] -> ()
+    | affected ->
+        Hashtbl.remove blocked number;
+        List.iter schedule affected
+  in
+  let jobs = List.mapi (fun i (read, _) -> (i, read)) reads in
+  List.iter schedule jobs;
+  ready := List.rev !ready;
   (* The type of the value is known: look the field up in it. *)
-  let look_up (waiting : waiting) =
-    match waiting.asker with
-    | Read
-        {
-          whole;
-          effects;
-          modules;
-          value;
-          field;
-          called_with;
-          value_type;
-          result;
-        } ->
-        let env = { env with effects; modules } in
-        let field_type =
-          read_field env ~level:(Effects.level effects) ~called_with value field
-            value_type
-        in
-        unify_at env whole ~expected:result ~actual:field_type
-          ~otherwise:(fun unmet ->
-            let a = describing [ field_type; result ] in
-            Diagnostics.fail whole ?hint:unmet
-              (Printf.sprintf
-                 "the field `%s` of `%s` is %s, but it is used here as %s"
-                 field.node
-                 (match resolve value_type with
-                 | Named (name, _) -> name
-                 | _ -> "this value")
-                 (a field_type) (a result)))
-    | Comparison _ | Use _ -> ()
+  let look_up
+      { whole; effects; modules; value; field; called_with; value_type; result }
+      =
+    let env = { env with effects; modules } in
+    let field_type =
+      read_field ~on_change env ~level:(Effects.level effects) ~called_with
+        value field value_type
+    in
+    unify_at ~on_change env whole ~expected:result ~actual:field_type
+      ~otherwise:(fun unmet ->
+        let a = describing [ field_type; result ] in
+        Diagnostics.fail whole ?hint:unmet
+          (Printf.sprintf
+             "the field `%s` of `%s` is %s, but it is used here as %s"
+             field.node
+             (match resolve value_type with
+             | Named (name, _) -> name
+             | _ -> "this value")
+             (a field_type) (a result)))
   in
-  let undecided (waiting : waiting) =
-    match waiting.asker with
-    | Read { whole; value; field; _ } -> (
-        let owner =
-          match
-            List.find_opt (fun name -> List.mem name owners) waiting.written_in
-          with
-          | Some owner -> owner
-          | None -> List.hd owners
-        in
-        let it =
-          match value.node with
-          | Var name -> Printf.sprintf "`%s`" name.node
-          | _ -> "this value"
-        in
-        let annotation record =
-          let here =
-            if are_functions then Printf.sprintf " in `%s`" owner else ""
-          in
-          let ty = with_ints (applied_to_unknowns env ~level record) in
-          let example =
-            match value.node with
-            | Var name -> Printf.sprintf "%s : %s" name.node ty
-            | _ -> Printf.sprintf "let item : %s = … in item.%s" ty field.node
-          in
-          Printf.sprintf "give %s a type%s, for example `%s`" it here example
-        in
-        match types_with_field env field.node with
-        | first :: _ as candidates ->
+  let undecided written_in { whole; value; field; _ } =
+    let owner =
+      match List.find_opt (fun name -> List.mem name owners) written_in with
+      | Some owner -> owner
+      | None -> List.hd owners
+    in
+    let it =
+      match value.node with
+      | Var name -> Printf.sprintf "`%s`" name.node
+      | _ -> "this value"
+    in
+    let annotation record =
+      let here =
+        if are_functions then Printf.sprintf " in `%s`" owner else ""
+      in
+      let ty = with_ints (applied_to_unknowns env ~level record) in
+      let example =
+        match value.node with
+        | Var name -> Printf.sprintf "%s : %s" name.node ty
+        | _ -> Printf.sprintf "let item : %s = … in item.%s" ty field.node
+      in
+      Printf.sprintf "give %s a type%s, for example `%s`" it here example
+    in
+    match types_with_field env field.node with
+    | first :: _ as candidates ->
+        Diagnostics.fail whole ~hint:(annotation first)
+          (Printf.sprintf "the `%s` field could belong to %s" field.node
+             (listed ~word:"or" candidates))
+    | [] -> (
+        match types_with_field ~qualified:true env field.node with
+        | first :: _ ->
             Diagnostics.fail whole ~hint:(annotation first)
-              (Printf.sprintf "the `%s` field could belong to %s" field.node
-                 (listed ~word:"or" candidates))
-        | [] -> (
-            match types_with_field ~qualified:true env field.node with
-            | first :: _ ->
-                Diagnostics.fail whole ~hint:(annotation first)
-                  (Printf.sprintf
-                     "Midnite can't tell the type of %s from the field `%s`" it
-                     field.node)
-            | [] ->
-                Diagnostics.fail whole
-                  ~hint:
-                    (if env.modules.example_of <> None then
-                       "check the spelling of the field name"
-                     else
-                       "check the spelling or import the record type with \
-                        `(..)`")
-                  (Printf.sprintf "no record in scope has a field named `%s`"
-                     field.node)))
-    | Comparison _ | Use _ -> ()
+              (Printf.sprintf
+                 "Midnite can't tell the type of %s from the field `%s`" it
+                 field.node)
+        | [] ->
+            Diagnostics.fail whole
+              ~hint:
+                (if env.modules.example_of <> None then
+                   "check the spelling of the field name"
+                 else "check the spelling or import the record type with `(..)`")
+              (Printf.sprintf "no record in scope has a field named `%s`"
+                 field.node))
   in
-  let is_known waiting = not (is_unknown (value_type waiting)) in
-  let rec rounds pending =
-    match List.partition is_known pending with
-    | (_ :: _ as known), unknown ->
-        List.iter look_up known;
-        rounds unknown
-    | [], _ -> (
-        (* What a declaration further out has yet to say, no declaration in
-           here is generic in. One read can be of what another one gives, so
-           this goes on until nothing changes. *)
-        let rec hold_back () =
-          let held =
-            List.filter
-              (fun (waiting : waiting) ->
-                match waiting.asker with
-                | Read { value_type; result; _ }
-                  when (not (belongs_here value_type))
-                       && List.exists belongs_here (Types.unsolved result) ->
-                    Types.hold
-                      ~default_at:(List.assoc env.level env.numbers.groups)
-                      ~level:env.level result;
-                    true
-                | _ -> false)
-              pending
-          in
-          if held <> [] then hold_back ()
-        in
-        hold_back ();
-        (* The first read that the name of its field settles. *)
-        let decided =
-          List.find_map
-            (fun (waiting : waiting) ->
-              match waiting.asker with
-              | Read { field; value_type; _ } when belongs_here value_type -> (
-                  match types_with_field env field.node with
-                  | [ only ] -> Some (waiting, field, value_type, only)
-                  | _ -> None)
-              | _ -> None)
-            pending
-        in
-        match decided with
-        | Some (waiting, field, value_type, type_name) ->
+  (* A read of an outer variable must hold its result back too. Moving
+     that result out can in turn affect other reads. Continue in source
+     order, returning to earlier reads only at the end of a pass. *)
+  let rec hold_from start =
+    if not (Read_order.is_empty !outer) then
+      match Read_order.find_first_opt (fun i -> i >= start) !outer with
+      | None -> hold_from 0
+      | Some (index, read) ->
+          outer := Read_order.remove index !outer;
+          if is_unknown read.value_type then begin
+            let moved =
+              List.filter_map local_variable (Types.unsolved read.result)
+            in
+            if moved <> [] then begin
+              Types.hold
+                ~default_at:(List.assoc env.level env.numbers.groups)
+                ~level:env.level read.result;
+              List.iter on_change moved
+            end
+          end;
+          hold_from (index + 1)
+  in
+  (* Process the reads known at the start of each round in source order,
+     even if one of them makes an earlier read ready. Only when none are
+     known may a unique field name decide the type. *)
+  let rec in_order = function
+    | (i, _) :: ((j, _) :: _ as rest) -> i < j && in_order rest
+    | _ -> true
+  in
+  let rec rounds candidates =
+    match !ready with
+    | [] ->
+        hold_from 0;
+        decide candidates
+    | known ->
+        ready := [];
+        (* Reads of the same variable usually arrive in order already. *)
+        let order (i, _) (j, _) = Int.compare i j in
+        let known = if in_order known then known else List.sort order known in
+        List.iter (fun (_, read) -> look_up read) known;
+        rounds candidates
+  (* A field name can't become unique later, nor can a variable move
+     inwards. Reads we pass over can still become ready through [on_change]. *)
+  and decide = function
+    | [] -> ()
+    | (index, ({ field; value_type; _ } as read)) :: rest
+      when Option.is_some (local_variable value_type) -> (
+        match types_with_field env field.node with
+        | [ type_name ] ->
             (* The only type with this field may lack a constraint already
                imposed on the value. That is not an ambiguous field. *)
-            unify_at env field.location ~expected:value_type
+            unify_at ~on_change env field.location ~expected:value_type
               ~actual:(applied_to_unknowns env ~level type_name)
               ~otherwise:(fun hint ->
                 Diagnostics.fail field.location ?hint
                   (Printf.sprintf
                      "only `%s` has a field named `%s`, but this must be %s"
                      type_name field.node (a value_type)));
-            look_up waiting;
-            rounds (List.filter (fun other -> other != waiting) pending)
-        | None -> pending)
+            (* This read decided the type. Look it up before the others. *)
+            ready := List.remove_assoc index !ready;
+            look_up read;
+            rounds rest
+        | _ -> decide rest)
+    | _ :: rest -> decide rest
   in
-  let is_read (waiting : waiting) =
-    match waiting.asker with Read _ -> true | Comparison _ | Use _ -> false
-  in
-  let left = rounds (List.filter is_read (List.rev !(env.waiting))) in
+  rounds jobs;
   List.iter
-    (fun waiting -> if belongs_here (value_type waiting) then undecided waiting)
-    left;
+    (fun (read, written_in) ->
+      if Option.is_some (local_variable read.value_type) then
+        undecided written_in read)
+    reads;
   env.waiting :=
     List.filter
-      (fun waiting -> (not (is_read waiting)) || List.memq waiting left)
+      (fun (waiting : waiting) ->
+        match waiting.asker with
+        | Read { value_type; _ } -> is_unknown value_type
+        | Comparison _ | Use _ -> true)
       !(env.waiting)
 
 (* Look again at what is waiting, now that the declarations called [owners]
@@ -3422,7 +3444,15 @@ let settle_reads env ~owners ~are_functions =
 let settle env ~settle_numbers ~owners ~left_open ~scopes ~are_functions =
   (* The fields first: what a read finds out is what a comparison of its
      result waits for. *)
-  settle_reads env ~owners ~are_functions;
+  let reads =
+    List.fold_left
+      (fun reads (waiting : waiting) ->
+        match waiting.asker with
+        | Read read -> (read, waiting.written_in) :: reads
+        | Comparison _ | Use _ -> reads)
+      [] !(env.waiting)
+  in
+  if reads <> [] then settle_reads env ~owners ~are_functions reads;
   let defaults = settle_numbers () in
   let belongs_here ty =
     match resolve ty with
