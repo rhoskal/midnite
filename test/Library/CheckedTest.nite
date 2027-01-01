@@ -1,13 +1,16 @@
 module Library.CheckedTest exposing
     ( common_factors
+    , decimal_sums
     , division
     , integer_limits
+    , integer_sums
     , magnitudes
     , mixed_steps
     , powers
     )
 
 import Checked
+import Support.Table as Table
 import Test
 
 
@@ -38,6 +41,36 @@ fun integer_limits() =
             , Err(Checked.Overflow)
             , Ok(low)
             ]
+    )
+
+
+fun integer_sums() =
+    Table.examples(
+        [ Pair([], Ok(0))
+        , Pair([high, low], Ok(-1))
+        , Pair([high, -1, 1], Ok(high))
+        , Pair([high, 1, -1], Err(Checked.Overflow))
+        , Pair([low, -1, 1], Err(Checked.Overflow))
+        ],
+        Checked.sum_int
+    )
+
+
+fun decimal_sums() =
+    let
+        largest = 170141183460469231731.687303715884105727
+        smallest = -170141183460469231731.687303715884105728
+        tick = 1.0e-18
+    in
+    Table.examples(
+        [ Pair([], Ok(0.0))
+        , Pair([0.1, 0.2], Ok(0.3))
+        , Pair([largest, smallest], Ok(-tick))
+        , Pair([largest, -tick, tick], Ok(largest))
+        , Pair([largest, tick, -tick], Err(Checked.Overflow))
+        , Pair([smallest, -tick, tick], Err(Checked.Overflow))
+        ],
+        Checked.sum_dec
     )
 
 

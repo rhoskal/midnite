@@ -1220,10 +1220,10 @@ let test_what_a_file_imports () =
       Some "Function";
       Some "Order";
       Some "Pair";
+      Some "Result";
       Some "List";
       Some "String";
       Some "Bytes";
-      Some "Result";
       Some "Unit";
     ]
     (names true);
@@ -2137,6 +2137,53 @@ main = 0|});
         [
           test_case "an annotation cannot change a decimal literal" `Quick
             (hints "write this Float as `1.5f64`" "main : Float = 1.5");
+          test_case "point at the decimal, not the Float on its right" `Quick
+            (rejects "2:8: `*` needs a Float on each side, but this is a Dec"
+               "x = 2f64\nmain = 0.5 * x");
+          test_case "a decimal literal on either side of a Float" `Quick
+            (fun () ->
+              List.iter
+                (fun expression ->
+                  hints "write this Float as `0.5f64`"
+                    ("x = 2f64\nmain = " ^ expression)
+                    ())
+                [
+                  "0.5 * x";
+                  "x * 0.5";
+                  "0.5 / Float.pi";
+                  "0.5 < x";
+                  "x == 0.5";
+                  "[0.5, x]";
+                  "[x, 0.5]";
+                  "[0, 0.5, x]";
+                  "if True then 0.5 else x";
+                  "if True then x else 0.5";
+                  "match True with | True -> 0.5 | False -> x end";
+                ]);
+          test_case "keep the sign when suggesting a Float literal" `Quick
+            (hints "write this Float as `-1.25f64`"
+               "fun scale(x : Float) = -1.25 - x\nmain = scale(3)");
+          test_case "the comparison keeps its left and right types" `Quick
+            (rejects
+               "2:8: `<` compares two values of the same type, but the left \
+                side is a Dec and the right side is a Float"
+               "x = 2f64\nmain = 0.5 < x");
+          test_case "the Float is the related element, not the error" `Quick
+            (rejects
+               ~related:("2:14", "x", "this element is a Float")
+               "2:9: the elements of a list must have the same type, but this \
+                one is a Dec"
+               "x = 2f64\nmain = [0.5, x]");
+          test_case "the earlier literal is still the then branch" `Quick
+            (rejects
+               ~related:("2:30", "x", "the `else` branch is a Float")
+               "2:21: both branches of an `if` must have the same type, but \
+                the `then` branch is a Dec"
+               "x = 2f64\nmain = if True then 0.5 else x");
+          test_case "the exponent doesn't share the type of the base" `Quick
+            (hints
+               "for a Float exponent, use `Float.power(base, ~exponent = …)`"
+               "x = 2f64\nmain = 0.5 ^ x");
           test_case "points to Int.to_dec" `Quick
             (hints "convert this Int with `Int.to_dec(…)`"
                "n = 2\nmain = 1.5 * n");
@@ -2704,6 +2751,9 @@ main = Http.parse_target(~method = Http.Get, ~path = "/health")|});
                  ("any?", "(List<a>, (a) uses e -> Bool) uses e -> Bool");
                  ("all?", "(List<a>, (a) uses e -> Bool) uses e -> Bool");
                  ("map", "(List<a>, (a) uses e -> b) uses e -> List<b>");
+                 ( "try_map",
+                   "(List<a>, (a) uses e -> Result<b, c>) uses e -> \
+                    Result<List<b>, c>" );
                  ("filter", "(List<a>, (a) uses e -> Bool) uses e -> List<a>");
                  ( "filter_map",
                    "(List<a>, (a) uses e -> Option<b>) uses e -> List<b>" );
@@ -8949,9 +8999,9 @@ main = outer(Box(step = fn () -> 1))|}
                 main = f(fn (x) -> x + 1)");
           test_case "branches of different types" `Quick
             (rejects
-               ~related:("1:38", "1.0", "this branch is a Dec")
-               "1:52: the branches of a `match` must have the same type, but \
-                this one is a Float"
+               ~related:("1:52", "1.5f64", "this branch is a Float")
+               "1:38: the branches of a `match` must have the same type, but \
+                this one is a Dec"
                "fun f(o) = match o with | Some(x) -> 1.0 | None -> 1.5f64 end\n\
                 main = 1");
           test_case "the second branch settled the first" `Quick
@@ -9400,9 +9450,9 @@ main = 0|});
           test_case "a branch of another type is reported before coverage"
             `Quick
             (rejects
-               ~related:("1:35", "1.0", "this branch is a Dec")
-               "1:49: the branches of a `match` must have the same type, but \
-                this one is a Float"
+               ~related:("1:49", "2.0f64", "this branch is a Float")
+               "1:35: the branches of a `match` must have the same type, but \
+                this one is a Dec"
                "fun f(b) = match b with | True -> 1.0 | True -> 2.0f64 end\n\
                 main = 1");
         ] );

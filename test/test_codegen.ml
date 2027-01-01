@@ -978,6 +978,7 @@ let test_examples_are_modules () =
       "midnite/Function.mjs";
       "midnite/Order.mjs";
       "midnite/Pair.mjs";
+      "midnite/Result.mjs";
       "midnite/List.mjs";
       "Geometry/Shape.mjs";
       "Bare.mjs";
@@ -5259,6 +5260,7 @@ export { main };
                  "midnite/Function.mjs";
                  "midnite/Order.mjs";
                  "midnite/Pair.mjs";
+                 "midnite/Result.mjs";
                  "midnite/List.mjs";
                  "entry";
                ]
@@ -5272,6 +5274,7 @@ export { main };
 import * as $Option from "./Option.mjs";
 import * as $Order from "./Order.mjs";
 import * as $Pair from "./Pair.mjs";
+import * as $Result from "./Result.mjs";
 |}
                    (List.assoc "midnite/List.mjs"
                       (modules [ ("main.nite", "main = List.length([1])") ]))));
@@ -5283,11 +5286,12 @@ import * as $Pair from "./Pair.mjs";
                      "export { sum as $generic$sum, product as \
                       $generic$product, empty$q, length, first, last, at, \
                       contains$q as $generic$contains$q, find, any$q, all$q, \
-                      map, filter, filter_map, partition, fold, minimum as \
-                      $generic$minimum, maximum as $generic$maximum, sort as \
-                      $generic$sort, sort_by as $generic$sort_by, reverse, \
-                      take, drop, flatten, zip, unzip, range, join, to_string, \
-                      $impl$1, $impl$2, $impl$3, $impl$4, $impl$5, $impl$6 };\n"
+                      map, try_map, filter, filter_map, partition, fold, \
+                      minimum as $generic$minimum, maximum as \
+                      $generic$maximum, sort as $generic$sort, sort_by as \
+                      $generic$sort_by, reverse, take, drop, flatten, zip, \
+                      unzip, range, join, to_string, $impl$1, $impl$2, \
+                      $impl$3, $impl$4, $impl$5, $impl$6 };\n"
                    (List.assoc "midnite/List.mjs"
                       (modules [ ("main.nite", "main = List.length([1])") ]))));
           test_case "a search in a String is a method of JavaScript's" `Quick
@@ -5335,6 +5339,7 @@ export { both, main };
                  "midnite/Function.mjs";
                  "midnite/Order.mjs";
                  "midnite/Pair.mjs";
+                 "midnite/Result.mjs";
                  "midnite/List.mjs";
                  "midnite/String.mjs";
                  "entry";

@@ -31,6 +31,8 @@ A failure in an argument is not caught by the call.
 - `round_dec`: Like `Dec.round`, but return the error instead of stopping.
 - `subtract_dec`: The exact difference, if it fits.
 - `subtract_int`: The integer difference. Only the difference must fit, not `-right`.
+- `sum_dec`: Add from left to right, starting at `0.0`. Stop at the first running total that overflows, even if a later amount would bring it back in range.
+- `sum_int`: Add from left to right, starting at `0`. Stop at the first running total that overflows, even if the final sum would fit.
 
 ## `Error`
 
@@ -282,4 +284,34 @@ The integer difference. Only the difference must fit, not `-right`.
 
 ```
 Checked.subtract_int(-1, -9223372036854775808) == Ok(9223372036854775807)
+```
+
+## `sum_dec`
+
+```midnite
+fun sum_dec(list : List<Dec>) : Result<Dec, Error>
+```
+
+Add from left to right, starting at `0.0`. Stop at the first running
+total that overflows, even if a later amount would bring it back in range.
+
+```
+Checked.sum_dec([]) == Ok(0.0)
+Checked.sum_dec([19.90, 2.50, -1]) == Ok(21.40)
+Checked.sum_dec([1.0e20, 1.0e20, -1.0e20]) == Err(Checked.Overflow)
+```
+
+## `sum_int`
+
+```midnite
+fun sum_int(list : List<Int>) : Result<Int, Error>
+```
+
+Add from left to right, starting at `0`. Stop at the first running
+total that overflows, even if the final sum would fit.
+
+```
+Checked.sum_int([]) == Ok(0)
+Checked.sum_int([45, 30, 15]) == Ok(90)
+Checked.sum_int([9223372036854775807, 1, -1]) == Err(Checked.Overflow)
 ```

@@ -2128,6 +2128,25 @@ let quotes_hint (expr : Ast.expr) ~expected ~actual =
   | String text, Char, String -> Some (between_single_quotes text)
   | _ -> None
 
+(* A decimal beside a Float may just be missing its suffix. It can be
+   the earlier expression, even though the later one revealed the mismatch. *)
+let float_literal_hint (expr : Ast.expr) ~expected ~actual =
+  let suggest sign n =
+    Some
+      (Printf.sprintf "write this Float as `%s%sf64`" sign (Decimal.to_string n))
+  in
+  match (resolve expected, resolve actual, expr.node) with
+  | Float, Dec, Dec n -> suggest "" n
+  | Float, Dec, Unary (Negate, { node = Dec n; _ }) when n <> Decimal.min_value
+    ->
+      suggest "-" n
+  | _ -> None
+
+(* When two expressions must agree, prefer adding a missing suffix to the
+   first over converting the second. Never change the order of inference. *)
+let prefer_first first ~expected ~actual =
+  Option.is_some (float_literal_hint first ~expected:actual ~actual:expected)
+
 (* How to convert [expr] explicitly when a related type is needed. *)
 let conversion_hint (expr : Ast.expr) ~expected ~actual =
   match (preview expected, preview actual) with
@@ -2165,14 +2184,12 @@ let conversion_hint (expr : Ast.expr) ~expected ~actual =
              doesn't fit exactly, or read the original digits with \
              `String.to_dec(…)`")
   | Float, Int -> Some "convert this Int with `Int.to_float(…)`"
-  | Float, Dec -> (
-      match expr.node with
-      | Dec n ->
-          Some
-            (Printf.sprintf "write this Float as `%sf64`" (Decimal.to_string n))
-      | Unary (Negate, { node = Dec _; _ }) ->
-          Some "write `f64` after the digits for a Float, as in `-1.5f64`"
-      | _ -> Some "use `Dec.to_float(…)` to approximate this Dec as a Float")
+  | Float, Dec ->
+      first_hint
+        [
+          float_literal_hint expr ~expected ~actual;
+          Some "use `Dec.to_float(…)` to approximate this Dec as a Float";
+        ]
   | Int, Dec -> (
       match expr.node with
       | Binary (Div, _, _) ->
@@ -2422,6 +2439,7 @@ let mismatch_hint env (expr : Ast.expr) unmet ~expected ~actual =
   first_hint
     [
       quotes_hint expr ~expected ~actual;
+      float_literal_hint expr ~expected ~actual;
       unapplied_hint expr ~expected ~actual;
       joined_hint expr ~expected ~actual;
       unmet;
@@ -2724,22 +2742,32 @@ let joined env at actual =
 (* Only point to a branch or list element whose type was known before it
    met the others. In [[], [1], ["a"]] it is [1], not the empty list. Keep
    its own type: the common type can have different invocation requirements. *)
-type alternatives = { common : Types.t; known : (Location.t * Types.t) option }
+type alternatives = { common : Types.t; known : (Ast.expr * Types.t) option }
 
-let known_result at ty =
-  if Types.fully_known ~defaults:true ty then Some (at, ty) else None
+let known_result expr ty =
+  if Types.fully_known ~defaults:true ty then Some (expr, ty) else None
 
-let first_result env at actual =
-  { common = joined env at actual; known = known_result at actual }
+let first_result env (expr : Ast.expr) actual =
+  { common = joined env expr.location actual; known = known_result expr actual }
 
 let check_result env kind earlier (expr : Ast.expr) actual =
   let expected = earlier.common in
   let next =
     match earlier.known with
+    | None -> { earlier with known = known_result expr actual }
+    | Some _ when Types.numeric_default expected <> None && resolve actual = Dec
+      ->
+        (* In [0, 0.5, x], it is 0.5, not 0, that chose Dec. *)
+        { earlier with known = Some (expr, actual) }
     | Some _ -> earlier
-    | None -> { earlier with known = known_result expr.location actual }
   in
   unify_at env expr.location ~expected ~actual ~otherwise:(fun unmet ->
+      let here, other, expected, actual =
+        match earlier.known with
+        | Some (first, ty) when prefer_first first ~expected ~actual ->
+            (first, Some (expr, actual), actual, ty)
+        | known -> (expr, known, expected, actual)
+      in
       let what, previous, current =
         match kind with
         | `If ->
@@ -2749,22 +2777,26 @@ let check_result env kind earlier (expr : Ast.expr) actual =
         | `Match -> ("the branches of a `match`", "this branch", "this one")
         | `List -> ("the elements of a list", "this element", "this one")
       in
+      let previous, current =
+        if kind = `If && here != expr then (current, previous)
+        else (previous, current)
+      in
       let a = describing [ expected; actual ] in
       let current = Printf.sprintf "%s is %s" current (a actual) in
       let related, conflict =
-        match earlier.known with
-        | Some (at, ty) ->
+        match other with
+        | Some (there, ty) ->
             let label = Printf.sprintf "%s is %s" previous (a ty) in
-            ([ Diagnostics.related at label ], current)
+            ([ Diagnostics.related there.location label ], current)
         | None -> ([], Printf.sprintf "%s, not %s" current (a expected))
       in
-      Diagnostics.fail expr.location ~related
+      Diagnostics.fail here.location ~related
         ?hint:
           (first_hint
              [
-               (if kind = `List then conversion_hint expr ~expected ~actual
+               (if kind = `List then conversion_hint here ~expected ~actual
                 else None);
-               mismatch_hint env expr unmet ~expected ~actual;
+               mismatch_hint env here unmet ~expected ~actual;
              ])
         (Printf.sprintf "%s must have the same type, but %s" what conflict));
   next
@@ -4722,7 +4754,7 @@ and infer_node ?expected ~called_with (env : env) original (expr : Ast.expr) :
                "the condition of an `if` must be a Bool, but this is %s"
                (a condition_type)));
       let first =
-        first_result env then_branch.location (infer ?expected env then_branch)
+        first_result env then_branch (infer ?expected env then_branch)
       in
       let actual = infer ?expected env else_branch in
       (check_result env `If first else_branch actual).common
@@ -4745,7 +4777,7 @@ and infer_list ?expected env (elements : Ast.expr list) : Types.t =
         | Some (Named ("List", [ element ])) -> Some element
         | _ -> None
       in
-      let first = first_result env first.location (infer ?expected env first) in
+      let first = first_result env first (infer ?expected env first) in
       let result =
         List.fold_left
           (fun earlier element ->
@@ -4766,7 +4798,7 @@ and infer_match ?expected env keyword (subject : Ast.expr)
         let env = check_pattern ~subject env branch.pattern matched in
         let actual = infer ?expected env branch.body in
         match earlier with
-        | None -> Some (first_result env branch.body.location actual)
+        | None -> Some (first_result env branch.body actual)
         | Some earlier ->
             Some (check_result env `Match earlier branch.body actual))
       None branches
@@ -4888,6 +4920,11 @@ and infer_binary env (whole : Ast.expr) op (left : Ast.expr) (right : Ast.expr)
   let type_of (operand : Ast.expr) =
     Result.to_option (Diagnostics.catch (fun () -> infer env operand))
   in
+  let mismatch operand ~expected ~actual =
+    if operand == right && prefer_first left ~expected ~actual then
+      (left, actual, expected)
+    else (operand, expected, actual)
+  in
   match rule_of op with
   | (Fixed _ | Arithmetic) as rule ->
       let expected, result =
@@ -4902,6 +4939,9 @@ and infer_binary env (whole : Ast.expr) op (left : Ast.expr) (right : Ast.expr)
       let check_operand ~beside expected (operand : Ast.expr) =
         let actual = infer env operand in
         unify_at env operand.location ~expected ~actual ~otherwise:(fun unmet ->
+            let operand, expected, actual =
+              mismatch operand ~expected ~actual
+            in
             Diagnostics.fail operand.location
               ?hint:
                 (first_hint
@@ -5037,11 +5077,15 @@ and infer_binary env (whole : Ast.expr) op (left : Ast.expr) (right : Ast.expr)
       unify_at env right.location ~expected:compared ~actual:right_type
         ~otherwise:(fun unmet ->
           let a = describing [ left_type; right_type ] in
-          Diagnostics.fail right.location
+          let operand, expected, actual =
+            mismatch right ~expected:left_type ~actual:right_type
+          in
+          Diagnostics.fail operand.location
             ?hint:
               (first_hint
                  [
                    unmet;
+                   float_literal_hint operand ~expected ~actual;
                    quotes_hint right ~expected:left_type ~actual:right_type;
                    quotes_hint left ~expected:right_type ~actual:left_type;
                  ])

@@ -7,14 +7,14 @@ Pass the list first, as in `List.map(numbers, double)` or
 both ends: `List.range(~from = 1, ~through = 5)`. No function here is
 bounded by the stack, so each can work on a list of any length.
 
-A function applied to the elements is called once per element, from
-first to last. `List.find` and `List.any?` stop at the first `True`,
-and `List.all?` at the first `False`.
+A function applied to the elements is called once per visited element,
+from first to last. `List.find` and `List.any?` stop at the first `True`,
+`List.all?` at the first `False`, and `List.try_map` at the first `Err`.
 
 - `Multiplicative`: A type whose values can be multiplied together. `Int`, `Dec` and `Float` each start with their own one and multiply from left to right.
 - `product`: The product of the elements. Every intermediate `Int` or `Dec` must fit, even if a later element is zero. Round each `Dec` multiplication.
 - `Summable`: A type whose values can be totalled. `Int`, `Dec` and `Float` each start with their own zero and add from left to right.
-- `sum`: The total of the elements. Every intermediate `Int` or `Dec` must fit, even if the final total would be in range.
+- `sum`: The total of the elements. Every intermediate `Int` or `Dec` must fit, even if the final total would be in range. For overflow as a value, use `Checked.sum_int` or `Checked.sum_dec`.
 - `all?`: Whether `f` is `True` for every element of the list.
 - `any?`: Whether `f` is `True` for an element of the list.
 - `at`: The element at a position, counted from 0, or `None` when the list has no such position.
@@ -40,6 +40,7 @@ and `List.all?` at the first `False`.
 - `sort_by`: The elements in ascending order of the keys that `f` gives them. Call `f` once per element, from first to last. Keep the original order among keys that tie, and put any `NaN` keys last.
 - `take`: The first `count` elements, or the whole list when it has no more.
 - `to_string`: The `String` of the characters of a list, in order.
+- `try_map`: Apply `f` from first to last. Return `Ok` with the values in input order, or stop at the first `Err` and return it unchanged. An empty list gives `Ok([])`. To keep a `Result` for every element, use `List.map`.
 - `unzip`: The first parts of the pairs and their second parts, as a pair of lists, each in the same order.
 - `zip`: The first elements of the two lists as a pair, then the second ones, and so on to the end of the shorter list.
 
@@ -114,7 +115,8 @@ fun sum(list : List<a>) : a where a : Summable
 ```
 
 The total of the elements. Every intermediate `Int` or `Dec` must
-fit, even if the final total would be in range.
+fit, even if the final total would be in range. For overflow as a
+value, use `Checked.sum_int` or `Checked.sum_dec`.
 
 ```
 List.sum([2 ^ 53, 1]) > 2 ^ 53
@@ -458,6 +460,22 @@ The `String` of the characters of a list, in order.
 ```
 List.to_string(['h', 'i']) == "hi"
 List.to_string([]) == ""
+```
+
+## `try_map`
+
+```midnite
+fun try_map(list : List<a>, f : (a) uses e -> Result<b, error>) uses e : Result<List<b>, error>
+```
+
+Apply `f` from first to last. Return `Ok` with the values in input
+order, or stop at the first `Err` and return it unchanged. An empty
+list gives `Ok([])`. To keep a `Result` for every element, use `List.map`.
+
+```
+List.try_map([4, 3], fn (n) -> Checked.divide_int(12, n)) == Ok([3, 4])
+List.try_map([4, 0, 3], fn (n) -> Checked.divide_int(12, n))
+  == Err(Checked.DivisionByZero)
 ```
 
 ## `unzip`

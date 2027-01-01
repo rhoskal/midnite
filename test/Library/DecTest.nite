@@ -193,8 +193,12 @@ fun posting() =
             Dec.round(n, ~places = 2, ~mode = Dec.TiesToEven)
     in
     Test.equal(
-        [cents(3.09 / 1.20), cents(3.09 * (1 / 1.20)), cents(1.010000000000000001 / 2)],
-        ~expected = [2.58, 2.57, 0.50]
+        [ cents(3.09 / 1.20)
+        , cents(3.09 * (1 / 1.20))
+        , cents(1.010000000000000001 / 2)
+        , cents(0.500000000000000001 * 0.01)
+        ],
+        ~expected = [2.58, 2.57, 0.50, 0.00]
     )
 
 

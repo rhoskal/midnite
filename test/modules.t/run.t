@@ -288,6 +288,7 @@ directory goes back up for what it imports.
   nested_out/midnite/Option.mjs
   nested_out/midnite/Order.mjs
   nested_out/midnite/Pair.mjs
+  nested_out/midnite/Result.mjs
   $ node --input-type=module -e '
   > import { main } from "./nested_out/app.mjs";
   > import { volume, Cube } from "./nested_out/Geometry/Solid/Cube.mjs";

@@ -14,6 +14,7 @@ module Library.CollectionsTest exposing
     , remove_nan
     , signed_zero_and_nan
     , sort_visits_in_input_order
+    , try_map_visits_until_error
     , update_missing
     , update_present
     , values_in_key_order
@@ -32,8 +33,7 @@ effect Trace =
 end
 
 
-# Suspend in each callback. The order of visits is still the input order,
-# not the order in which a sort compares keys.
+# Suspend at each visit and record the callback order.
 fun traced(job) =
     let
         fun run() =
@@ -75,6 +75,23 @@ fun filter_map_visits_in_input_order() =
     in
     traced(fn () -> List.filter_map(numbers, even))
     |> Test.equal(~expected = Pair([2, 4], numbers))
+
+
+fun try_map_visits_until_error() =
+    let
+        fun odd_text(n) =
+            if key(n) == 0 then
+                Err(n)
+            else
+                Ok(Int.to_string(n))
+    in
+    Table.examples(
+        [ Pair([], Pair(Ok([]), []))
+        , Pair([5, 1, 3], Pair(Ok(["5", "1", "3"]), [5, 1, 3]))
+        , Pair(numbers, Pair(Err(2), [5, 2]))
+        ],
+        fn (xs) -> traced(fn () -> List.try_map(xs, odd_text))
+    )
 
 
 fun update(name) =

@@ -5,9 +5,9 @@
 ## both ends: `List.range(~from = 1, ~through = 5)`. No function here is
 ## bounded by the stack, so each can work on a list of any length.
 ##
-## A function applied to the elements is called once per element, from
-## first to last. `List.find` and `List.any?` stop at the first `True`,
-## and `List.all?` at the first `False`.
+## A function applied to the elements is called once per visited element,
+## from first to last. `List.find` and `List.any?` stop at the first `True`,
+## `List.all?` at the first `False`, and `List.try_map` at the first `Err`.
 module List exposing
     ( Multiplicative(..)
     , Summable(..)
@@ -36,6 +36,7 @@ module List exposing
     , sort_by
     , take
     , to_string
+    , try_map
     , unzip
     , zip
     )
@@ -45,6 +46,7 @@ import Function
 import Option exposing (Option(..))
 import Order
 import Pair exposing (Pair(..))
+import Result exposing (Result(..))
 
 
 # Every function here that walks a list calls itself as the last thing it
@@ -201,6 +203,33 @@ fun map_onto(list : List<a>, f : (a) uses e -> b, ~mapped : List<b>) uses e : Li
     end
 
 
+## Apply `f` from first to last. Return `Ok` with the values in input
+## order, or stop at the first `Err` and return it unchanged. An empty
+## list gives `Ok([])`. To keep a `Result` for every element, use `List.map`.
+##
+## ```
+## List.try_map([4, 3], fn (n) -> Checked.divide_int(12, n)) == Ok([3, 4])
+## List.try_map([4, 0, 3], fn (n) -> Checked.divide_int(12, n))
+##   == Err(Checked.DivisionByZero)
+## ```
+fun try_map(
+    list : List<a>,
+    f : (a) uses e -> Result<b, error>
+) uses e : Result<List<b>, error> =
+    let
+        fun collect(items, ~mapped) =
+            match items with
+            | [] -> Ok(reverse(mapped))
+            | head :: tail ->
+                let
+                    Ok(value) <- f(head)
+                in
+                collect(tail, ~mapped = value :: mapped)
+            end
+    in
+    collect(list, ~mapped = [])
+
+
 ## The elements that `f` is `True` for, in the same order.
 ##
 ## ```
@@ -304,7 +333,8 @@ fun fold(list : List<a>, f : (b, a) uses e -> b, ~initial : b) uses e : b =
 ## ```
 constraint Summable<a> =
     ## The total of the elements. Every intermediate `Int` or `Dec` must
-    ## fit, even if the final total would be in range.
+    ## fit, even if the final total would be in range. For overflow as a
+    ## value, use `Checked.sum_int` or `Checked.sum_dec`.
     ##
     ## ```
     ## List.sum([2 ^ 53, 1]) > 2 ^ 53

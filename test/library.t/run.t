@@ -361,11 +361,13 @@ modules used only by other library functions.
   lists/midnite/Option.mjs
   lists/midnite/Order.mjs
   lists/midnite/Pair.mjs
+  lists/midnite/Result.mjs
   strings/midnite/Function.mjs
   strings/midnite/List.mjs
   strings/midnite/Option.mjs
   strings/midnite/Order.mjs
   strings/midnite/Pair.mjs
+  strings/midnite/Result.mjs
   strings/midnite/String.mjs
   strings/strings.mjs
 

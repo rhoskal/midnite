@@ -439,6 +439,11 @@ To round to cents, use [`Dec.round`](library/Dec.md). For example,
 away from zero. `Dec.Floor` rounds down, `Dec.Ceiling` up and `Dec.Truncate`
 towards zero.
 
+`Dec.round` rounds the value it receives. For example,
+`0.500000000000000001 * 0.01` is just over half a cent in exact arithmetic,
+but the multiplication rounds it to `0.005`. Rounding that to cents with
+`Dec.TiesToEven` gives `0.00`, not `0.01`.
+
 To handle overflow or division by zero as a `Result`, `import Checked`
 and use [`Checked.multiply_dec`](library/Checked.md), `Checked.divide_dec`
 and the other `_dec` functions. The suffix chooses the type even with
@@ -581,9 +586,18 @@ list alone doesn't say which zero or one to use. Give the result a type,
 as in `total : Dec = List.sum([])`. Implementing `List.Summable` for your
 own type gives it `List.sum`, not `+` or `List.product`.
 
+To handle overflow, `import Checked` and use `Checked.sum_int` or
+`Checked.sum_dec`. Both stop at the first overflowing addition. For example,
+`Checked.sum_int([9223372036854775807, 1, -1])` gives `Err(Checked.Overflow)`.
+
 `List.filter_map(["2", "?", "1"], String.to_int)` gives `[2, 1]`, skipping
-`None`s. `List.sort` puts elements in ascending order and `List.sort_by`
-sorts by a key computed once per element, from first to last. Both keep
+`None`s. For a function that returns a `Result`, use `List.map` to keep
+all the results or [`List.try_map`](library/List.md#try_map) to stop at the
+first `Err`. If every call succeeds, `List.try_map` gives `Ok` with the
+values in input order.
+
+`List.sort` puts elements in ascending order and `List.sort_by` sorts by
+a key computed once per element, from first to last. Both keep
 input order on ties and put any `NaN`s last. `List.minimum` and `List.maximum`
 use the same order, keep the first of any ties and give `None` for an empty
 list. For distinct elements, use a [set](#sets-and-maps).

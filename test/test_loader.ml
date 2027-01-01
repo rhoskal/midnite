@@ -147,10 +147,10 @@ let test_library_comes_first () =
       "midnite/Function.nite=Function";
       "midnite/Order.nite=Order";
       "midnite/Pair.nite=Pair";
+      "midnite/Result.nite=Result";
       "midnite/List.nite=List";
       "midnite/String.nite=String";
       "midnite/Bytes.nite=Bytes";
-      "midnite/Result.nite=Result";
       "midnite/Unit.nite=Unit";
       "Shape.nite=Shape";
       "main.nite";
@@ -237,6 +237,7 @@ let test_library_files_import_what_they_say () =
                 "Option (Option(..))";
                 "Order";
                 "Pair (Pair(..))";
+                "Result (Result(..))";
               ]
           | Some "String" -> [ "Char"; "List"; "Option (Option(..))" ]
           | Some ("Int" | "Dec" | "Float" | "Order" | "Bytes") ->

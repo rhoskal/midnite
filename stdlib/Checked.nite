@@ -29,6 +29,8 @@ module Checked exposing
     , round_dec
     , subtract_dec
     , subtract_int
+    , sum_dec
+    , sum_int
     )
 
 import Dec
@@ -55,6 +57,33 @@ type Error =
 ## Checked.add_dec(0.1, 0.2) == Ok(0.3)
 ## ```
 foreign fun add_dec(left : Dec, right : Dec) : Result<Dec, Error>
+
+
+fun sum_from(
+    list : List<a>,
+    add : (a, a) -> Result<a, Error>,
+    ~total : a
+) : Result<a, Error> =
+    match list with
+    | [] -> Ok(total)
+    | head :: tail ->
+        let
+            Ok(next) <- add(total, head)
+        in
+        sum_from(tail, add, ~total = next)
+    end
+
+
+## Add from left to right, starting at `0.0`. Stop at the first running
+## total that overflows, even if a later amount would bring it back in range.
+##
+## ```
+## Checked.sum_dec([]) == Ok(0.0)
+## Checked.sum_dec([19.90, 2.50, -1]) == Ok(21.40)
+## Checked.sum_dec([1.0e20, 1.0e20, -1.0e20]) == Err(Checked.Overflow)
+## ```
+fun sum_dec(list : List<Dec>) : Result<Dec, Error> =
+    sum_from(list, add_dec, ~total = 0.0)
 
 
 ## The exact difference, if it fits.
@@ -132,6 +161,18 @@ foreign fun round_dec(n : Dec, ~places : Int, ~mode : Dec.Rounding) : Result<Dec
 ## Checked.add_int(9223372036854775807, 1) == Err(Checked.Overflow)
 ## ```
 foreign fun add_int(left : Int, right : Int) : Result<Int, Error>
+
+
+## Add from left to right, starting at `0`. Stop at the first running
+## total that overflows, even if the final sum would fit.
+##
+## ```
+## Checked.sum_int([]) == Ok(0)
+## Checked.sum_int([45, 30, 15]) == Ok(90)
+## Checked.sum_int([9223372036854775807, 1, -1]) == Err(Checked.Overflow)
+## ```
+fun sum_int(list : List<Int>) : Result<Int, Error> =
+    sum_from(list, add_int, ~total = 0)
 
 
 ## The integer difference. Only the difference must fit, not `-right`.
