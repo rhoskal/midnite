@@ -355,7 +355,8 @@ does above, but its entire definition can't be an `fn`. Use `fun` instead.
 | Type | Examples |
 |---|---|
 | `Int` | `42`, `-7`, `1_000_000`, `0b101`, `0o17`, `0x1F` |
-| `Float` | `3.14`, `-1.5`, `1_000.5`, `1.0e-3` |
+| `Dec` | `3.14`, `-1.5`, `1_000.5`, `1.0e-3` |
+| `Float` | `3.14f64`, `-0.0f64`, `2f64`, `1.0e-3f64` |
 | `Bool` | `True`, `False` |
 | `String` | `"hello"`, `""`, `"a\nb"` |
 | `Char` | `'a'`, `'\n'`, `'\u{1F600}'` |
@@ -364,41 +365,129 @@ does above, but its entire definition can't be an `fn`. Use `fun` instead.
 
 ### Numbers
 
+A whole number defaults to `Int`. A point means `Dec`. Write `f64` to
+choose `Float`, a binary64 approximation. `0.1 + 0.2 == 0.3` is `True`;
+`0.1f64 + 0.2f64 == 0.3f64` is `False`.
+
+```midnite
+quantity = 3
+
+
+unit_price = 19.99
+
+
+fun subtotal(price : Dec, count : Int) : Dec =
+    price * Int.to_dec(count)
+
+
+main = subtotal(unit_price, quantity) == 59.97
+```
+
+A whole **literal** can take its type from its expression: `unit_price * 3`
+works, as do `3 * unit_price` and `rate : Dec = 1`. A value already has one
+type. `unit_price * quantity` needs [`Int.to_dec`](library/Int.md), which
+is exact. A decimal literal never becomes a `Float` by context, even in
+`x : Float = 1.5`.
+
+A later call can't change the type of a calculation completed in an earlier
+definition. `fun double(x) = x + x` takes and returns an `Int`; annotate `x`
+or the result to choose a different type. A local calculation can still
+share the type of an enclosing parameter: in
+`fun next(x) : Dec = let n = x + 1 in n`, both `x` and `n` are `Dec`s.
+
 An `Int` is a signed 64-bit integer from `-9223372036854775808` to
 `9223372036854775807`. **Every intermediate answer must fit.**
 `9223372036854775807 + 1 - 1` [stops](#failures-at-run-time) at the addition.
 Integers never wrap or silently lose precision: `2 ^ 53 + 1 == 2 ^ 53` is
-`False`.
+`False`. To handle failures as values, `import Checked` and use the functions
+ending in `_int`: [`Checked.add_int(9223372036854775807, 1)`](library/Checked.md)
+gives `Err(Checked.Overflow)`. `Checked.divide_int` and `Checked.remainder_int`
+follow the same rules as `div` and `mod`.
 
 - The prefixes `0b`, `0o` and `0x` are lowercase. Hexadecimal digits can
   use either case. `010` is ten. `_` can separate digits in any base.
   Bases affect spelling only: `0xFF` and `255` match the same value.
+  The `f64` suffix works only in base ten. In `0x1Ff64` all five digits
+  are hexadecimal. Write `0x1F_f64` to make that clear, or `31f64` for
+  the `Float` value of `0x1F`.
+- Unsuffixed whole literals must fit in `Int`. Write a point for a larger
+  decimal, as in `9223372036854775808.0`.
 - The minimum works in every base, including `-0x8000_0000_0000_0000`.
   Its positive magnitude is valid only as the entire operand of prefix `-`
   or after `-` in a pattern. `- 9_223_372_036_854_775_808` works;
   `0 - 9223372036854775808` and `-(9223372036854775808)` don't.
   Write `(-9223372036854775808) ^ 0` for `1`: without the parentheses the
   positive base would have to fit first.
-- `Float` literals need digits on both sides of the point. An optional
-  lowercase `e` takes an optional `-` and decimal digits, with no `+` or
-  underscores in the exponent. Write `1.0e3`, not `1e3`. Literals round to
-  the nearest representable number; overflow to infinity and rounding a
-  nonzero literal to zero are errors.
+- A point needs digits on both sides. After the fraction, a lowercase `e`
+  takes an optional `-` and decimal digits, with no `+` or underscores.
+  Write `1.0e3` or `1.0e3f64`, not `1e3`.
 
-`Int` and `Float` never mix implicitly. [`Int.to_float`](library/Int.md)
-can lose precision. To convert back, choose [`Float.round`](library/Float.md)
-(halves away from zero), `floor`, `ceiling` or `truncate`. The rounded
-result must fit. On JavaScript the largest `Int` rounds to 2^63 as a
-`Float`, so it won't convert back.
+A `Dec` is a signed 128-bit count of steps of `0.000000000000000001`, from
+`-170141183460469231731.687303715884105728` to
+`170141183460469231731.687303715884105727`. Input must fit **exactly**:
+`1.0e-18` fits; `1.0e-19` doesn't. `19.90` and `19.9` are the same value.
+`Dec.to_string` writes `"19.9"`, and `"19.0"` for a whole `19`.
+
+Each `Dec` addition, subtraction and negation is exact. Multiplication and
+division round once to 18 places, nearest with ties to even. `1.0 / 3 * 3`
+is `0.999999999999999999`. A tiny product can round to zero. Each rounded
+result must fit, even if the next operation would bring it back in range.
+
+To round to cents, use [`Dec.round`](library/Dec.md). For example,
+`Dec.round(3.09 / 1.20, ~places = 2, ~mode = Dec.TiesToEven)` gives `2.58`.
+`Dec.TiesAwayFromZero` also rounds to the nearest value but breaks ties
+away from zero. `Dec.Floor` rounds down, `Dec.Ceiling` up and `Dec.Truncate`
+towards zero.
+
+`Dec.round` rounds the value it receives. For example,
+`0.500000000000000001 * 0.01` is just over half a cent in exact arithmetic,
+but the multiplication rounds it to `0.005`. Rounding that to cents with
+`Dec.TiesToEven` gives `0.00`, not `0.01`.
+
+To handle overflow or division by zero as a `Result`, `import Checked`
+and use [`Checked.multiply_dec`](library/Checked.md), `Checked.divide_dec`
+and the other `_dec` functions. The suffix chooses the type even with
+whole literals: `Checked.add_dec(1, 2)` gives `Ok(3.0)` and
+`Checked.add_int(1, 2)` gives `Ok(3)`. Neither catches a failure in an argument.
+
+`Dec.to_int` accepts only whole results in the `Int` range, without
+rounding: `Dec.to_int(19.90 * 100)` gives `Some(1990)`.
+
+A whole literal without `f64` must fit **exactly**, even as a `Float`.
+For example, `x : Float = 9007199254740993` is an error, but
+`9007199254740994` fits. Write `9007199254740993f64` to accept rounding
+to `9007199254740992`. This check is on the literal, not on subsequent
+`Float` arithmetic.
+
+A literal with `f64` rounds to the nearest representable number; overflow
+to infinity and rounding a nonzero literal to zero are errors.
+[`Int.to_float`](library/Int.md) and [`Dec.to_float`](library/Dec.md) can
+lose precision. [`Float.to_int` and `Float.to_dec`](library/Float.md) give
+`None` if the stored binary value doesn't fit **exactly**. For example,
+`Float.to_dec(0.125f64)` gives `Some(0.125)`, but `Float.to_dec(0.1f64)`
+gives `None`. The largest `Int` rounds to 2^63 as a `Float`, so it won't
+convert back either.
+
+To round a `Float` to an `Int`, choose `Float.round` (halves away from
+zero), `floor`, `ceiling` or `truncate`. The rounded result must fit.
+`Float.to_string` keeps the sign of zero: `Float.to_string(-0f64)` gives
+`"-0.0"`.
+
+Use `Float.finite?` to reject infinities and `NaN`. For approximate answers
+such as `Float.sin(Float.pi / 6)`, choose an absolute tolerance in the same
+units: `Float.close?(answer, 0.5f64, ~within = 1.0e-15f64)`. Angles are in
+radians.
 
 ### Reading a number
 
 Source literals and numbers in text have different rules.
-[`String.to_int` and `String.to_float`](library/String.md) read the whole
-text and return an `Option`. Neither skips whitespace or accepts `_`.
-`String.to_int` reads decimal only. `String.to_float` also accepts `"1"`,
-`"1e3"` and `"1E+3"`. Out-of-range integers, infinite results, `"Infinity"`
-and `"NaN"` give `None`. A very small number in text can round to zero.
+[`String.to_int`, `String.to_dec` and `String.to_float`](library/String.md)
+read the whole text and return an `Option`. None skips whitespace or accepts
+`_` or a suffix. `String.to_int` reads base ten only. Both `String.to_dec`
+and `String.to_float` accept `"1"`, `"1e3"` and `"1E+3"`. Out-of-range
+integers, inexact or out-of-range decimals, infinite results, `"Infinity"`
+and `"NaN"` give `None`. A very small number read as a `Float` can round
+to zero.
 
 ### Strings
 
@@ -489,17 +578,35 @@ copies the left list, so repeatedly appending to a growing list is costly.
 Use [`List.at`](library/List.md) for a zero-based position and `List.range`
 for a range including both ends. There is no indexing syntax.
 
+`List.sum` starts at zero and `List.product` at one. The
+[`List.Summable` and `List.Multiplicative`](library/List.md) implementations
+for `Int`, `Dec` and `Float` work from left to right. Every intermediate
+`Int` or `Dec` must fit, even in a product that ends with zero. An empty
+list alone doesn't say which zero or one to use. Give the result a type,
+as in `total : Dec = List.sum([])`. Implementing `List.Summable` for your
+own type gives it `List.sum`, not `+` or `List.product`.
+
+To handle overflow, `import Checked` and use `Checked.sum_int` or
+`Checked.sum_dec`. Both stop at the first overflowing addition. For example,
+`Checked.sum_int([9223372036854775807, 1, -1])` gives `Err(Checked.Overflow)`.
+
 `List.filter_map(["2", "?", "1"], String.to_int)` gives `[2, 1]`, skipping
-`None`s. `List.sort` puts elements in ascending order and `List.sort_by`
-sorts by a key computed once per element, from first to last. Both keep
-input order on ties and put any `NaN`s last. For distinct elements, use
-a [set](#sets-and-maps).
+`None`s. For a function that returns a `Result`, use `List.map` to keep
+all the results or [`List.try_map`](library/List.md#try_map) to stop at the
+first `Err`. If every call succeeds, `List.try_map` gives `Ok` with the
+values in input order.
+
+`List.sort` puts elements in ascending order and `List.sort_by` sorts by
+a key computed once per element, from first to last. Both keep
+input order on ties and put any `NaN`s last. `List.minimum` and `List.maximum`
+use the same order, keep the first of any ties and give `None` for an empty
+list. For distinct elements, use a [set](#sets-and-maps).
 
 ## Operators
 
 Loosest binding first. Operators on a row bind equally and group from the
-left unless noted. Plain arithmetic is for `Int`, dotted arithmetic for
-`Float`. There is no plain `/`.
+left unless noted. Addition, subtraction and multiplication take two
+numbers of the same type. Unary `-` works on all three number types.
 
 | Operators | Meaning |
 |---|---|
@@ -510,21 +617,32 @@ left unless noted. Plain arithmetic is for `Int`, dotted arithmetic for
 | `\|>` | Pipe a value into a call |
 | `::` `++` | Prepend, append lists; group right together |
 | `<>` | Join strings; groups right |
-| `+` `-` `+.` `-.` | Add, subtract |
-| `*` `div` `mod` `*.` `/.` | Multiply, divide, take a remainder |
-| `-` `-.` | Prefix negation |
-| `^` `^.` | Power; groups right |
+| `+` `-` | Add, subtract |
+| `*` `/` `div` `mod` | Multiply, divide, take a remainder |
+| `-` | Prefix negation |
+| `^` | Power with an `Int` exponent; groups right |
 | `f(…)` `value.field` | Call, read a field |
 
 `if`, `let` and `fn` extend as far right as possible. `if c then x else y + 1`
 adds only in the `else` branch. `match` and `handle` stop at `end`.
 
-- `div` rounds down. A nonzero `mod` has the divisor's sign: `-7 div 2`
+- `/` divides two `Dec`s or two `Float`s. `7 / 2` defaults to `3.5` as a
+  `Dec`; `7f64 / 2` is a `Float`.
+- For `Int`s, `div` rounds down. A nonzero `mod` has the divisor's sign: `-7 div 2`
   is `-4` and `-7 mod 2` is `1`. For the smallest `Int`, `div -1`
   overflows but `mod -1` gives `0`.
-- `-1.5` negates a `Float` literal. Otherwise use `-.` for a `Float`, as
-  in `-.x`. Powers bind more tightly: `-2 ^ 2` is `-4`, `(-2) ^ 2` is `4`.
+- Powers bind more tightly than negation: `-2 ^ 2` is `-4`, `(-2) ^ 2` is `4`.
   `(-2) ^ 63` gives the smallest `Int`; `-2 ^ 63` overflows. `0 ^ 0` is `1`.
+  A negative exponent doesn't change the base's type: `2 ^ -3` stops with
+  an error because the base defaults to `Int`.
+  For a `Dec`, `^` squares repeatedly from the low bit of the exponent,
+  rounding and checking each multiplication. A negative exponent takes
+  the rounded reciprocal first: `2.0 ^ -3` gives `0.125`.
+- With a `Float` base, `^` uses the full `Int` exponent. For a `Float`
+  exponent use [`Float.power(4f64, ~exponent = 0.5f64)`](library/Float.md#power).
+  Both round the power of the stored values once to the nearest `Float`,
+  ties to even. For `x = 1.01f64`, `x ^ 3` gives `1.0303010000000001f64`,
+  while `x * x * x` rounds twice and gives `1.030301f64`.
 
 ### Bitwise
 
@@ -564,7 +682,7 @@ only if comparing the fields needs it. In `type Marked<p, a> = Here(a) |
 More(Marked<List<p>, a>)`, `a` needs `Eq` but `p` doesn't: no constructor
 stores a value of type `p`.
 
-`<`, `<=`, `>` and `>=` need `Comparable`. `Int`, `Float`, `Char` and
+`<`, `<=`, `>` and `>=` need `Comparable`. `Int`, `Dec`, `Float`, `Char` and
 `String` have built-in orders. Characters compare by scalar value. Strings
 compare at the first different character, with a proper prefix first. This
 isn't dictionary order: `"Z" < "a"` is `True`. A declared type can have
@@ -574,7 +692,9 @@ All four operators give `False` if either `Float` is `NaN`. For the order
 used by sorting, maps and sets, `import Order` and write
 [`Order.compare(x, y)`](library/Order.md). The result is
 `Order.Less`, `Order.Equal` or `Order.Greater`. `NaN`s come last and tie
-with one another.
+with one another. `Order.min`, `Order.max` and `Order.clamp` use that same
+order. `Order.clamp(12, ~low = 0, ~high = 10)` gives `Some(10)`; reversed
+bounds give `None`.
 
 ### The pipe operator
 
@@ -706,7 +826,7 @@ parentheses group them.
 
 | Pattern | Matches |
 |---|---|
-| `-1`, `True`, `'a'`, `"yes"` | That exact value. No `Float` patterns or ranges. |
+| `-1`, `True`, `'a'`, `"yes"` | That exact value. No `Dec` or `Float` patterns or ranges. |
 | `Some(Pair(x, _))` | A `Some` holding a pair; binds the first part |
 | `[]`, `[x, y]` | Exactly zero or two elements |
 | `x :: y :: rest` | At least two elements; `rest` is the remaining list |
@@ -1062,8 +1182,8 @@ module Geometry.Shape exposing
 
 
 type Shape =
-    | Square(Float)
-    | Rectangle(Float, Float)
+    | Square(Dec)
+    | Rectangle(Dec, Dec)
 
 
 ## The area of a shape.
@@ -1073,8 +1193,8 @@ type Shape =
 ## ```
 fun area(shape) =
     match shape with
-    | Square(side) -> side *. side
-    | Rectangle(width, height) -> width *. height
+    | Square(side) -> side * side
+    | Rectangle(width, height) -> width * height
     end
 ````
 
@@ -1175,7 +1295,7 @@ are in `Bytes`. The signature shows exactly which
 
 ### Names in scope without an import
 
-- `Int`, `Float`, `String`, `Char`, `Bytes`, `List` and `Bool` (with `True`
+- `Int`, `Dec`, `Float`, `String`, `Char`, `Bytes`, `List` and `Bool` (with `True`
   and `False`) are built in. All but `Bool` have [library modules](library/index.md).
 - [`Option<a>`](library/Option.md) gives `Some(value)` or `None`.
   [`Result<value, error>`](library/Result.md) gives `Ok(value)` or `Err(error)`.
@@ -1303,9 +1423,16 @@ alone doesn't add the tables to the output.
 [`Json`](library/Json.md) and [`Json.Decode`](library/Json.Decode.md) are
 **experimental**. For a document of unknown shape, write `import Json`.
 `Json.parse(text)` gives a `Result<Json.Value, Json.Error>`. Objects keep
-member order and repeated names. Numbers keep their exact spelling, even
-outside the range of `Int` or `Float`. Write compact JSON with `Json.to_string`
-or indent it with `Json.pretty(value, ~indent = 2)`.
+member order and repeated names. In `Json.Number(n)`, `n` is a `Json.Numeral`.
+`Json.spelling(n)` gives the exact text of the number, even outside the
+range of `Int`, `Dec` or `Float`. Equality compares spellings, so `1`,
+`1.0` and `1e0` are distinct.
+
+`Json.Decode.dec` requires an exact `Dec`; `Json.dec` writes its value,
+not the original spelling. `Json.Decode.float` rounds to a `Float` and
+rejects overflow. `Json.float` writes a finite value or gives `None` for
+infinities and `NaN`. Write compact JSON with `Json.to_string` or indent
+it with `Json.pretty(value, ~indent = 2)`.
 
 For a known shape, pass a reader to `Json.Decode.parse`. A reader is a
 pure function that takes a `Json.Value` and returns a `Result`. If you
@@ -2206,18 +2333,25 @@ before any examples.
 
 Unlike `None` or `Err`, these stop the program. A handler can't catch them:
 
-- integer overflow, including negating the smallest `Int`;
-- `div` or `mod` by zero, or `^` with a negative exponent;
+- `Int` or `Dec` overflow, including negating the smallest value;
+- `div` or `mod` by zero, or an `Int` base with a negative exponent;
+- decimal division by zero, including `0.0` to a negative power;
+- `Dec.round` with `places` outside `0` through `18`;
 - a shift count outside `0` through `63`;
-- conversion to `Int` of a non-finite `Float` or a result outside the range.
+- rounding a non-finite `Float` or rounding a `Float` outside the `Int` range
+  with `Float.round`, `Float.floor`, `Float.ceiling` or `Float.truncate`.
 
 The first such failure in [evaluation order](#evaluation-order) stops the
 expression, even if its value is unused. `let unused = 1 div 0 in 2 ^ -1`
 fails at the division. The power never runs. This rule doesn't order
 separate jobs or skip [cleanup](#waiting-and-cancellation).
 
-Floating-point arithmetic itself doesn't trap: `1.0 /. 0.0` is `Infinity`
-and `0.0 /. 0.0` is `NaN`. A program can also exhaust memory, the stack or
+`midnite run` reports the source position of a failing `Int` or `Dec`
+operator, bit shift or rounding function. `midnite build` keeps the same
+checks but doesn't embed source paths.
+
+Floating-point arithmetic itself doesn't trap: `1.0f64 / 0` is `Infinity`
+and `0.0f64 / 0` is `NaN`. A program can also exhaust memory, the stack or
 the backend's maximum length for a `String` or `Bytes` value.
 
 ## JavaScript output
@@ -2238,6 +2372,7 @@ passed.
 | Midnite | JavaScript caller |
 |---|---|
 | `Int` | In-range `bigint`, even for small integers, arguments inside data and callback results |
+| `Dec` | Signed 128-bit `bigint` counting units of 10⁻¹⁸: `1250000000000000000n` for `1.25` |
 | `Float`, `Char` | `number` (a Unicode scalar number for `Char`) |
 | `Bool`, `String` | Boolean, string of whole Unicode characters |
 | `Bytes` | Opaque value. Pass it between Midnite functions from the same build; use `Bytes` in Midnite to construct or inspect it. |
@@ -2269,4 +2404,4 @@ use `midnite run` to supply the standard command-line host.
 - JavaScript limits string size in UTF-16 units, about 536 million on
   Node.js 24. Midnite still measures positions in characters. A printed
   `Float` can use JavaScript exponent notation like `1e+21`; in source
-  write `1.0e21`.
+  write `1.0e21f64`.

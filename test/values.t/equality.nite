@@ -4,13 +4,13 @@ type Answers = Answers(Bool, Bool, Bool, Bool, Bool)
 
 fun same(a : Option<Shape>, b : Option<Shape>) : Bool = a == b
 
-not_a_number = 0.0 /. 0.0
+not_a_number = 0.0f64 / 0.0f64
 
 main =
   Answers(
-    same(Some(Circle(1.0)), Some(Circle(1.0))),
-    same(Some(Circle(1.0)), Some(Circle(2.0))),
-    same(None, Some(Circle(1.0))),
-    Circle(1.0) /= Rectangle(1.0, 1.0),
+    same(Some(Circle(1.0f64)), Some(Circle(1.0f64))),
+    same(Some(Circle(1.0f64)), Some(Circle(2.0f64))),
+    same(None, Some(Circle(1.0f64))),
+    Circle(1.0f64) /= Rectangle(1.0f64, 1.0f64),
     Circle(not_a_number) == Circle(not_a_number)
   )

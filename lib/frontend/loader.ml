@@ -34,6 +34,7 @@ let rec tree directory =
 let reserved =
   [
     "Int";
+    "Dec";
     "Float";
     "String";
     "Bool";
@@ -45,6 +46,7 @@ let reserved =
     "Pair";
     "Unit";
     "Bitwise";
+    "Checked";
     "Cli";
     "Clock";
     "Console";
@@ -70,6 +72,7 @@ let reserved =
 let defaults =
   [
     ("Int", []);
+    ("Dec", []);
     ("Float", []);
     ("String", []);
     ("Char", []);

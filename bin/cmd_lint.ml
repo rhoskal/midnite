@@ -12,7 +12,7 @@ let check path original =
       let text = Diagnostics.render_with ~source diagnostic in
       [ { location = diagnostic.location; rule = None; text } ]
   | Ok file ->
-      Lint.check file
+      Lint.check ~source file
       |> List.map (fun ({ rule; diagnostic } : Lint.finding) ->
           let label = "lint[" ^ Lint.id rule ^ "]" in
           let text = Diagnostics.render ~label ~source diagnostic in

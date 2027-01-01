@@ -130,11 +130,12 @@
     fields in order, delegating the last field to a loop even across different
     providers.
 
-    [<], [<=], [>] and [>=] are JavaScript's own on two [Int]s, two [Float]s or
-    two [Char]s. Two [String]s go through a helper that orders by characters,
-    not JavaScript's UTF-16 units. Other comparisons use the supplied three-way
-    comparison once, keeping the left operand first even at [>]. As for known
-    [Float]s, the operators all give [False] when either operand is a [NaN].
+    [<], [<=], [>] and [>=] are JavaScript's own on two [Int]s, two [Dec]s, two
+    [Float]s or two [Char]s. Two [String]s go through a helper that orders by
+    characters, not JavaScript's UTF-16 units. Other comparisons use the
+    supplied three-way comparison once, keeping the left operand first even at
+    [>]. As for known [Float]s, the operators all give [False] when either
+    operand is a [NaN].
 
     A pipe is the call it stands for: [value |> f(a)] compiles to what
     [f(value, a)] does, and it is a call wherever the rest of this says one.
@@ -154,16 +155,17 @@
     needs no stack proportional to their number.
 
     An [Int] is a JavaScript [bigint], including in the arguments and results of
-    exported functions. A [Float] is a JavaScript [number]. Every arithmetic
-    operation on [Int]s whose answer might not fit in 64 signed bits checks it
-    before returning. [div] rounds down, unlike JavaScript's division, and [mod]
-    gives the corresponding remainder. The functions of [Bitwise] use the
-    operators on [bigint]s. Shifts check the count before moving the bits, and
-    only a shift can discard bits to leave a signed 64-bit result. These checks
-    and the conversions from [Float] to [Int] call the helpers in {!Runtime},
-    and each module starts with the ones it uses. Nothing compares a value by
-    identity, so two modules with a copy of a helper each agree on every value
-    they exchange. *)
+    exported functions. A [Dec] is a [bigint] scaled by 10⁻¹⁸, with a signed
+    128-bit range checked after rounding each operation. A [Float] is a
+    JavaScript [number]. Every arithmetic operation on [Int]s whose answer might
+    not fit in 64 signed bits checks it before returning. [div] rounds down,
+    unlike JavaScript's division, and [mod] gives the corresponding remainder.
+    The functions of [Bitwise] use the operators on [bigint]s. Shifts check the
+    count before moving the bits, and only a shift can discard bits to leave a
+    signed 64-bit result. These checks and the conversions from [Float] to [Int]
+    call the helpers in {!Runtime}, and each module starts with the ones it
+    uses. Nothing compares a value by identity, so two modules with a copy of a
+    helper each agree on every value they exchange. *)
 
 open Common
 open Semantics
@@ -214,7 +216,9 @@ val generate_run :
     library that the runner needs. It imports the ES module of the entry from
     the file called [entry] in its own directory, and that module has to export
     [main], as {!Semantics.Type_checker.check_program} makes sure of when it is
-    asked to. {!launcher} is what runs it.
+    asked to. {!launcher} is what runs it. This compilation includes source
+    positions for arithmetic failures; {!generate_program} omits them so
+    exported JavaScript modules don't embed the project's paths.
 
     For an action identified by the type checker, the runner calls [Cli.run]
     once with an outermost handler for the required groups. A group that the
@@ -228,11 +232,11 @@ val generate_run :
     A [main] that is a [String] is printed as the text it is. Any other value is
     printed the way the entry would write it, such as [Some(Shape.Circle(1.0))]
     or [["a", "b"]]: a [String] inside it has its quotes and escapes, a [Char]
-    has them wherever it is, a [Float] is written the way [Float.to_string]
-    writes it, and a function is printed as [<function>]. A [Bytes] value shows
-    its length and a short hexadecimal preview. A value of a type whose
-    constructors the entry cannot name is printed all the same, with the module
-    of each constructor in front of it.
+    has them wherever it is, [Dec] and [Float] use their [to_string] functions,
+    and a function is printed as [<function>]. A [Bytes] value shows its length
+    and a short hexadecimal preview. A value of a type whose constructors the
+    entry cannot name is printed all the same, with the module of each
+    constructor in front of it.
 
     The runner is a module of its own. It shares no scope with the program, so a
     program is free to define [console] or [process]. *)

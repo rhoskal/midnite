@@ -2,20 +2,16 @@ open Common
 
 type 'a located = { location : Location.t; node : 'a }
 type doc = { lines : string located list; location : Location.t }
-type unary_op = Negate | NegateFloat | Not
+type unary_op = Negate | Not
 
 type binary_op =
   | Add
   | Sub
   | Mul
   | Div
+  | IntDiv
   | Mod
-  | AddFloat
-  | SubFloat
-  | MulFloat
-  | DivFloat
   | Pow
-  | PowFloat
   | Eq
   | NotEq
   | Lt
@@ -67,6 +63,7 @@ and pattern_argument =
 
 type expr_node =
   | Int of int64
+  | Dec of Decimal.t
   | Float of float
   | String of string
   | Char of Uchar.t
@@ -243,23 +240,17 @@ type program = {
 }
 
 let mk location node = { location; node }
-
-let unary_op_symbol op =
-  match op with Negate -> "-" | NegateFloat -> "-." | Not -> "not"
+let unary_op_symbol op = match op with Negate -> "-" | Not -> "not"
 
 let binary_op_symbol op =
   match op with
   | Add -> "+"
   | Sub -> "-"
   | Mul -> "*"
-  | Div -> "div"
+  | Div -> "/"
+  | IntDiv -> "div"
   | Mod -> "mod"
-  | AddFloat -> "+."
-  | SubFloat -> "-."
-  | MulFloat -> "*."
-  | DivFloat -> "/."
   | Pow -> "^"
-  | PowFloat -> "^."
   | Eq -> "=="
   | NotEq -> "/="
   | Lt -> "<"
@@ -316,8 +307,8 @@ let field_names (constructor : constructor_decl) =
 
 let children (expr : expr) : expr list =
   match expr.node with
-  | Int _ | Float _ | String _ | Char _ | Var _ | Constructor _ | QualifiedVar _
-  | QualifiedConstructor _ ->
+  | Int _ | Dec _ | Float _ | String _ | Char _ | Var _ | Constructor _
+  | QualifiedVar _ | QualifiedConstructor _ ->
       []
   | List elements -> elements
   | Unary (_, operand) -> [ operand ]

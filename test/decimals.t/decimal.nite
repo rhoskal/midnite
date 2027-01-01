@@ -1,0 +1,116 @@
+import Checked
+
+
+rate = 1.25
+
+
+binary_rate = 1.25f64
+
+
+read = String.to_dec
+
+
+write = Dec.to_string
+
+
+from_int = Int.to_dec
+
+
+abs = Dec.abs
+
+
+fun product(n : Dec) =
+    List.product([n, 2, 0])
+
+
+add = Checked.add_dec
+
+
+subtract = Checked.subtract_dec
+
+
+negate = Checked.negate_dec
+
+
+multiply = Checked.multiply_dec
+
+
+divide = Checked.divide_dec
+
+
+power = Checked.power_dec
+
+
+fun round(n, places) =
+    Checked.round_dec(n, ~places, ~mode = Dec.TiesToEven)
+
+
+fun round_away(n, places) =
+    Checked.round_dec(n, ~places, ~mode = Dec.TiesAwayFromZero)
+
+
+fun floor(n, places) =
+    Checked.round_dec(n, ~places, ~mode = Dec.Floor)
+
+
+fun ceiling(n, places) =
+    Checked.round_dec(n, ~places, ~mode = Dec.Ceiling)
+
+
+fun truncate(n, places) =
+    Checked.round_dec(n, ~places, ~mode = Dec.Truncate)
+
+
+fun op_add(a : Dec, b) =
+    a + b
+
+
+fun op_subtract(a : Dec, b) =
+    a - b
+
+
+fun op_negate(a : Dec) =
+    -a
+
+
+fun op_multiply(a : Dec, b) =
+    a * b
+
+
+fun op_divide(a : Dec, b) =
+    a / b
+
+
+fun op_power(a : Dec, b) =
+    a ^ b
+
+
+fun op_round(n, places) =
+    Dec.round(n, ~places, ~mode = Dec.TiesToEven)
+
+
+fun op_round_away(n, places) =
+    Dec.round(n, ~places, ~mode = Dec.TiesAwayFromZero)
+
+
+fun op_floor(n, places) =
+    Dec.round(n, ~places, ~mode = Dec.Floor)
+
+
+fun op_ceiling(n, places) =
+    Dec.round(n, ~places, ~mode = Dec.Ceiling)
+
+
+fun op_truncate(n, places) =
+    Dec.round(n, ~places, ~mode = Dec.Truncate)
+
+
+fun intermediate(a : Dec) =
+    a * 2 - a
+
+
+fun argument(a : Dec) =
+    Checked.subtract_dec(a + 1, 1)
+
+
+main = Pair(read("-170141183460469231731.687303715884105728"), read("19.90"))

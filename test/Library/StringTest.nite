@@ -52,16 +52,16 @@ fun int_spellings() =
 
 fun float_spellings() =
     Table.examples(
-        [ Pair("42", Some(42.0))
-        , Pair("-7", Some(-7.0))
-        , Pair("007", Some(7.0))
-        , Pair("-0", Some(0.0))
-        , Pair("0.1", Some(0.1))
-        , Pair("2.5", Some(2.5))
-        , Pair("1e3", Some(1000.0))
-        , Pair("1E+3", Some(1000.0))
+        [ Pair("42", Some(42.0f64))
+        , Pair("-7", Some(-7.0f64))
+        , Pair("007", Some(7.0f64))
+        , Pair("-0", Some(0.0f64))
+        , Pair("0.1", Some(0.1f64))
+        , Pair("2.5", Some(2.5f64))
+        , Pair("1e3", Some(1000.0f64))
+        , Pair("1E+3", Some(1000.0f64))
         , Pair("1e400", None)
-        , Pair("1e-400", Some(0.0))
+        , Pair("1e-400", Some(0.0f64))
         ],
         String.to_float
     )
@@ -100,13 +100,13 @@ fun int_round_trip() =
 
 fun float_round_trip() =
     Table.each(
-        [ 0.0
-        , 1.0
-        , -2.5
-        , 0.1 +. 0.2
-        , 1.0 /. 3.0
-        , 123456789.0 *. 1000000000000000.0
-        , 0.000001 /. 1000.0
+        [ 0.0f64
+        , 1.0f64
+        , -2.5f64
+        , 0.1f64 + 0.2f64
+        , 1.0f64 / 3.0f64
+        , 123456789.0f64 * 1000000000000000.0f64
+        , 0.000001f64 / 1000.0f64
         ],
         fn (x) -> Test.equal(String.to_float(Float.to_string(x)), ~expected = Some(x))
     )

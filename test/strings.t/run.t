@@ -127,6 +127,7 @@ A character counts as one even when JavaScript stores it in two units.
   counting/midnite/Option.mjs
   counting/midnite/Order.mjs
   counting/midnite/Pair.mjs
+  counting/midnite/Result.mjs
   counting/midnite/String.mjs
 
 A `String` is not a list, and neither has methods.
@@ -277,7 +278,7 @@ and a literal in quotes where a number is needed is told to lose them.
    1 | main = Float.round("2.5")
      |                    ^^^^^
   
-  hint: a Float is written without quotes: `2.5`
+  hint: a Float is written without quotes and with `f64`: `2.5f64`
   
   midnite: could not compile in_quotes.nite
   [123]

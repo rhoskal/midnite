@@ -562,9 +562,9 @@ let test_copy () =
   check string "without moving the original" "two"
     (Lexer.next_token lexer).lexeme
 
-let test_float_operators () =
-  check (list string) "kinds"
-    [ "PlusDot"; "MinusDot"; "TimesDot"; "DivDot"; "PowerDot" ]
+let test_dotted_operators () =
+  check (list string) "dotted operators are retired"
+    [ "Error"; "Error"; "Error"; "Error"; "Error" ]
     (kinds "+. -. *. /. ^.")
 
 let test_comparison_operators () =
@@ -584,8 +584,8 @@ let test_arrow () =
     (lexemes "fn(x)->-x");
   (* The operators that share its characters are unaffected. *)
   check (list string) "kinds"
-    [ "Minus"; "Greater"; "MinusDot"; "GreaterEqual"; "Arrow" ]
-    (kinds "- > -. >= ->");
+    [ "Minus"; "Greater"; "GreaterEqual"; "Arrow" ]
+    (kinds "- > >= ->");
   check (list string) "lexemes"
     [ "a"; ">"; "-"; "b"; "<"; "-"; "c" ]
     (lexemes "a>-b<-c")
@@ -595,16 +595,55 @@ let test_operators_without_spaces () =
     [ "a"; "<="; "b"; "/="; "c"; "=="; "d"; "="; "e" ]
     (lexemes "a<=b/=c==d=e");
   check (list string) "lexemes"
-    [ "x"; "*."; "y"; "^."; "z"; "^"; "w"; "/."; "v" ]
-    (lexemes "x*.y^.z^w/.v")
+    [ "x"; "*"; "y"; "^"; "z"; "^"; "w"; "/"; "v" ]
+    (lexemes "x*y^z^w/v")
 
-let test_float_literals () =
-  check (list string) "kinds" [ "Float"; "Float" ] (kinds "3.14 1_000.5");
-  match tokens "3.14 1_000.5" with
-  | [ { kind = Token.Float a; _ }; { kind = Token.Float b; _ } ] ->
-      check (float 0.0) "first" 3.14 a;
-      check (float 0.0) "second" 1000.5 b
-  | _ -> fail "expected two floats"
+let test_decimal_literals () =
+  let decimal text =
+    match tokens text with
+    | [ { kind = Token.Dec n; _ } ] -> Decimal.to_string n
+    | _ -> fail ("expected a decimal for " ^ text)
+  in
+  List.iter
+    (fun (source, value) -> check string source value (decimal source))
+    [
+      ("3.14", "3.14");
+      ("1_000.5_0", "1000.5");
+      ("1.0e-18", "0.000000000000000001");
+      ("1.2345678901234567891e1", "12.345678901234567891");
+      ( "9007199254740993.000000000000000001",
+        "9007199254740993.000000000000000001" );
+      ( "170141183460469231731.687303715884105727",
+        "170141183460469231731.687303715884105727" );
+    ];
+  check (list string) "out of range"
+    [ "MinDecMagnitude"; "Error"; "Error"; "Error" ]
+    (kinds
+       "170141183460469231731.687303715884105728 \
+        170141183460469231731.687303715884105729 1.0e-19 0.0000000000000000001");
+  let precision =
+    "a Dec has at most 18 fractional places; round the input before writing it"
+  in
+  let overflow =
+    "the largest Dec is 170141183460469231731.687303715884105727"
+  in
+  let alternative = "; for an approximate Float, add `f64`" in
+  check string "offer a Float for a tiny measurement"
+    ("`1.0e-19` is not a valid number: " ^ precision ^ alternative)
+    (error_message "1.0e-19");
+  check string "offer a Float above the decimal range"
+    ("the decimal `1.0e30` is too large; " ^ overflow ^ alternative)
+    (error_message "1.0e30");
+  check string "no suggestion if the Float would be zero"
+    ("`1.0e-400` is not a valid number: " ^ precision)
+    (error_message "1.0e-400");
+  check string "no suggestion if the Float would overflow"
+    ("the decimal `1.0e400` is too large; " ^ overflow)
+    (error_message "1.0e400");
+  let huge = String.make 10_000 '9' in
+  check (list string) "no exponent expansion"
+    [ "Error"; "Error"; "Dec" ]
+    (kinds ("1.0e" ^ huge ^ " 1.0e-" ^ huge ^ " 0.0e" ^ huge))
 
 (* The text that the only token of [source] stands for, which must be a
    string. *)
@@ -1066,9 +1105,8 @@ let test_list_tokens () =
   check (list string) "the comparisons are unaffected"
     [ "Less"; "LessEqual"; "LessGreater"; "Greater"; "GreaterEqual" ]
     (kinds "< <= <> > >=");
-  check (list string) "and so are the Float operators"
-    [ "Plus"; "PlusDot"; "PlusPlus" ]
-    (kinds "+ +. ++")
+  check (list string) "addition and append" [ "Plus"; "PlusPlus" ]
+    (kinds "+ ++")
 
 let test_list_spellings () =
   check string "append, as in OCaml"
@@ -1080,7 +1118,7 @@ let test_list_spellings () =
     (error_message "...")
 
 let test_dot_needs_a_digit_after_it () =
-  (* [1.] is not a float. The dot is a token of its own, which the parser
+  (* [1.] is not a decimal. The dot is a token of its own, which the parser
      reports here. *)
   check (list string) "kinds" [ "Int"; "Dot"; "LowerIdent" ] (kinds "1.x");
   check (list string) "lexemes" [ "1"; "."; "x" ] (lexemes "1.x")
@@ -1103,21 +1141,21 @@ let test_dots () =
     (kinds "Shape(..)");
   check (list string) "two dots between numbers" [ "Int"; "DotDot"; "Int" ]
     (kinds "1..5");
-  check (list string) "next to a Float operator"
+  check (list string) "next to an arithmetic operator"
     [
       "Float";
-      "TimesDot";
+      "Times";
       "UpperIdent";
       "Dot";
       "LowerIdent";
-      "MinusDot";
+      "Minus";
       "UpperIdent";
       "Dot";
       "LowerIdent";
     ]
-    (kinds "2.0*.Float.pi-.Float.e");
-  check (list string) "a Float keeps its point"
-    [ "Float"; "Dot"; "LowerIdent" ]
+    (kinds "2.0f64*Float.pi-Float.e");
+  check (list string) "a Dec keeps its point"
+    [ "Dec"; "Dot"; "LowerIdent" ]
     (kinds "1.5.x")
 
 let test_number_followed_by_letters () =
@@ -1125,7 +1163,7 @@ let test_number_followed_by_letters () =
     "`12abc` is not a valid number: a number cannot be followed directly by \
      letters"
     (error_message "12abc");
-  check string "a keyword glued to a Float is not an exponent"
+  check string "a keyword glued to a Dec is not an exponent"
     "`1.0else` is not a valid number: a number cannot be followed directly by \
      letters"
     (error_message "1.0else");
@@ -1148,12 +1186,21 @@ let test_integer_too_large () =
     (kinds "9223372036854775807");
   check string "too large even with a minus"
     "the integer `9223372036854775809` is too large; the largest Int is \
-     9223372036854775807"
+     9223372036854775807; write `9223372036854775809.0` for an exact Dec"
     (error_message "9223372036854775809");
   check string "too large even as an unsigned number"
     "the integer `18446744073709551616` is too large; the largest Int is \
+     9223372036854775807; write `18446744073709551616.0` for an exact Dec"
+    (error_message "18446744073709551616");
+  check string "preserve separators up to the largest whole Dec"
+    "the integer `170_141_183_460_469_231_731` is too large; the largest Int \
+     is 9223372036854775807; write `170_141_183_460_469_231_731.0` for an \
+     exact Dec"
+    (error_message "170_141_183_460_469_231_731");
+  check string "no decimal suggestion beyond the Dec range"
+    "the integer `170141183460469231732` is too large; the largest Int is \
      9223372036854775807"
-    (error_message "18446744073709551616")
+    (error_message "170141183460469231732")
 
 let test_min_int_magnitude () =
   List.iter
@@ -1184,49 +1231,66 @@ let floats source =
       | _ -> fail ("expected only Float tokens for: " ^ source))
     (tokens source)
 
+let test_explicit_floats () =
+  check
+    (list (float 0.0))
+    "binary64"
+    [ 2.0; 1.34; 0.001; 1000.25 ]
+    (floats "2f64 1.34f64 1.0e-3f64 1_000.2_5f64");
+  check (list string) "preserve the suffix"
+    [ "-"; "0.0f64"; "."; "x" ]
+    (lexemes "-0.0f64.x");
+  check (list string) "reject unknown or joined suffixes"
+    [ "Error"; "Error"; "Error"; "Error" ]
+    (kinds "1f32 2.0F64 3.0f64x 4.0e2f640");
+  check string "preserve the explicit type in a fix"
+    "`1.0e+3f64` is not a valid number: an exponent takes a `-` or no sign; \
+     write `1.0e3f64`"
+    (error_message "1.0e+3f64")
+
 let test_float_exponents () =
   check
     (list (float 0.0))
     "an exponent" [ 1000.0; 0.001; 0.0025 ]
-    (floats "1.0e3 1.0e-3 2.5e-3");
+    (floats "1.0e3f64 1.0e-3f64 2.5e-3f64");
   check
     (list (float 0.0))
-    "underscores before the exponent" [ 1000500.0 ] (floats "1_000.5e3");
+    "underscores before the exponent" [ 1000500.0 ] (floats "1_000.5e3f64");
   check
     (list (float 0.0))
     "zeros in front of the exponent, and an exponent of zero" [ 1000.0; 1.0 ]
-    (floats "1.0e03 1.0e0");
+    (floats "1.0e03f64 1.0e0f64");
   check
     (list (float 0.0))
     "the largest Float and the smallest above zero"
     [ Float.max_float; Float.min_float; 4.94065645841246544e-324 ]
-    (floats "1.7976931348623157e308 2.2250738585072014e-308 5.0e-324");
+    (floats "1.7976931348623157e308f64 2.2250738585072014e-308f64 5.0e-324f64");
   check
     (list (float 0.0))
     "zero with any exponent" [ 0.0; 0.0 ]
-    (floats "0.0e400 0.0e-400");
+    (floats "0.0e400f64 0.0e-400f64");
   check (list string) "the lexeme is what is written" [ "1_000.5e-3" ]
     (lexemes "1_000.5e-3");
   check (list string) "a minus in front is a token of its own"
-    [ "Minus"; "Float" ] (kinds "-1.5e2");
+    [ "Minus"; "Float" ] (kinds "-1.5e2f64");
   check (list string) "a minus after the literal is an operator"
     [ "Float"; "Minus"; "Int" ]
-    (kinds "1.0e3-1");
+    (kinds "1.0e3f64-1");
   check (list string) "a dot with no digit after it is a token of its own"
     [ "Float"; "Dot"; "LowerIdent" ]
-    (kinds "1.0e3.x");
+    (kinds "1.0e3f64.x");
   check (list string) "an `e` after a dot with no digit is a name"
     [ "Int"; "Dot"; "LowerIdent" ]
     (kinds "1.e3")
 
 let test_float_exponent_errors () =
   check string "no point"
-    "`1e3` is not a valid number: a Float keeps its point, with a digit on \
-     each side of it; write `1.0e3`"
+    "`1e3` is not a valid number: a number with an exponent needs a point, \
+     with a digit on each side of it; write `1.0e3`"
     (error_message "1e3");
   check string "no point, with a sign and underscores before the exponent"
-    "`1_000e-3` is not a valid number: a Float keeps its point, with a digit \
-     on each side of it; write `1_000.0e-3`"
+    "`1_000e-3` is not a valid number: a number with an exponent needs a \
+     point, with a digit on each side of it; write `1_000.0e-3`"
     (error_message "1_000e-3");
   check string "an uppercase letter"
     "`1.0E3` is not a valid number: the `e` of an exponent is lowercase; write \
@@ -1238,8 +1302,8 @@ let test_float_exponent_errors () =
     (error_message "1.0e+3");
   check string
     "what `Float.to_string` writes, with everything put right at once"
-    "`1E+21` is not a valid number: a Float keeps its point, with a digit on \
-     each side of it; write `1.0e21`"
+    "`1E+21` is not a valid number: a number with an exponent needs a point, \
+     with a digit on each side of it; write `1.0e21`"
     (error_message "1E+21");
   check string "an uppercase letter and a plus"
     "`1.0E+3` is not a valid number: the `e` of an exponent is lowercase; \
@@ -1290,39 +1354,39 @@ let test_float_exponent_errors () =
 
 let test_float_out_of_range () =
   check string "beyond the largest Float"
-    "the Float `1.0e400` is too large; the largest Float is \
-     1.7976931348623157e308"
-    (error_message "1.0e400");
+    "the Float `1.0e400f64` is too large; the largest Float is \
+     1.7976931348623157e308f64"
+    (error_message "1.0e400f64");
   check string "just beyond it"
-    "the Float `1.8e308` is too large; the largest Float is \
-     1.7976931348623157e308"
-    (error_message "1.8e308");
+    "the Float `1.8e308f64` is too large; the largest Float is \
+     1.7976931348623157e308f64"
+    (error_message "1.8e308f64");
   check string "too small to tell from zero"
-    "the Float `1.0e-400` is too small to tell from zero; the smallest Float \
-     above zero is 5.0e-324"
-    (error_message "1.0e-400");
+    "the Float `1.0e-400f64` is too small to tell from zero; the smallest \
+     Float above zero is 5.0e-324f64"
+    (error_message "1.0e-400f64");
   check string "just too small"
-    "the Float `2.0e-324` is too small to tell from zero; the smallest Float \
-     above zero is 5.0e-324"
-    (error_message "2.0e-324");
-  let large = "1" ^ String.make 400 '0' ^ ".0" in
+    "the Float `2.0e-324f64` is too small to tell from zero; the smallest \
+     Float above zero is 5.0e-324f64"
+    (error_message "2.0e-324f64");
+  let large = "1" ^ String.make 400 '0' ^ ".0f64" in
   check string "too large without an exponent"
     (Printf.sprintf
        "the Float `%s` is too large; the largest Float is \
-        1.7976931348623157e308"
+        1.7976931348623157e308f64"
        large)
     (error_message large);
-  let small = "0." ^ String.make 400 '0' ^ "1" in
+  let small = "0." ^ String.make 400 '0' ^ "1f64" in
   check string "too small without an exponent"
     (Printf.sprintf
        "the Float `%s` is too small to tell from zero; the smallest Float \
-        above zero is 5.0e-324"
+        above zero is 5.0e-324f64"
        small)
     (error_message small);
   check
     (list (float 0.0))
     "a long zero is zero" [ 0.0 ]
-    (floats ("0." ^ String.make 400 '0'))
+    (floats ("0." ^ String.make 400 '0' ^ "f64"))
 
 (* The [Int]s that the tokens of [source] hold, which must all be [Int]s. *)
 let ints source =
@@ -1342,6 +1406,9 @@ let test_hexadecimal_literals () =
     (ints "0xFF_FF 0x12_34_56");
   check (list int64) "an `e` is a digit, not an exponent" [ 483L; 14L ]
     (ints "0x1e3 0xe");
+  check (list int64) "f64 is three digits, not a suffix"
+    [ 130916L; 130916L; 3940L ]
+    (ints "0x1Ff64 0x1F_f64 0xf64");
   check (list int64) "the largest Int" [ Int64.max_int ]
     (ints "0x7FFFFFFFFFFFFFFF");
   check (list int64) "zeros in front do not make it too large" [ 1L ]
@@ -1393,12 +1460,12 @@ let test_hexadecimal_errors () =
     "`0xF__F` is not a valid number: underscores can only go between digits"
     (error_message "0xF__F");
   check string "a point, as C writes a Float in hexadecimal"
-    "`0x1.8` is not a valid number: a hexadecimal number is an Int and has no \
-     point; a Float is written in decimal"
+    "`0x1.8` is not a valid number: a hexadecimal number has no point; write \
+     fractional numbers in decimal"
     (error_message "0x1.8");
   check string "a point, and more after its digit"
-    "`0x1.8p3` is not a valid number: a hexadecimal number is an Int and has \
-     no point; a Float is written in decimal"
+    "`0x1.8p3` is not a valid number: a hexadecimal number has no point; write \
+     fractional numbers in decimal"
     (error_message "0x1.8p3");
   check (list string) "a point with no digit after it is a token of its own"
     [ "Int"; "Dot"; "UpperIdent" ]
@@ -1476,12 +1543,12 @@ let test_binary_and_octal_errors () =
         (error_message literal))
     [ "0b_1"; "0b1_"; "0b1__0"; "0o_7"; "0o7_"; "0o7__5" ];
   check string "a point in binary"
-    "`0b1.01` is not a valid number: a binary number is an Int and has no \
-     point; a Float is written in decimal"
+    "`0b1.01` is not a valid number: a binary number has no point; write \
+     fractional numbers in decimal"
     (error_message "0b1.01");
   check string "a point in octal"
-    "`0o7.8` is not a valid number: an octal number is an Int and has no \
-     point; a Float is written in decimal"
+    "`0o7.8` is not a valid number: an octal number has no point; write \
+     fractional numbers in decimal"
     (error_message "0o7.8")
 
 let test_binary_and_octal_limits () =
@@ -1693,24 +1760,21 @@ let test_function_spellings () =
     (kinds "== = >=")
 
 let test_division_and_power_spellings () =
-  (* A plain [/] would have to pick between Int and Float division, so it is
-     not an operator at all. *)
-  check string "slash"
-    "`/` is not an operator in Midnite; write `div` to divide Ints or `/.` to \
-     divide Floats"
-    (error_message "/");
+  check string "dotted slash"
+    "`/.` is not an operator in Midnite; write `/` and mark Float literals \
+     with `f64`"
+    (error_message "/.");
   check string "double slash"
     "`//` is not an operator in Midnite; write `div` to divide Ints, or `#` to \
      start a comment"
     (error_message "//");
   check string "double star"
-    "`**` is not an operator in Midnite; write `^` for Int powers or `^.` for \
-     Float powers"
+    "`**` is not an operator in Midnite; write `^` for powers"
     (error_message "**");
   (* The operators that start the same way are unaffected. *)
   check (list string) "kinds"
-    [ "NotEqual"; "DivDot"; "Times"; "TimesDot" ]
-    (kinds "/= /. * *.")
+    [ "NotEqual"; "Slash"; "Times"; "Power" ]
+    (kinds "/= / * ^")
 
 let test_non_ascii_character () =
   (* A multi-byte character is one error, not one per byte. *)
@@ -1799,7 +1863,7 @@ let () =
         ] );
       ( "operators",
         [
-          test_case "float operators" `Quick test_float_operators;
+          test_case "dotted operators" `Quick test_dotted_operators;
           test_case "comparison operators" `Quick test_comparison_operators;
           test_case "punctuation" `Quick test_punctuation;
           test_case "bar" `Quick test_bar;
@@ -1811,14 +1875,14 @@ let () =
             test_operators_without_spaces;
           test_case "operators from other languages" `Quick
             test_misspelled_operators;
-          test_case "plain / and ** are not operators" `Quick
+          test_case "division and power spellings" `Quick
             test_division_and_power_spellings;
           test_case "function syntax from other languages" `Quick
             test_function_spellings;
         ] );
       ( "numbers",
         [
-          test_case "float literals" `Quick test_float_literals;
+          test_case "exact decimal literals" `Quick test_decimal_literals;
           test_case "dots" `Quick test_dots;
           test_case "a tilde" `Quick test_tilde;
           test_case "a dot needs a digit after it" `Quick
@@ -1830,6 +1894,7 @@ let () =
           test_case "integer too large" `Quick test_integer_too_large;
           test_case "the magnitude of the smallest Int" `Quick
             test_min_int_magnitude;
+          test_case "an explicit f64" `Quick test_explicit_floats;
           test_case "an exponent in a Float" `Quick test_float_exponents;
           test_case "exponents that are not ones" `Quick
             test_float_exponent_errors;

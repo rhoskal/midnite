@@ -13,6 +13,8 @@ type context = {
   use_provider : string -> unit;
       (** Schedule a generated implementation used by this file. *)
   core : Core.t;
+  locations : bool;
+      (** Include source positions in arithmetic failures on [run]. *)
   handlers : bool ref option;
       (** [None] at top level and in a known pure invocation. Otherwise the flag
           says whether this body has used its handler parameter. *)
@@ -209,11 +211,12 @@ let built_by target constructor =
 
 (* Split off the sign in the text: the magnitude of the smallest [Int] does
    not fit in an [int64]. The printer needs to see the unary operator. *)
-let integer n : Js.expr =
-  let text = Int64.to_string n in
-  if n < 0L then
+let bigint text : Js.expr =
+  if text.[0] = '-' then
     Js.Unary (Js.Negate, Js.BigInt (String.sub text 1 (String.length text - 1)))
   else Js.BigInt text
+
+let integer n = bigint (Int64.to_string n)
 
 (* A [Float] literal. The lexer takes none that is not a number a [Float]
    holds, so [value] is never infinite. *)
@@ -229,25 +232,45 @@ let float_literal value =
     in
     shortest 1
 
-(* A [bigint] can grow beyond the range of an [Int]. Check the result of
-   each operation, including one inside another. *)
-let checked context value = Js.Call (helper context Runtime.Checked, [ value ])
+let located wanted (context, at) args =
+  let args =
+    if context.locations then args @ [ Js.String (Location.to_string at) ]
+    else args
+  in
+  Js.Call (helper context wanted, args)
 
-let binary context (op : Ast.binary_op) left right =
+(* Check at the operation itself: a later calculation might bring an
+   overflowing intermediate back into range. *)
+let checked context (expr : Ast.expr) value =
+  let site = (context, expr.location) in
+  match Core.type_of context.core expr with
+  | Int -> located Checked site [ value ]
+  | Dec ->
+      located Arithmetic_value site
+        [ Js.Call (helper context Runtime.Dec_check, [ value ]) ]
+  | Float -> value
+  | _ -> invalid_arg "Codegen: arithmetic on a non-number"
+
+let binary context expr (op : Ast.binary_op) left right =
+  let typ = Core.type_of context.core expr in
   let operator op = Js.Binary (op, left, right) in
   let call wanted = Js.Call (helper context wanted, [ left; right ]) in
+  let arithmetic wanted =
+    located Arithmetic_value (context, expr.location) [ call wanted ]
+  in
   match op with
-  | Add -> checked context (operator Add)
-  | Sub -> checked context (operator Subtract)
-  | Mul -> checked context (operator Multiply)
-  | AddFloat | Concat -> operator Add
-  | SubFloat -> operator Subtract
-  | MulFloat -> operator Multiply
-  | DivFloat -> operator Divide
-  | PowFloat -> operator Exponent
-  | Div -> call Div
-  | Mod -> call Mod
-  | Pow -> call Pow
+  | Add -> checked context expr (operator Add)
+  | Sub -> checked context expr (operator Subtract)
+  | Mul when typ = Dec -> arithmetic Dec_multiply
+  | Mul -> checked context expr (operator Multiply)
+  | Div when typ = Dec -> arithmetic Dec_divide
+  | Div -> operator Divide
+  | Concat -> operator Add
+  | IntDiv -> arithmetic Div
+  | Mod -> arithmetic Mod
+  | Pow when typ = Dec -> arithmetic Dec_power
+  | Pow when typ = Float -> call Float_power
+  | Pow -> arithmetic Pow
   | Eq -> operator StrictEqual
   | NotEq -> operator StrictNotEqual
   | Lt -> operator Less
@@ -262,7 +285,9 @@ let binary context (op : Ast.binary_op) left right =
 (* What a call to each foreign function of the standard library compiles to,
    by the module and the name of the function. The code is written in place
    rather than called by name. *)
-let foreign_calls : (string * (context -> Js.expr list -> Js.expr)) list =
+let foreign_calls :
+    (string * (context * Location.t -> Js.expr list -> Js.expr)) list =
+  let helper (context, _) = helper context in
   let convert name _ arguments = Js.Call (Js.Ident name, arguments) in
   (* A [bigint] has as many copies of the sign bit on the left as it needs.
      Combining two signed 64-bit values or inverting one still fits. *)
@@ -271,17 +296,18 @@ let foreign_calls : (string * (context -> Js.expr list -> Js.expr)) list =
     | _ -> invalid_arg "Codegen: a bitwise binary operation takes two arguments"
   in
   let shift move context = function
-    | [ n; by ] -> move n (Js.Call (helper context Runtime.Shift_count, [ by ]))
+    | [ n; by ] -> move n (located Shift_count context [ by ])
     | _ -> invalid_arg "Codegen: a shift takes two arguments"
   in
   let bits method_name n =
     Js.Call (Js.Member (Js.Ident "BigInt", method_name), [ Js.Number "64"; n ])
   in
   let signed = bits "asIntN" and unsigned = bits "asUintN" in
-  let whole math_function context arguments =
-    Js.Call
-      ( helper context Runtime.To_int,
-        [ Js.Call (Js.Member (Js.Ident "Math", math_function), arguments) ] )
+  let math name _ arguments =
+    Js.Call (Js.Member (Js.Ident "Math", name), arguments)
+  in
+  let whole name context arguments =
+    located To_int context [ math name context arguments ]
   in
   (* JavaScript looks for one String in another by UTF-16 units, and finds it
      where it would be found by characters. A String of Midnite never holds
@@ -294,6 +320,17 @@ let foreign_calls : (string * (context -> Js.expr list -> Js.expr)) list =
   in
   let runtime wanted context arguments =
     Js.Call (helper context wanted, arguments)
+  in
+  let result operation context arguments =
+    runtime Arithmetic_result context [ operation context arguments ]
+  in
+  let binary check op context = function
+    | [ a; b ] -> runtime check context [ Js.Binary (op, a, b) ]
+    | _ -> invalid_arg "Codegen: a binary operation takes two arguments"
+  in
+  let negate check context = function
+    | [ n ] -> runtime check context [ Js.Unary (Negate, n) ]
+    | _ -> invalid_arg "Codegen: negation takes one argument"
   in
   (* Foreign calls are inlined into their callers. Only private primitives of
      Bytes can use this helper: a class emitted in another module would have
@@ -341,6 +378,34 @@ let foreign_calls : (string * (context -> Js.expr list -> Js.expr)) list =
     ("Bitwise.shift_right", shift (fun n by -> Js.Binary (ShiftRight, n, by)));
     ( "Bitwise.shift_right_logical",
       shift (fun n by -> signed (Js.Binary (ShiftRight, unsigned n, by))) );
+    ( "Int.to_dec",
+      fun context -> function
+        | [ n ] -> Js.Binary (Multiply, n, helper context Runtime.Dec_scale)
+        | _ -> invalid_arg "Codegen: Int.to_dec takes one argument" );
+    ("Dec.whole", runtime Dec_to_int);
+    (* Read the exact digits in one rounding. Converting the tick count to
+       a number before dividing by the scale would round twice. *)
+    ( "Dec.to_float",
+      fun context arguments ->
+        convert "Number" context [ runtime Dec_to_string context arguments ] );
+    ("Dec.to_string", runtime Dec_to_string);
+    ( "Dec.round",
+      fun site args ->
+        located Arithmetic_value site [ runtime Dec_round site args ] );
+    ("Checked.add_dec", result (binary Dec_check Add));
+    ("Checked.subtract_dec", result (binary Dec_check Subtract));
+    ("Checked.negate_dec", result (negate Dec_check));
+    ("Checked.multiply_dec", result (runtime Dec_multiply));
+    ("Checked.divide_dec", result (runtime Dec_divide));
+    ("Checked.power_dec", result (runtime Dec_power));
+    ("Checked.round_dec", result (runtime Dec_round));
+    ("Checked.add_int", result (binary Int_check Add));
+    ("Checked.subtract_int", result (binary Int_check Subtract));
+    ("Checked.negate_int", result (negate Int_check));
+    ("Checked.multiply_int", result (binary Int_check Multiply));
+    ("Checked.divide_int", result (runtime Div));
+    ("Checked.remainder_int", result (runtime Mod));
+    ("Checked.power_int", result (runtime Pow));
     ("Int.to_float", convert "Number");
     ("Int.to_string", convert "String");
     (* [Int.to_char] checks the scalar value before calling [as_char]. *)
@@ -349,15 +414,28 @@ let foreign_calls : (string * (context -> Js.expr list -> Js.expr)) list =
     ( "Char.to_string",
       fun _ arguments ->
         Js.Call (Js.Member (Js.Ident "String", "fromCodePoint"), arguments) );
-    ( "Float.round",
-      fun context arguments -> Js.Call (helper context Runtime.Round, arguments)
-    );
+    ("Float.abs", math "abs");
+    ("Float.sqrt", math "sqrt");
+    ("Float.hypot", math "hypot");
+    ("Float.exp", math "exp");
+    ("Float.log", math "log");
+    ("Float.log2", math "log2");
+    ("Float.log10", math "log10");
+    ("Float.sin", math "sin");
+    ("Float.cos", math "cos");
+    ("Float.tan", math "tan");
+    ("Float.asin", math "asin");
+    ("Float.acos", math "acos");
+    ("Float.atan", math "atan");
+    ("Float.atan2", math "atan2");
+    ("Float.power", runtime Float_power);
+    ("Float.whole", runtime Float_to_int);
+    ("Float.decimal", runtime Float_to_dec);
+    ("Float.round", located Round);
     ("Float.floor", whole "floor");
     ("Float.ceiling", whole "ceil");
     ("Float.truncate", whole "trunc");
-    ( "Float.to_string",
-      fun context arguments ->
-        Js.Call (helper context Runtime.Float_to_string, arguments) );
+    ("Float.to_string", runtime Float_to_string);
     ( "Bytes.length",
       fun _ -> function
         | [ value ] ->
@@ -398,6 +476,7 @@ let foreign_calls : (string * (context -> Js.expr list -> Js.expr)) list =
        range before converting, and never read an [Int] through [Number]. *)
     ("String.int?", runtime Is_int);
     ("String.as_int", convert "BigInt");
+    ("String.read_dec", runtime Read_dec);
     ("String.float?", runtime Is_float);
     ("String.as_float", convert "Number");
     ( "String.to_list",
@@ -434,9 +513,9 @@ let operation_slot (binding : Core.binding) =
   | Operation { group; slot } -> (group, slot)
   | _ -> invalid_arg "Codegen: an operation without its group"
 
-let foreign_call context key arguments : Js.expr =
+let foreign_call context at key arguments : Js.expr =
   match List.assoc_opt key foreign_calls with
-  | Some compile -> compile context arguments
+  | Some compile -> compile (context, at) arguments
   | None ->
       invalid_arg
         (Printf.sprintf "Codegen: the foreign function %s has no code" key)
@@ -444,7 +523,7 @@ let foreign_call context key arguments : Js.expr =
 (* A foreign function used as a value. It has no JavaScript function of its
    own to refer to, so one is written on the spot around the code that a call
    compiles to. *)
-let foreign_value context (key, arity, general) : Js.expr =
+let foreign_value context at (key, arity, general) : Js.expr =
   let parameters =
     match arity with
     | 1 -> [ "x" ]
@@ -456,7 +535,7 @@ let foreign_value context (key, arity, general) : Js.expr =
   Js.Arrow
     ( parameters,
       Js.Expression
-        (foreign_call context key
+        (foreign_call context at key
            (List.map (fun parameter -> Js.Ident parameter) parameters)) )
 
 (* A function that calls itself as the last thing it does is compiled to a
@@ -591,7 +670,7 @@ and parts context target tests (patterns : Ast.pattern list) =
    operands together, without first binding a function. *)
 let equal context (arg : Evidence.argument) a b =
   match arg with
-  | Equal (Integer | Real | Character | Text | Boolean) ->
+  | Equal (Integer | Decimal | Real | Character | Text | Boolean) ->
       Js.Binary (Js.StrictEqual, a, b)
   | Elements part ->
       Js.Call
@@ -606,7 +685,12 @@ let equal context (arg : Evidence.argument) a b =
 
 let rec expression context (expr : Ast.expr) : Js.expr =
   match expr.node with
-  | Int n -> integer n
+  | Int _ | Dec _ | Float _ -> (
+      match Core.number context.core expr with
+      | Integer n -> integer n
+      | Decimal n -> bigint (Decimal.ticks n)
+      | Real f when f < 0.0 -> Js.Unary (Negate, Js.Number (float_literal (-.f)))
+      | Real f -> Js.Number (float_literal f))
   | Char character ->
       (* A [Char] is the number of its character. *)
       Js.Number (string_of_int (Uchar.to_int character))
@@ -616,7 +700,7 @@ let rec expression context (expr : Ast.expr) : Js.expr =
       in
       match binding.kind with
       | Foreign arity ->
-          foreign_value context
+          foreign_value context expr.location
             (foreign_key binding, arity, not binding.has_plain_entry)
       | _ ->
           bind_evidence
@@ -624,7 +708,6 @@ let rec expression context (expr : Ast.expr) : Js.expr =
             (List.map (evidence context) supplied))
   | Constructor name | QualifiedConstructor { name; _ } ->
       constructor_reference context (Core.constructor context.core name)
-  | Float value -> Js.Number (float_literal value)
   | String text -> Js.String text
   | List [] -> helper context Runtime.Empty
   | List elements ->
@@ -632,15 +715,13 @@ let rec expression context (expr : Ast.expr) : Js.expr =
         ( helper context Runtime.List,
           [ Js.Array (List.map (expression context) elements) ] )
   | Unary (Negate, operand) ->
-      checked context (Js.Unary (Js.Negate, expression context operand))
-  | Unary (NegateFloat, operand) ->
-      Js.Unary (Js.Negate, expression context operand)
+      checked context expr (Js.Unary (Js.Negate, expression context operand))
   | Unary (Not, operand) -> Js.Unary (Js.Not, expression context operand)
   | Binary (((Eq | NotEq) as op), left, right) -> (
       let a = expression context left in
       let b = expression context right in
       match Core.comparison context.core expr with
-      | None -> binary context op a b
+      | None -> binary context expr op a b
       | Some arg ->
           let same = equal context arg a b in
           if op = Eq then same else Js.Unary (Js.Not, same))
@@ -649,14 +730,14 @@ let rec expression context (expr : Ast.expr) : Js.expr =
       let b = expression context right in
       let compare which args =
         let compared = Js.Call (helper context which, args) in
-        binary context op compared (Js.Number "0")
+        binary context expr op compared (Js.Number "0")
       in
       match Core.comparison context.core expr with
       | Some order -> compare Relation [ evidence context order; a; b ]
       | None when Core.type_of context.core left = String ->
           (* Compare characters, not JavaScript's UTF-16 units. *)
           compare Compare [ a; b ]
-      | None -> binary context op a b)
+      | None -> binary context expr op a b)
   | Binary (Concat, _, _) -> (
       (* [<>] groups from the right and JavaScript's [+] from the left.
          Joining strings gives the same text either way, so the parts are
@@ -675,7 +756,7 @@ let rec expression context (expr : Ast.expr) : Js.expr =
   | Binary (op, left, right) ->
       let left = expression context left in
       let right = expression context right in
-      binary context op left right
+      binary context expr op left right
   | Access (value, field) ->
       let index = Core.field_index context.core field in
       Js.Member (expression context value, field_at index)
@@ -712,7 +793,7 @@ and call context ~tail (callee, arguments) =
   let apply =
     match target with
     | Named { binding = { kind = Foreign _; _ } as binding; _ } ->
-        foreign_call context (foreign_key binding)
+        foreign_call context callee.location (foreign_key binding)
     | Named { binding; evidence = supplied; _ } ->
         let fn = reference context binding in
         let supplied = List.map (evidence context) supplied in
@@ -1229,7 +1310,7 @@ let structural_providers (file : Type_checker.checked) =
    [others] includes the indirect imports that can supply evidence. [down]
    is how many directories the ES module is written below the one that holds
    the program, which is where its imports start from. *)
-let program ~(others : Type_checker.checked list) ~down
+let program ~locations ~(others : Type_checker.checked list) ~down
     (checked : Type_checker.checked) : Js.stmt list * string list =
   let use_provider, emit, equality_exports = structural_providers checked in
   let context =
@@ -1237,6 +1318,7 @@ let program ~(others : Type_checker.checked list) ~down
       helpers = ref [];
       own = checked.name;
       core = checked.core;
+      locations;
       use_provider;
       handlers = None;
       suspends = ref false;
@@ -1395,12 +1477,14 @@ type compiled = {
    is part of it imports it. [roots] are the modules that the runner itself
    imports. A file comes after the modules it imports, so going from the last
    backwards meets every importer before what it imports. *)
-let sources ~roots ~(others : Type_checker.checked list) ~down
-    (files : Type_checker.checked list) =
+let sources ?(locations = false) ~roots ~(others : Type_checker.checked list)
+    ~down (files : Type_checker.checked list) =
   let sources =
     List.map
       (fun (file : Type_checker.checked) ->
-        let statements, imported = program ~others ~down:(down file) file in
+        let statements, imported =
+          program ~locations ~others ~down:(down file) file
+        in
         (file, Js.to_string statements, imported))
       files
   in
@@ -1424,7 +1508,7 @@ let sources ~roots ~(others : Type_checker.checked list) ~down
       else kept)
     [] (List.rev sources)
 
-let compile ~entry_in_place ~roots (checked : Type_checker.program) =
+let compile ?locations ~entry_in_place ~roots (checked : Type_checker.program) =
   let entry_file =
     match List.rev checked.modules with
     | entry :: _ -> entry
@@ -1441,7 +1525,8 @@ let compile ~entry_in_place ~roots (checked : Type_checker.program) =
     | Some _ | None -> 0
   in
   match
-    List.rev (sources ~roots ~others:checked.modules ~down checked.modules)
+    List.rev
+      (sources ?locations ~roots ~others:checked.modules ~down checked.modules)
   with
   | [] -> invalid_arg "Codegen: a program has at least one file"
   | (_, entry) :: others ->
@@ -1562,6 +1647,7 @@ let rec described ?(example = false) ~parameters (ty : Type_checker.ty) :
     Js.expr =
   match ty with
   | Int -> Js.String "Int"
+  | Dec -> Js.String "Dec"
   | Float -> Js.String "Float"
   | String -> Js.String "String"
   | Char -> Js.String "Char"
@@ -1591,7 +1677,7 @@ let shown_types ?(for_test = false) (printed : Type_checker.printed_type list)
   let reached = Hashtbl.create 16 in
   let rec reach (ty : Type_checker.ty) =
     match ty with
-    | Int | Float | String | Char | Bytes | Variable _ -> ()
+    | Int | Dec | Float | String | Char | Bytes | Variable _ -> ()
     | Function (parameters, _, result) ->
         List.iter reach parameters;
         reach result
@@ -1658,18 +1744,20 @@ let print_main ~entry (checked : Type_checker.program) =
     | _ -> invalid_arg "Codegen: the entry has no main to print"
   in
   let main = Js.Member (Js.Ident entry_namespace, "main") in
-  let float_to_string = Js.Ident (Runtime.name Runtime.Float_to_string) in
+  let formatted printer =
+    (Js.Call (Js.Ident (Runtime.name printer), [ main ]), [ printer ])
+  in
   (* A [main] that is a [String] is what the program has to say, so the text
      itself is printed. Anything else is printed the way it is written, a
      string inside it included, and a [Char] on its own as well. Printing a
-     [Float], on its own or inside another value, goes through the helper
-     that [float_to_string] compiles to. *)
+     [Dec] or [Float], alone or nested, uses its [to_string] helper. *)
   let printed, needs =
     match main_type with
     | Int -> (Js.Call (Js.Ident "String", [ main ]), [])
     | Named ("Bool", []) ->
         (Js.Conditional (main, Js.String "True", Js.String "False"), [])
-    | Float -> (Js.Call (float_to_string, [ main ]), [ Runtime.Float_to_string ])
+    | Dec -> formatted Dec_to_string
+    | Float -> formatted Float_to_string
     | String -> (main, [])
     | (Named _ | Char | Bytes) as ty ->
         ( Js.Call
@@ -1863,7 +1951,7 @@ let generate_run ~entry (checked : Type_checker.program) =
         | None -> ([], print_main ~entry checked)
         | Some action -> run_main ~entry action
       in
-      (compile ~entry_in_place:false ~roots checked, runner))
+      (compile ~locations:true ~entry_in_place:false ~roots checked, runner))
 
 type runnable = {
   launcher : string;

@@ -9,6 +9,7 @@ module Name_set = Set.Make (String)
 let primitive_types : (string * Types.t) list =
   [
     ("Int", Int);
+    ("Dec", Dec);
     ("Float", Float);
     ("String", String);
     ("Char", Char);
@@ -170,16 +171,23 @@ let is_a_list ty =
 (* Whether nothing is known about [ty] yet. *)
 let is_unknown ty =
   match resolve ty with
-  | Variable { contents = Unsolved _ } -> true
+  | Variable { contents = Unsolved (_, { domain = Any; _ }) } -> true
   | _ -> false
 
 (* The parameters of a function as a call sees them, in order: the name of
    each, and whether its argument is given by that name. A name is a check on
    the call and nothing more, so it is no part of the type of the function. *)
-type parameters = (string * bool) list
+type parameters = {
+  labels : (string * bool) list;
+  numeric_defaults : string list;
+      (** Parameters whose number or list element type came from defaulting. *)
+}
 
-let parameters_of (params : Ast.param list) : parameters =
-  List.map (fun (param : Ast.param) -> (param.name.node, param.named)) params
+let parameters_of ?(numeric_defaults = []) (params : Ast.param list) =
+  let labels =
+    List.map (fun (param : Ast.param) -> (param.name.node, param.named)) params
+  in
+  { labels; numeric_defaults }
 
 type binding =
   | Value of Effects.scheme
@@ -374,6 +382,13 @@ type unfinished = {
           type the function has for everyone. *)
 }
 
+type numbers = {
+  scope : Types.number_scope;
+  groups : (int * Types.number_scope) list;
+      (** The group that settles pending field reads at each active level. *)
+  mutable pending : (Ast.expr * Types.t) list;
+}
+
 type env = {
   modules : modules;
   types : declared Names.t;
@@ -414,6 +429,9 @@ type env = {
   invocation : Types.invocation;
       (** Calling a function here contributes to this enclosing invocation. *)
   inside : string list;  (** The declarations around, innermost first. *)
+  numbers : numbers;
+      (** Numeric choices in this definition, including ones hidden in a call.
+      *)
   waiting : waiting list ref;
       (** What is waiting for a type to be known, most recent first. *)
   example_equalities : (Ast.expr * (Types.t * Evidence.use)) list ref;
@@ -424,7 +442,7 @@ type env = {
 (* What to call a type that is not known, except for what it has to be able
    to do. *)
 let in_words ty =
-  match resolve ty with
+  match preview ty with
   | Variable { contents = Unsolved (_, { needs = [ Eq ]; _ }) } ->
       Some "a value that `==` can compare"
   | Variable { contents = Unsolved (_, { needs = _ :: _ as needs; _ }) } ->
@@ -443,9 +461,10 @@ let printer_for types =
 (* A type with its article, for messages: "an Int", "a Float". [show] writes
    the type itself. *)
 let with_article show ty =
-  match (resolve ty, in_words ty) with
+  match (preview ty, in_words ty) with
   | _, Some words -> words
   | Int, None -> "an Int"
+  | Dec, None -> "a Dec"
   | Float, None -> "a Float"
   | String, None -> "a String"
   | Char, None -> "a Char"
@@ -700,6 +719,8 @@ let private_to (interface : interface) ?(what = "") (name : string Ast.located)
    module, and those two have both under these names. *)
 let other_names =
   [
+    (("List", "min"), ("List", "minimum"));
+    (("List", "max"), ("List", "maximum"));
     (("List", "head"), ("List", "first"));
     (("List", "hd"), ("List", "first"));
     (("List", "nth"), ("List", "at"));
@@ -787,10 +808,20 @@ let other_names =
     (("String", "downcase"), ("String", "to_lower"));
     (("String", "toInt"), ("String", "to_int"));
     (("String", "to_integer"), ("String", "to_int"));
+    (("Int", "even"), ("Int", "even?"));
+    (("Int", "odd"), ("Int", "odd?"));
     (("Int", "parse"), ("String", "to_int"));
     (("Int", "from_string"), ("String", "to_int"));
     (("Int", "of_string"), ("String", "to_int"));
+    (("Dec", "parse"), ("String", "to_dec"));
+    (("Dec", "from_string"), ("String", "to_dec"));
+    (("Dec", "of_string"), ("String", "to_dec"));
     (("String", "toFloat"), ("String", "to_float"));
+    (("Float", "pow"), ("Float", "power"));
+    (("Float", "ln"), ("Float", "log"));
+    (("Float", "is_nan"), ("Float", "nan?"));
+    (("Float", "is_finite"), ("Float", "finite?"));
+    (("Float", "is_infinite"), ("Float", "infinite?"));
     (("Float", "parse"), ("String", "to_float"));
     (("Float", "from_string"), ("String", "to_float"));
     (("Float", "of_string"), ("String", "to_float"));
@@ -890,6 +921,14 @@ let other_ways =
     (("String", "capitalize"), no_capitalize);
     (("String", "capitalize_ascii"), no_capitalize);
   ]
+  @ List.concat_map
+      (fun module_name ->
+        List.map
+          (fun name ->
+            ( (module_name, name),
+              Printf.sprintf "use `Order.%s(…)` with `import Order`" name ))
+          [ "min"; "max"; "clamp" ])
+      [ "Int"; "Dec"; "Float" ]
   @ List.map
       (fun name -> (("Char", name), test_letters))
       [
@@ -1446,7 +1485,7 @@ let rec resolve_type ?(in_a_type = false) ?(positive = true)
                         "the type of two values together is `Pair`, as in \
                          `Pair<Int, String>`"
                     | _ ->
-                        "the built-in types are `Int`, `Float`, `Bool`, \
+                        "the built-in types are `Int`, `Dec`, `Float`, `Bool`, \
                          `String`, `Char`, `Bytes` and `List`; any other type \
                          is declared with `type`"))
               (Printf.sprintf "there is no type named `%s`" name)
@@ -2027,8 +2066,11 @@ let check_named_parameters (fn : unfinished) =
 type rule =
   | Fixed of Types.t * Types.t
       (** Both operands have the first type; result is the second. *)
+  | Arithmetic
+      (** Operands and answer share a numeric type, except for an integer
+          exponent. *)
   | Equality  (** Operands of the same type, whatever it is. *)
-  | Ordering  (** Two [Int]s, two [Float]s, two [Char]s or two [String]s. *)
+  | Ordering  (** Two values of the same comparable type. *)
   | In_front
       (** An element on the left and a list of such elements on the right; the
           result is a list of the same type. *)
@@ -2036,35 +2078,14 @@ type rule =
 
 let rule_of (op : Ast.binary_op) =
   match op with
-  | Add | Sub | Mul | Div | Mod | Pow -> Fixed (Int, Int)
-  | AddFloat | SubFloat | MulFloat | DivFloat | PowFloat -> Fixed (Float, Float)
+  | Add | Sub | Mul | Pow | Div -> Arithmetic
+  | IntDiv | Mod -> Fixed (Int, Int)
   | And | Or -> Fixed (Types.bool, Types.bool)
   | Concat -> Fixed (String, String)
   | Eq | NotEq -> Equality
   | Lt | LtEq | Gt | GtEq -> Ordering
   | Cons -> In_front
   | Append -> Appended
-
-(* The operator that does the same job for the other number type. *)
-let counterpart (op : Ast.binary_op) : Ast.binary_op option =
-  match op with
-  | Add -> Some AddFloat
-  | Sub -> Some SubFloat
-  | Mul -> Some MulFloat
-  | Div -> Some DivFloat
-  | Pow -> Some PowFloat
-  | AddFloat -> Some Add
-  | SubFloat -> Some Sub
-  | MulFloat -> Some Mul
-  | DivFloat -> Some Div
-  | PowFloat -> Some Pow
-  | _ -> None
-
-(* How to turn [expr], an Int, into a Float. *)
-let to_float_advice (expr : Ast.expr) =
-  match expr.node with
-  | Int n -> Printf.sprintf "write this number as `%Ld.0`" n
-  | _ -> "convert this Int with `Int.to_float(…)`"
 
 (* The characters of [text], which is UTF-8. *)
 let characters_of text =
@@ -2107,9 +2128,28 @@ let quotes_hint (expr : Ast.expr) ~expected ~actual =
   | String text, Char, String -> Some (between_single_quotes text)
   | _ -> None
 
+(* A decimal beside a Float may just be missing its suffix. It can be
+   the earlier expression, even though the later one revealed the mismatch. *)
+let float_literal_hint (expr : Ast.expr) ~expected ~actual =
+  let suggest sign n =
+    Some
+      (Printf.sprintf "write this Float as `%s%sf64`" sign (Decimal.to_string n))
+  in
+  match (resolve expected, resolve actual, expr.node) with
+  | Float, Dec, Dec n -> suggest "" n
+  | Float, Dec, Unary (Negate, { node = Dec n; _ }) when n <> Decimal.min_value
+    ->
+      suggest "-" n
+  | _ -> None
+
+(* When two expressions must agree, prefer adding a missing suffix to the
+   first over converting the second. Never change the order of inference. *)
+let prefer_first first ~expected ~actual =
+  Option.is_some (float_literal_hint first ~expected:actual ~actual:expected)
+
 (* How to convert [expr] explicitly when a related type is needed. *)
 let conversion_hint (expr : Ast.expr) ~expected ~actual =
-  match (resolve expected, resolve actual) with
+  match (preview expected, preview actual) with
   | String, Char when Option.is_some (quotes_hint expr ~expected ~actual) ->
       quotes_hint expr ~expected ~actual
   | String, Char -> Some "convert this Char with `Char.to_string(…)`"
@@ -2121,20 +2161,50 @@ let conversion_hint (expr : Ast.expr) ~expected ~actual =
          invalid input"
   | Bytes, Named ("List", [ _ ]) when expr.node = List [] ->
       Some "the empty byte sequence is `Bytes.empty()`"
-  | Bytes, Named ("List", [ element ]) when resolve element = Int ->
+  | Bytes, Named ("List", [ element ]) when preview element = Int ->
       Some
         "use `Bytes.from_list(…)` and handle `None` for a value outside 0 \
          through 255"
   | Named ("List", [ element ]), Bytes
-    when resolve element = Int || is_unknown element ->
+    when preview element = Int || is_unknown element ->
       Some "`Bytes.to_list(…)` gives the bytes as a `List<Int>`"
   | Int, Char -> Some "convert this Char with `Char.to_int(…)`"
-  | Float, Int -> Some (to_float_advice expr)
+  | Dec, Int -> Some "convert this Int with `Int.to_dec(…)`"
+  | Dec, String ->
+      Some
+        "use `String.to_dec(…)` and handle `None` if the text is not an exact \
+         Dec"
+  | Dec, Float -> (
+      match expr.node with
+      | Float _ | Unary (Negate, { node = Float _; _ }) ->
+          Some "write a decimal point without `f64` for a Dec, as in `1.25`"
+      | _ ->
+          Some
+            "use `Float.to_dec(…)` and handle `None` if the binary value \
+             doesn't fit exactly, or read the original digits with \
+             `String.to_dec(…)`")
+  | Float, Int -> Some "convert this Int with `Int.to_float(…)`"
+  | Float, Dec ->
+      first_hint
+        [
+          float_literal_hint expr ~expected ~actual;
+          Some "use `Dec.to_float(…)` to approximate this Dec as a Float";
+        ]
+  | Int, Dec -> (
+      match expr.node with
+      | Binary (Div, _, _) ->
+          Some "use `div` on two Ints for integer division rounded down"
+      | _ ->
+          Some
+            "use `Dec.to_int(…)` and handle `None` for a fraction or a value \
+             outside the Int range")
   | Int, Float ->
       Some
-        "convert this Float with `Float.round(…)`, `Float.floor(…)`, \
-         `Float.ceiling(…)` or `Float.truncate(…)`"
+        "use `Float.to_int(…)` and handle `None` for an exact conversion, or \
+         round with `Float.round(…)`, `Float.floor(…)`, `Float.ceiling(…)` or \
+         `Float.truncate(…)`"
   | String, Int -> Some "convert this Int with `Int.to_string(…)`"
+  | String, Dec -> Some "convert this Dec with `Dec.to_string(…)`"
   | String, Float -> Some "convert this Float with `Float.to_string(…)`"
   | ((Int | Float) as needed), String -> (
       let digits text =
@@ -2153,7 +2223,9 @@ let conversion_hint (expr : Ast.expr) ~expected ~actual =
         when match String.split_on_char '.' (unsigned text) with
              | [ whole; fraction ] -> digits whole && digits fraction
              | _ -> false ->
-          Some (Printf.sprintf "a Float is written without quotes: `%s`" text)
+          Some
+            (Printf.sprintf
+               "a Float is written without quotes and with `f64`: `%sf64`" text)
       | _ -> None)
   | _ -> None
 
@@ -2168,43 +2240,36 @@ let differ_hint =
 let operand_hint (op : Ast.binary_op) (operand : Ast.expr) ~beside ~expected
     ~actual =
   let symbol = Ast.binary_op_symbol op in
-  let works_on = if op = AddFloat then "Floats" else "Ints" in
-  match (resolve expected, resolve actual, counterpart op) with
-  | (Int | Float), String, _ when op = Add || op = AddFloat || op = Pow ->
-      (* [+], as most languages join strings, and [^], as OCaml does. *)
+  match (preview expected, preview actual) with
+  | _, String when op = Add || op = Pow ->
       Some
-        (Printf.sprintf "`%s` works on %s; use `<>` to join Strings" symbol
-           works_on)
-  | (Int | Float), String, _ -> conversion_hint operand ~expected ~actual
-  | (Int | Float), Named ("List", _), _ when op = Add || op = AddFloat ->
-      (* [+], as Python appends lists. *)
-      Some
-        (Printf.sprintf "`%s` works on %s; use `++` to append lists" symbol
-           works_on)
-  | String, Named ("List", _), _ ->
+        (Printf.sprintf "`%s` works on numbers; use `<>` to join Strings" symbol)
+  | _, Named ("List", _) when op = Add ->
+      Some "`+` works on numbers; use `++` to append lists"
+  | String, Named ("List", _) ->
       Some "`<>` joins Strings; use `++` to append lists"
-  | String, Bytes, _ when Option.map resolve beside = Some Bytes ->
+  | String, Bytes when Option.map resolve beside = Some Bytes ->
       Some "`<>` joins Strings; use `Bytes.concat([left, right])` to join bytes"
-  | Int, Char, _ -> conversion_hint operand ~expected ~actual
-  | String, other, _ -> (
+  | String, other -> (
       match Option.map resolve beside with
       | Some String | None -> conversion_hint operand ~expected ~actual:other
       | Some _ ->
           (* [a <> b], as SQL and OCaml write "not equal": neither side is a
              String, so nothing was meant to be joined. *)
           Some differ_hint)
-  | Int, Float, Some other ->
+  | Int, Dec when op = Add || op = Sub || op = Mul ->
+      Some "convert the Int on the left with `Int.to_dec(…)`"
+  | Int, Float when op = Add || op = Sub || op = Mul ->
+      Some "convert the Int on the left with `Int.to_float(…)`"
+  | Int, (Dec | Float) when op = IntDiv ->
+      Some "use `/` to divide Decs or Floats"
+  | Int, Float when op = Pow ->
+      Some "for a Float exponent, use `Float.power(base, ~exponent = …)`"
+  | (Dec | Float), Int when op = Div ->
       Some
-        (Printf.sprintf "`%s` works on Ints; use `%s` for Floats"
-           (Ast.binary_op_symbol op)
-           (Ast.binary_op_symbol other))
-  | Float, Int, Some other ->
-      Some
-        (Printf.sprintf "`%s` works on Floats; use `%s` for Ints, or %s"
-           (Ast.binary_op_symbol op)
-           (Ast.binary_op_symbol other)
-           (to_float_advice operand))
-  | _ -> None
+        "use `div` for integer division or convert both sides to the same type \
+         with `Int.to_dec(…)` or `Int.to_float(…)`"
+  | _ -> conversion_hint operand ~expected ~actual
 
 (* The name of the type variable that [ty] is, if it is one that a signature
    introduced and that is still being checked against. *)
@@ -2225,7 +2290,7 @@ let of_owner env name =
 let type_variable_hint env ~expected ~actual =
   let show = Types.printer [ expected; actual ] in
   let explain name ty other =
-    match (rigid_name other, resolve other) with
+    match (rigid_name other, preview other) with
     | Some other_name, _ when other_name = name ->
         (* Only functions that are checked together can bring two variables
            of one name face to face. *)
@@ -2241,7 +2306,7 @@ let type_variable_hint env ~expected ~actual =
              "`%s` and `%s` are type variables, and each can stand for a \
               different type"
              (show expected) (show actual))
-    | None, (Int | Float | Named _) ->
+    | None, (Int | Dec | Float | Named _) ->
         Some
           (Printf.sprintf
              "`%s` is a type variable%s, so it can stand for any type; write \
@@ -2278,7 +2343,7 @@ let settled_hint env (expr : Ast.expr) =
             _;
           } -> (
           let ty = Effects.typ scheme in
-          match resolve ty with
+          match preview ty with
           | Variable { contents = Unsolved (_, { needs = []; _ }) } -> None
           | _ ->
               Some
@@ -2374,6 +2439,7 @@ let mismatch_hint env (expr : Ast.expr) unmet ~expected ~actual =
   first_hint
     [
       quotes_hint expr ~expected ~actual;
+      float_literal_hint expr ~expected ~actual;
       unapplied_hint expr ~expected ~actual;
       joined_hint expr ~expected ~actual;
       unmet;
@@ -2389,7 +2455,7 @@ let infinite_type (at : Location.t) variable ty =
     match resolve ty with
     | Function _ -> true
     | Named (_, arguments) -> List.exists has_function arguments
-    | Int | Float | String | Char | Bytes | Variable _ -> false
+    | Int | Dec | Float | String | Char | Bytes | Variable _ -> false
   in
   Diagnostics.fail at
     ~hint:
@@ -2523,7 +2589,7 @@ let unmet_hint env ~expected ~actual ({ need; needed_by; cause } : Types.unmet)
        leave room for the hint that points out that use. *)
     match (need, resolve cause.lacking) with
     | ( (Comparable | Custom _),
-        (Int | Float | String | Char | Bytes | Named _ | Function _) )
+        (Int | Dec | Float | String | Char | Bytes | Named _ | Function _) )
       when cause.via = [] && is_variable needed_by (resolve actual) ->
         None
     | _ -> reason
@@ -2539,6 +2605,121 @@ let unmet_hint env ~expected ~actual ({ need; needed_by; cause } : Types.unmet)
       | None -> required)
 
 let requirements env = Evidence.requirements env.instances
+
+let number env expr domain =
+  let ty =
+    Types.fresh ~default_at:env.numbers.scope ~domain env.variables
+      ~level:env.level
+  in
+  env.numbers.pending <- (expr, ty) :: env.numbers.pending;
+  ty
+
+let numeric_choice (scope : Types.number_scope) ty =
+  let ty = resolve ty in
+  match (ty, Types.numeric_default ty) with
+  | Variable { contents = Unsolved (_, { default_at = Some outer; _ }) }, Some _
+    when (not outer.closed) && outer.depth < scope.depth ->
+      `Later
+  | _, Some default -> `Default default
+  | ty, None -> `Other ty
+
+(* Suggest a parameter annotation at a call only for a numeric default, not
+   a type fixed by the body or signature. Look only after field lookup. *)
+let inferred_parameters scope (fn : unfinished) =
+  let rec defaulted ty =
+    match numeric_choice scope ty with
+    | `Default _ -> true
+    | `Other (Named ("List", [ element ])) -> defaulted element
+    | `Later | `Other _ -> false
+  in
+  let collect names (param : Ast.param) ty =
+    if defaulted ty then param.name.node :: names else names
+  in
+  let numeric_defaults = List.fold_left2 collect [] fn.params fn.param_types in
+  parameters_of ~numeric_defaults fn.params
+
+let default_hint described defaults (name, named) inferred wanted =
+  let rec alternative inferred wanted =
+    match (preview inferred, preview wanted) with
+    | Named ("List", [ left ]), Named ("List", [ right ]) ->
+        alternative left right
+    | Int, Dec -> Some "Dec"
+    | (Int | Dec), Float -> Some "Float"
+    | _ -> None
+  in
+  if not (List.mem name defaults) then None
+  else
+    Option.map
+      (fun number ->
+        let show = Types.printer [] in
+        Printf.sprintf
+          "`%s` in %s defaulted to `%s`; to calculate with `%s`, write `%s%s : \
+           %s` in its definition"
+          name described (show inferred) number
+          (if named then "~" else "")
+          name (show wanted))
+      (alternative inferred wanted)
+
+(* Passing [double] to [List.map] can reveal the same mismatch as calling
+   [double] directly. The default belongs to the callback, not to [map]. *)
+let callback_hint env argument ~expected ~actual =
+  match (resolve expected, resolve actual, (unqualified env argument).node) with
+  | Function (wanted, _, _), Function (inferred, _, _), Var name
+    when List.compare_lengths wanted inferred = 0 ->
+      Option.bind (Names.find name.node env.names).parameters
+        (fun { labels; numeric_defaults } ->
+          let described = Printf.sprintf "`%s`" name.node in
+          List.find_map
+            (fun (label, (ty, target)) ->
+              default_hint described numeric_defaults label ty target)
+            (List.combine labels (List.combine inferred wanted)))
+  | _ -> None
+
+(* A value doesn't introduce a generalization level. It does have its own
+   numeric choices. Only a choice shared with an enclosing parameter,
+   calculation or pending field read stays open, not one shared with e.g.
+   a local alias of id. A group resolves its pending reads before defaulting. *)
+let number_scope env ~group =
+  let scope : Types.number_scope =
+    { depth = env.numbers.scope.depth + 1; closed = false }
+  in
+  let groups =
+    if group then (env.level + 1, scope) :: env.numbers.groups
+    else env.numbers.groups
+  in
+  let numbers = { scope; groups; pending = [] } in
+  let settle ((expr : Ast.expr), ty) =
+    match (numeric_choice scope ty, expr.node) with
+    | `Later, _ -> env.numbers.pending <- (expr, ty) :: env.numbers.pending
+    | `Other Float, Int n
+      when Int64.unsigned_bitsize (Int64.abs n) - Int64.trailing_zeros n > 53 ->
+        (* Powers of two go in the exponent. Only the remaining bits must
+           fit the significand, even above 2^53. *)
+        Diagnostics.fail expr.location
+          ~hint:
+            (Printf.sprintf
+               "write `%Ldf64` to round to `%.0f`, or use `Int` or `Dec` to \
+                keep the exact value"
+               n (Int64.to_float n))
+          (Printf.sprintf
+             "the whole number `%Ld` doesn't fit exactly in a Float" n)
+    | `Default default, _ -> (
+        match Types.unify ~requirements:(requirements env) default ty with
+        | Ok () -> ()
+        | Error (Unmet { cause; _ }) ->
+            Diagnostics.fail expr.location ?hint:(unmet_reason env cause)
+              (Printf.sprintf
+                 "the default type `%s` for this number does not satisfy `%s`"
+                 (Types.printer [] default)
+                 (constraint_name cause.missing))
+        | Error _ -> invalid_arg "Type_checker: invalid numeric default")
+    | _ -> ()
+  in
+  let finish () =
+    List.iter settle (List.rev numbers.pending);
+    scope.closed <- true
+  in
+  ({ env with numbers }, finish)
 
 (* Make [actual] the same type as [expected], solving what is still unknown in
    either. [otherwise] reports a mismatch, which every place words in its own
@@ -2561,21 +2742,32 @@ let joined env at actual =
 (* Only point to a branch or list element whose type was known before it
    met the others. In [[], [1], ["a"]] it is [1], not the empty list. Keep
    its own type: the common type can have different invocation requirements. *)
-type alternatives = { common : Types.t; known : (Location.t * Types.t) option }
+type alternatives = { common : Types.t; known : (Ast.expr * Types.t) option }
 
-let known_result at ty = if Types.fully_known ty then Some (at, ty) else None
+let known_result expr ty =
+  if Types.fully_known ~defaults:true ty then Some (expr, ty) else None
 
-let first_result env at actual =
-  { common = joined env at actual; known = known_result at actual }
+let first_result env (expr : Ast.expr) actual =
+  { common = joined env expr.location actual; known = known_result expr actual }
 
 let check_result env kind earlier (expr : Ast.expr) actual =
   let expected = earlier.common in
   let next =
     match earlier.known with
+    | None -> { earlier with known = known_result expr actual }
+    | Some _ when Types.numeric_default expected <> None && resolve actual = Dec
+      ->
+        (* In [0, 0.5, x], it is 0.5, not 0, that chose Dec. *)
+        { earlier with known = Some (expr, actual) }
     | Some _ -> earlier
-    | None -> { earlier with known = known_result expr.location actual }
   in
   unify_at env expr.location ~expected ~actual ~otherwise:(fun unmet ->
+      let here, other, expected, actual =
+        match earlier.known with
+        | Some (first, ty) when prefer_first first ~expected ~actual ->
+            (first, Some (expr, actual), actual, ty)
+        | known -> (expr, known, expected, actual)
+      in
       let what, previous, current =
         match kind with
         | `If ->
@@ -2585,22 +2777,26 @@ let check_result env kind earlier (expr : Ast.expr) actual =
         | `Match -> ("the branches of a `match`", "this branch", "this one")
         | `List -> ("the elements of a list", "this element", "this one")
       in
+      let previous, current =
+        if kind = `If && here != expr then (current, previous)
+        else (previous, current)
+      in
       let a = describing [ expected; actual ] in
       let current = Printf.sprintf "%s is %s" current (a actual) in
       let related, conflict =
-        match earlier.known with
-        | Some (at, ty) ->
+        match other with
+        | Some (there, ty) ->
             let label = Printf.sprintf "%s is %s" previous (a ty) in
-            ([ Diagnostics.related at label ], current)
+            ([ Diagnostics.related there.location label ], current)
         | None -> ([], Printf.sprintf "%s, not %s" current (a expected))
       in
-      Diagnostics.fail expr.location ~related
+      Diagnostics.fail here.location ~related
         ?hint:
           (first_hint
              [
-               (if kind = `List then conversion_hint expr ~expected ~actual
+               (if kind = `List then conversion_hint here ~expected ~actual
                 else None);
-               mismatch_hint env expr unmet ~expected ~actual;
+               mismatch_hint env here unmet ~expected ~actual;
              ])
         (Printf.sprintf "%s must have the same type, but %s" what conflict));
   next
@@ -2659,7 +2855,7 @@ let check_comparable env (op : Ast.binary_op) (operand : Ast.expr) ty =
                     (Printf.sprintf
                        "the constructors of `%s` are not in scope here; use a \
                         comparison function or compare keys of type `Int`, \
-                        `Float`, `Char` or `String`"
+                        `Dec`, `Float`, `Char` or `String`"
                        name)
               | Named (name, _) when name <> "Bool" ->
                   let declared = Names.find name env.types in
@@ -2842,7 +3038,7 @@ let library_function env module_name name =
 
 (* [pad(…, ~width = …, ~fill = …)]. Keep simple arguments when the
    correction doesn't change their order. *)
-let call_shape ?(values = []) name (parameters : parameters) =
+let call_shape ?(values = []) name parameters =
   let written =
     List.mapi
       (fun i (parameter, by_name) ->
@@ -2893,7 +3089,7 @@ let read_field env ~level ~called_with (value : Ast.expr)
     | Some
         {
           binding = Value scheme;
-          parameters = Some ((_, false) :: after as parameters);
+          parameters = Some { labels = (_, false) :: after as parameters; _ };
           _;
         } -> (
         match
@@ -2919,7 +3115,7 @@ let read_field env ~level ~called_with (value : Ast.expr)
     Diagnostics.fail field.location ?hint:(first_hint hints)
       (Printf.sprintf "%s is %s, not a record" it (a ty))
   in
-  match resolve ty with
+  match preview ty with
   | Named (type_name, _) -> (
       let declared = Names.find type_name env.types in
       match declared.readable with
@@ -3002,6 +3198,7 @@ let read_field env ~level ~called_with (value : Ast.expr)
                        (listed names)));
             ])
   | Int -> not_a_record [ as_a_function "Int" ]
+  | Dec -> not_a_record [ as_a_function "Dec" ]
   | Float -> not_a_record [ as_a_function "Float" ]
   | String -> not_a_record [ as_a_function "String" ]
   | Char -> not_a_record [ as_a_function "Char" ]
@@ -3162,7 +3359,9 @@ let settle_reads env ~owners ~are_functions =
                 | Read { value_type; result; _ }
                   when (not (belongs_here value_type))
                        && List.exists belongs_here (Types.unsolved result) ->
-                    Types.hold ~level:env.level result;
+                    Types.hold
+                      ~default_at:(List.assoc env.level env.numbers.groups)
+                      ~level:env.level result;
                     true
                 | _ -> false)
               pending
@@ -3220,10 +3419,11 @@ let settle_reads env ~owners ~are_functions =
    that function, and each caller answers for it. Anywhere else nothing will
    ever say what it is, which is an error. What belongs to a declaration
    further out keeps waiting. *)
-let settle env ~owners ~left_open ~scopes ~are_functions =
+let settle env ~settle_numbers ~owners ~left_open ~scopes ~are_functions =
   (* The fields first: what a read finds out is what a comparison of its
      result waits for. *)
   settle_reads env ~owners ~are_functions;
+  let defaults = settle_numbers () in
   let belongs_here ty =
     match resolve ty with
     | Variable { contents = Unsolved (level, _) } -> level > env.level
@@ -3250,7 +3450,8 @@ let settle env ~owners ~left_open ~scopes ~are_functions =
             ( compared,
               match rule_of op with
               | Ordering -> Types.Comparable
-              | Equality | Fixed _ | In_front | Appended -> Types.Eq );
+              | Equality | Arithmetic | Fixed _ | In_front | Appended ->
+                  Types.Eq );
           ]
       | Use { asked; _ } -> asked
       | Read _ -> []
@@ -3295,7 +3496,8 @@ let settle env ~owners ~left_open ~scopes ~are_functions =
         in
         unsettled waiting undecided ~owner ~is_function:are_functions
   in
-  env.waiting := List.rev (List.filter keeps_waiting (List.rev !(env.waiting)))
+  env.waiting := List.rev (List.filter keeps_waiting (List.rev !(env.waiting)));
+  defaults
 
 (* Fail because no constructor is called [name]. [matched] is the type of the
    value that the constructor was meant to build or to take apart, where that
@@ -3304,8 +3506,9 @@ let unknown_constructor env (name : string Ast.located) ~matched =
   Diagnostics.fail name.location
     ~hint:
       (if name.node = "String" then
-         "`String` is a type, not a constructor; `Int.to_string(…)` and \
-          `Float.to_string(…)` turn a number into a String"
+         "`String` is a type, not a constructor; `Int.to_string(…)`, \
+          `Dec.to_string(…)` and `Float.to_string(…)` turn a number into a \
+          String"
        else if name.node = "Bytes" then
          "`Bytes` is a type, not a constructor; use `Bytes.from_list(…)` or \
           `Bytes.from_string(…)`"
@@ -3433,8 +3636,7 @@ let no_tilde_in_data (name : string Ast.located) =
    before a [|>] is, when the call is on the right of one: that value is the
    first argument, and [arguments] are the ones after it. *)
 let named_as_declared ?(piped : Location.t option) (call : Location.t) ~name
-    ~described (parameters : parameters option) (arguments : Ast.argument list)
-    =
+    ~described parameters (arguments : Ast.argument list) =
   (* The value before a [|>] has no name to be passed by. *)
   (match (piped, parameters, name) with
   | Some value, Some ((first, true) :: _ as parameters), Some name ->
@@ -3842,6 +4044,8 @@ let rec check_pattern ?subject ?(in_binding = false) env (pattern : Ast.pattern)
               (first_hint
                  [
                    (match resolve matched with
+                   | Dec ->
+                       Some "match a name and compare the Dec in the branch"
                    | Float ->
                        Some
                          "a Float cannot be matched against a number; match a \
@@ -4432,7 +4636,8 @@ and infer_resolved ?expected ~called_with (env : env) original expr =
 and infer_node ?expected ~called_with (env : env) original (expr : Ast.expr) :
     Types.t =
   match expr.node with
-  | Int _ -> Int
+  | Int _ -> number env expr Number
+  | Dec _ -> Dec
   | Float _ -> Float
   | String _ -> String
   | Char _ -> Char
@@ -4485,21 +4690,16 @@ and infer_node ?expected ~called_with (env : env) original (expr : Ast.expr) :
             (Printf.sprintf "there is no value named `%s` in scope" name))
   | Unary (op, operand) ->
       let expected : Types.t =
-        match op with Negate -> Int | NegateFloat -> Float | Not -> Types.bool
+        match op with Negate -> number env expr Number | Not -> Types.bool
       in
       let actual = infer env operand in
       unify_at env operand.location ~expected ~actual ~otherwise:(fun unmet ->
           Diagnostics.fail operand.location
-            ?hint:
-              (match (op, resolve actual) with
-              | Negate, Float -> Some "use `-.` to negate a Float"
-              | NegateFloat, Int ->
-                  Some
-                    (Printf.sprintf "use `-` to negate an Int, or %s"
-                       (to_float_advice operand))
-              | _ -> mismatch_hint env operand unmet ~expected ~actual)
+            ?hint:(mismatch_hint env operand unmet ~expected ~actual)
             (Printf.sprintf "`%s` needs %s, but this is %s"
-               (Ast.unary_op_symbol op) (a expected) (a actual)));
+               (Ast.unary_op_symbol op)
+               (if op = Negate then "a number" else a expected)
+               (a actual)));
       expected
   | Binary (op, left, right) -> infer_binary env expr op left right
   | Call (callee, arguments) ->
@@ -4509,12 +4709,16 @@ and infer_node ?expected ~called_with (env : env) original (expr : Ast.expr) :
   | Access (value, field) -> (
       let value_type = infer env value in
       match resolve value_type with
-      | Variable { contents = Unsolved (own, _) } ->
+      | Variable { contents = Unsolved (own, { domain = Any; _ }) } ->
           (* Nothing says what the value is yet. The rest of the declaration
              may, so the read waits for its end. The type of the field lives
              where the type of the value does: a declaration in between is
              not generic in it. *)
-          let result = Types.fresh env.variables ~level:env.level in
+          let result =
+            Types.fresh
+              ~default_at:(List.assoc own env.numbers.groups)
+              env.variables ~level:env.level
+          in
           Types.hold ~level:own result;
           env.waiting :=
             {
@@ -4550,7 +4754,7 @@ and infer_node ?expected ~called_with (env : env) original (expr : Ast.expr) :
                "the condition of an `if` must be a Bool, but this is %s"
                (a condition_type)));
       let first =
-        first_result env then_branch.location (infer ?expected env then_branch)
+        first_result env then_branch (infer ?expected env then_branch)
       in
       let actual = infer ?expected env else_branch in
       (check_result env `If first else_branch actual).common
@@ -4573,7 +4777,7 @@ and infer_list ?expected env (elements : Ast.expr list) : Types.t =
         | Some (Named ("List", [ element ])) -> Some element
         | _ -> None
       in
-      let first = first_result env first.location (infer ?expected env first) in
+      let first = first_result env first (infer ?expected env first) in
       let result =
         List.fold_left
           (fun earlier element ->
@@ -4594,7 +4798,7 @@ and infer_match ?expected env keyword (subject : Ast.expr)
         let env = check_pattern ~subject env branch.pattern matched in
         let actual = infer ?expected env branch.body in
         match earlier with
-        | None -> Some (first_result env branch.body.location actual)
+        | None -> Some (first_result env branch.body actual)
         | Some earlier ->
             Some (check_result env `Match earlier branch.body actual))
       None branches
@@ -4679,6 +4883,7 @@ and infer_lambda ?expected env (lambda : Ast.expr) (params : Ast.param list)
                  One that it leaves open is settled by how the parameter is
                  used. *)
               let ty = Types.distinct ~level:env.level ty in
+              Types.hold ~default_at:env.numbers.scope ~level:env.level ty;
               match resolve ty with
               | Variable { contents = Unsolved _ } -> (ty, Parameter)
               | _ -> (ty, Stated))
@@ -4689,7 +4894,9 @@ and infer_lambda ?expected env (lambda : Ast.expr) (params : Ast.param list)
                    "this function takes %d %s, but %s is expected here" count
                    (plural count "parameter") (a expected))
           | None, None, (None | Some (Variable { contents = Unsolved _ })) ->
-              (Types.fresh env.variables ~level:env.level, Parameter)
+              ( Types.fresh ~default_at:env.numbers.scope env.variables
+                  ~level:env.level,
+                Parameter )
           | None, None, Some expected ->
               Diagnostics.fail lambda.location
                 (Printf.sprintf "this is a function, but %s is expected here"
@@ -4713,11 +4920,28 @@ and infer_binary env (whole : Ast.expr) op (left : Ast.expr) (right : Ast.expr)
   let type_of (operand : Ast.expr) =
     Result.to_option (Diagnostics.catch (fun () -> infer env operand))
   in
+  let mismatch operand ~expected ~actual =
+    if operand == right && prefer_first left ~expected ~actual then
+      (left, actual, expected)
+    else (operand, expected, actual)
+  in
   match rule_of op with
-  | Fixed (expected, result) ->
-      let check_operand ~beside (operand : Ast.expr) =
+  | (Fixed _ | Arithmetic) as rule ->
+      let expected, result =
+        match rule with
+        | Fixed (expected, result) -> (expected, result)
+        | _ ->
+            let n =
+              number env whole (if op = Div then Fractional else Number)
+            in
+            (n, n)
+      in
+      let check_operand ~beside expected (operand : Ast.expr) =
         let actual = infer env operand in
         unify_at env operand.location ~expected ~actual ~otherwise:(fun unmet ->
+            let operand, expected, actual =
+              mismatch operand ~expected ~actual
+            in
             Diagnostics.fail operand.location
               ?hint:
                 (first_hint
@@ -4726,11 +4950,22 @@ and infer_binary env (whole : Ast.expr) op (left : Ast.expr) (right : Ast.expr)
                        ~actual;
                      mismatch_hint env operand unmet ~expected ~actual;
                    ])
-              (Printf.sprintf "`%s` needs %s on each side, but this is %s"
-                 symbol (a expected) (a actual)))
+              (let requirement =
+                 match (op, Types.numeric_default expected) with
+                 | Pow, _ when operand == right -> "an Int exponent"
+                 | Pow, _ -> "a numeric base"
+                 | Div, Some _ -> "two Decs or two Floats"
+                 | _, Some _ -> "two numbers of the same type"
+                 | _ -> a expected ^ " on each side"
+               in
+               Printf.sprintf "`%s` needs %s, but this is %s" symbol requirement
+                 (a actual)))
       in
-      check_operand ~beside:(fun () -> type_of right) left;
-      check_operand ~beside:(fun () -> None) right;
+      check_operand ~beside:(fun () -> type_of right) expected left;
+      check_operand
+        ~beside:(fun () -> None)
+        (if op = Pow then Int else expected)
+        right;
       result
   | In_front ->
       let element = joined env left.location (infer env left) in
@@ -4842,11 +5077,15 @@ and infer_binary env (whole : Ast.expr) op (left : Ast.expr) (right : Ast.expr)
       unify_at env right.location ~expected:compared ~actual:right_type
         ~otherwise:(fun unmet ->
           let a = describing [ left_type; right_type ] in
-          Diagnostics.fail right.location
+          let operand, expected, actual =
+            mismatch right ~expected:left_type ~actual:right_type
+          in
+          Diagnostics.fail operand.location
             ?hint:
               (first_hint
                  [
                    unmet;
+                   float_literal_hint operand ~expected ~actual;
                    quotes_hint right ~expected:left_type ~actual:right_type;
                    quotes_hint left ~expected:right_type ~actual:left_type;
                  ])
@@ -4970,12 +5209,13 @@ and infer_call ?expected ?(piped : Ast.expr option) env (at : Location.t)
   in
   (* What a call gives by name, where the callee is a [fun] that is called by
      its own name. *)
-  let parameters =
+  let parameters, numeric_defaults =
     match callee.node with
-    | Var name ->
-        Option.bind (Names.find_opt name.node env.names) (fun (entry : entry) ->
-            entry.parameters)
-    | _ -> None
+    | Var name -> (
+        match (Names.find name.node env.names).parameters with
+        | Some { labels; numeric_defaults } -> (Some labels, numeric_defaults)
+        | None -> (None, []))
+    | _ -> (None, [])
   in
   (match (fields, callee.node, piped) with
   | [], Constructor { node = name; _ }, _ ->
@@ -5109,14 +5349,17 @@ and infer_call ?expected ?(piped : Ast.expr option) env (at : Location.t)
         | _ -> None)
     | _ -> None
   in
-  (* The functions of [Int], of [Float] and of [Char] that take a value of
-     one of those types and give one back are conversions. *)
-  let conversion =
+  (* Only a conversion can be redundant. A function like [Float.sqrt]
+     shouldn't be removed just because it also returns a Float. *)
+  let converts =
     match imported_function with
-    | Some ((("Int" | "Float" | "Char") as from), name, _) -> Some (from, name)
-    | _ -> None
+    | Some ("String", ("to_int" | "to_dec" | "to_float"), _)
+    | Some ("Float", ("ceiling" | "floor" | "round" | "truncate"), _) ->
+        true
+    | Some (("Int" | "Dec" | "Float" | "Char"), name, _) ->
+        String.starts_with ~prefix:"to_" name
+    | _ -> false
   in
-  let converts = Option.is_some conversion in
   List.iteri
     (fun index (param, argument) ->
       let argument = Ast.argument_value argument in
@@ -5125,60 +5368,48 @@ and infer_call ?expected ?(piped : Ast.expr option) env (at : Location.t)
         ~otherwise:(fun unmet ->
           let already_converted =
             match
-              (resolve argument_type, resolve result, imported_function)
+              (preview argument_type, preview result, imported_function)
             with
-            | Int, Int, _ | Float, Float, _ | String, String, _ | Char, Char, _
-              ->
+            | Int, Int, _
+            | Dec, Dec, _
+            | Float, Float, _
+            | String, String, _
+            | Char, Char, _ ->
                 converts
-            | Char, Named (_, [ made ]), _ ->
-                (* [Int.to_char], which gives an [Option]. *)
-                converts && resolve made = Char
-            | ( ((Int | Float) as given),
-                Named (_, [ made ]),
-                Some ("String", ("to_int" | "to_float"), _) ) ->
-                resolve made = given
+            | ((Int | Dec | Float | Char) as given), Named (_, [ made ]), _ ->
+                converts && resolve made = given
             | Bytes, _, Some ("Bytes", ("from_string" | "from_list"), _)
             | String, _, Some ("Bytes", "to_string", _) ->
                 true
             | Named ("List", [ element ]), _, Some ("Bytes", "to_list", _) ->
-                resolve element = Int
+                preview element = Int
             | _ -> false
           in
           let a = describing [ param; argument_type ] in
           (* The function that does the same for what is given. *)
           let twin =
-            match (conversion, resolve argument_type) with
-            | Some (from, "to_string"), ((Int | Float | Char) as given) ->
-                let its_module =
-                  match given with
-                  | Int -> "Int"
-                  | Float -> "Float"
-                  | _ -> "Char"
-                in
-                if its_module = from then None
-                else
-                  Some
-                    (Printf.sprintf
-                       "`%s.to_string` takes %s; for %s, use `%s.to_string(…)`"
-                       from (a param) (a argument_type) its_module)
-            | _ -> (
-                (* [List.length(text)]: several sequences have functions of
-                   the same names for what they work on. *)
-                match (imported_function, resolve argument_type) with
-                | Some (from, name, written), given when index = 0 ->
-                    Option.map
-                      (Printf.sprintf "`%s` takes %s; for %s, use `%s(…)`"
-                         written (a param) (a argument_type))
-                      (match (from, given) with
-                      | ("List" | "Bytes"), String ->
-                          library_function env "String" name
-                      | ("List" | "String"), Bytes ->
-                          library_function env "Bytes" name
-                      | ("String" | "Bytes"), Named ("List", [ element ])
-                        when name <> "to_string" || resolve element = Char ->
-                          library_function env "List" name
-                      | _ -> None)
-                | _ -> None)
+            match (imported_function, preview argument_type) with
+            | Some (from, name, written), given when index = 0 ->
+                Option.map
+                  (Printf.sprintf "`%s` takes %s; for %s, use `%s(…)`" written
+                     (a param) (a argument_type))
+                  (match (from, name, given) with
+                  | ( ("Int" | "Dec" | "Float" | "Char"),
+                      "to_string",
+                      (Int | Dec | Float | Char) )
+                  | ("Int" | "Dec" | "Float"), "abs", (Int | Dec | Float)
+                  | ("Int" | "Dec"), "to_float", (Int | Dec)
+                  | ("Float" | "Dec"), "to_int", (Float | Dec) ->
+                      library_function env (Types.printer [] given) name
+                  | ("List" | "Bytes"), _, String ->
+                      library_function env "String" name
+                  | ("List" | "String"), _, Bytes ->
+                      library_function env "Bytes" name
+                  | ("String" | "Bytes"), _, Named ("List", [ element ])
+                    when name <> "to_string" || resolve element = Char ->
+                      library_function env "List" name
+                  | _ -> None)
+            | _ -> None
           in
           (* [List.map(text, f)]: a String is not the list of its characters. *)
           let as_a_list =
@@ -5190,6 +5421,9 @@ and infer_call ?expected ?(piped : Ast.expr option) env (at : Location.t)
                       characters")
                   (library_function env "String" "to_list")
             | _ -> None
+          in
+          let parameter =
+            Option.bind parameters (fun ps -> List.nth_opt ps index)
           in
           Diagnostics.fail argument.location
             ?hint:
@@ -5203,6 +5437,11 @@ and infer_call ?expected ?(piped : Ast.expr option) env (at : Location.t)
                    [
                      twin;
                      as_a_list;
+                     Option.bind parameter (fun label ->
+                         default_hint described numeric_defaults label param
+                           argument_type);
+                     callback_hint env argument ~expected:param
+                       ~actual:argument_type;
                      conversion_hint argument ~expected:param
                        ~actual:argument_type;
                      mismatch_hint env argument unmet ~expected:param
@@ -5212,10 +5451,7 @@ and infer_call ?expected ?(piped : Ast.expr option) env (at : Location.t)
                      (* An argument is counted as the function declares it,
                         and in a piped call the first is not written where
                         the others are. *)
-                     (match
-                        Option.bind parameters (fun parameters ->
-                            List.nth_opt parameters index)
-                      with
+                     (match parameter with
                      | Some (_, true) -> None
                      | Some (_, false) | None ->
                          if is_piped && index > 0 then
@@ -5225,11 +5461,7 @@ and infer_call ?expected ?(piped : Ast.expr option) env (at : Location.t)
                                 described)
                          else None);
                    ])
-            (match
-               ( List.nth_opt fields index,
-                 Option.bind parameters (fun parameters ->
-                     List.nth_opt parameters index) )
-             with
+            (match (List.nth_opt fields index, parameter) with
             | _ when is_piped && index = 0 ->
                 Printf.sprintf
                   "the value before a `|>` is the first argument of %s, which \
@@ -5388,6 +5620,7 @@ and check_functions env (declarations : Ast.decl list) : env =
   let level = env.level + 1 in
   let parent = env.effects in
   let env = { env with effects = Effects.enter parent } in
+  let body_env, settle_numbers = number_scope env ~group:true in
   let functions =
     List.filter_map
       (fun (decl : Ast.decl) ->
@@ -5406,7 +5639,9 @@ and check_functions env (declarations : Ast.decl list) : env =
             let or_unknown stated =
               match stated with
               | Some ty -> ty
-              | None -> Types.fresh env.variables ~level
+              | None ->
+                  Types.fresh ~default_at:body_env.numbers.scope env.variables
+                    ~level
             in
             let param_types = List.map or_unknown stated_params in
             let result = or_unknown stated_result in
@@ -5457,7 +5692,7 @@ and check_functions env (declarations : Ast.decl list) : env =
             fn.params;
         bind_name env fn.name (Value fn.own_scheme) fn.own_origin
           ~parameters:(parameters_of fn.params))
-      env functions
+      body_env functions
   in
   let body_type (fn : unfinished) =
     Types.Function (fn.param_types, fn.invocation, fn.result)
@@ -5525,19 +5760,30 @@ and check_functions env (declarations : Ast.decl list) : env =
                  "`%s` is used as if it returned %s, but its body is %s"
                  fn.name.node (a expected) (a actual))))
     functions;
+  let finish_numbers () =
+    let with_parameters =
+      List.map
+        (fun fn -> (fn, inferred_parameters body_env.numbers.scope fn))
+        functions
+    in
+    settle_numbers ();
+    with_parameters
+  in
   (* What a comparison asks of a type that a function leaves open goes into
      the type of that function, so this comes before the types are closed. *)
-  settle env
-    ~owners:(List.map (fun (fn : unfinished) -> fn.name.node) functions)
-    ~left_open:(fun () ->
-      List.concat_map
-        (fun (fn : unfinished) -> Types.unsolved (Effects.typ fn.own_scheme))
-        functions)
-    ~scopes:
-      (List.map
-         (fun (fn : unfinished) -> (fn.name.node, fn.type_variables))
-         functions)
-    ~are_functions:true;
+  let with_parameters =
+    settle env ~settle_numbers:finish_numbers
+      ~owners:(List.map (fun (fn : unfinished) -> fn.name.node) functions)
+      ~left_open:(fun () ->
+        List.concat_map
+          (fun (fn : unfinished) -> Types.unsolved (Effects.typ fn.own_scheme))
+          functions)
+      ~scopes:
+        (List.map
+           (fun (fn : unfinished) -> (fn.name.node, fn.type_variables))
+           functions)
+      ~are_functions:true
+  in
   (* A complete signature has a separate scheme for callers. Its body
      uses the rigid variables of the definition, not those of the scheme. *)
   List.iter
@@ -5564,18 +5810,19 @@ and check_functions env (declarations : Ast.decl list) : env =
          functions)
   in
   List.fold_left2
-    (fun env (fn : unfinished) scheme ->
+    (fun env ((fn : unfinished), parameters) scheme ->
       check_named_parameters fn;
       Types.generalize ~level:env.level (Effects.typ scheme);
-      bind_name env fn.name (Value scheme) Stated
-        ~parameters:(parameters_of fn.params))
+      bind_name env fn.name (Value scheme) Stated ~parameters)
     { env with effects = parent }
-    functions schemes
+    with_parameters schemes
 
 (* The names a pattern binds are in scope only after its right side. *)
 and check_binding env pattern value =
-  let matched = infer env value in
+  let inner, settle_numbers = number_scope env ~group:false in
+  let matched = infer inner value in
   let env = check_pattern ~subject:value ~in_binding:true env pattern matched in
+  settle_numbers ();
   (env, matched)
 
 (* Bring names into scope in order. At [<-] the rest of the block is the
@@ -5599,11 +5846,13 @@ and check_declared env (decl : Ast.decl) : env =
   match decl.node with
   | Value { name; annotation; body; _ } ->
       ensure_new env name;
+      let inner, settle_numbers = number_scope env ~group:false in
       let ty =
         check_value
-          { env with inside = name.node :: env.inside }
+          { inner with inside = name.node :: env.inside }
           name annotation body
       in
+      settle_numbers ();
       (* A value is never generic: what its definition leaves open is settled
          by the rest of the declaration it is in. *)
       let origin =
@@ -5878,17 +6127,18 @@ let check_group env (group : Ast.decl list) : env =
   | [ { node = Value { name; annotation; body; _ }; _ } ] ->
       let parent = env.effects in
       let env = { env with effects = Effects.enter parent } in
+      let inner, settle_numbers = number_scope env ~group:true in
       let ty =
         check_value
           {
-            env with
+            inner with
             level = env.level + 1;
             inside = [ name.node ];
             invocation = Uses ([], Some name.location);
           }
           name annotation body
       in
-      settle env ~owners:[ name.node ]
+      settle env ~settle_numbers ~owners:[ name.node ]
         ~left_open:(fun () -> Types.unsolved ty)
         ~scopes:[] ~are_functions:false;
       if name.node = "main" then
@@ -5936,7 +6186,7 @@ let variances ~own (types : declared Names.t)
     match (Names.find name constructors).scheme with
     | Function (fields, _, Named (owner, parameters)) ->
         let rec visit positive path = function
-          | Int | Float | String | Char | Bytes -> ()
+          | Int | Dec | Float | String | Char | Bytes -> ()
           | Function (args, _, result) ->
               List.iter (visit (not positive) path) args;
               visit positive path result
@@ -7053,7 +7303,7 @@ let check_exposed_types ~upper (env : env) (program : Ast.program)
   (* The first private type of this file that [ty] mentions. *)
   let rec private_in ty =
     match resolve ty with
-    | Int | Float | String | Char | Bytes | Variable _ -> None
+    | Int | Dec | Float | String | Char | Bytes | Variable _ -> None
     | Function (params, _, result) ->
         List.find_map private_in (params @ [ result ])
     | Named (name, arguments) ->
@@ -7563,6 +7813,7 @@ let check_declarations ?example_of ?(progress = fun _ _ -> ()) ~variables
           ~hint:"give this effect group a different name"
           (Printf.sprintf "`%s` is already the name of a type" name.node))
     program.effects;
+  let scope : Types.number_scope = { depth = 0; closed = false } in
   let empty =
     {
       modules = opened.modules;
@@ -7584,6 +7835,7 @@ let check_declarations ?example_of ?(progress = fun _ _ -> ()) ~variables
       groups;
       level = 0;
       inside = [];
+      numbers = { scope; groups = [ (0, scope) ]; pending = [] };
       waiting = ref [];
     }
   in
@@ -7788,6 +8040,7 @@ let check_declarations ?example_of ?(progress = fun _ _ -> ()) ~variables
 
 type ty =
   | Int
+  | Dec
   | Float
   | String
   | Char
@@ -7921,6 +8174,7 @@ type program = {
 let rec string_of_ty (ty : ty) =
   match ty with
   | Int -> "Int"
+  | Dec -> "Dec"
   | Float -> "Float"
   | String -> "String"
   | Char -> "Char"
@@ -7940,6 +8194,7 @@ let export_as ?(requirements = fun _ -> []) show (ty : Types.t) : ty =
   let rec convert (part : Types.t) : ty =
     match Types.resolve part with
     | Types.Int -> Int
+    | Types.Dec -> Dec
     | Types.Float -> Float
     | Types.String -> String
     | Types.Char -> Char
@@ -8136,7 +8391,7 @@ let suite_tests ~(modules : modules) ~known_as ~functions ~signatures
   in
   let rec concrete ty =
     match Types.resolve ty with
-    | Int | Float | String | Char | Bytes -> true
+    | Int | Dec | Float | String | Char | Bytes -> true
     | Variable _ | Function (_, Row _, _) -> false
     | Named (_, args) -> List.for_all concrete args
     | Function (params, Uses (groups, _), result) ->

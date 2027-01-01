@@ -18,6 +18,7 @@ and handlers = (Core.id * value) list list
 
 let rec show = function
   | Scalar (Int n) -> Int64.to_string n
+  | Scalar (Dec n) -> Frontend.Decimal.to_string n
   | Scalar (Float n) -> string_of_float n
   | Scalar (Char c) -> Printf.sprintf "U+%04X" (Uchar.to_int c)
   | Scalar (String s) -> Printf.sprintf "%S" s
@@ -100,6 +101,7 @@ let binary (op : Ast.binary_op) a b =
   | Eq, _, _ -> bool (scalar_equal a b)
   | NotEq, _, _ -> bool (not (scalar_equal a b))
   | _, Scalar (Int x), Scalar (Int y) -> integer op x y
+  | Div, Scalar (Float x), Scalar (Float y) -> Scalar (Float (x /. y))
   | Concat, Scalar (String x), Scalar (String y) -> Scalar (String (x ^ y))
   | Cons, x, Elements xs -> Elements (x :: xs)
   | Append, Elements xs, Elements ys -> Elements (xs @ ys)
@@ -310,7 +312,6 @@ let run (program : Type_checker.program) =
     | Unary (Negate, a) ->
         integer Sub 0L
           (match at a with Scalar (Int n) -> n | _ -> failwith "expected Int")
-    | Unary (NegateFloat, _) -> failwith "unsupported float arithmetic"
     | Binary (op, a, b, None) -> binary op (at a) (at b)
     | Bind_evidence use -> reference !frame use
     | Binary (((Eq | NotEq) as op), a, b, Some arg) ->

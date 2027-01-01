@@ -37,6 +37,7 @@ let find instances need head =
 
 let head = function
   | Int -> ("Int", [])
+  | Dec -> ("Dec", [])
   | Float -> ("Float", [])
   | Char -> ("Char", [])
   | String -> ("String", [])
@@ -50,7 +51,14 @@ let inputs instance args =
     args instance.parameters
   |> List.concat
 
-type primitive = Integer | Real | Character | Text | Boolean | Byte_sequence
+type primitive =
+  | Integer
+  | Decimal
+  | Real
+  | Character
+  | Text
+  | Boolean
+  | Byte_sequence
 
 type argument =
   | Primitive
@@ -74,8 +82,9 @@ type selection =
 let select instances need ty =
   let equal p = Some (Builtin (Equal p)) in
   match (need, ty) with
-  | Comparable, (Int | Float | Char | String) -> Some (Builtin Primitive)
+  | Comparable, (Int | Dec | Float | Char | String) -> Some (Builtin Primitive)
   | Eq, Int -> equal Integer
+  | Eq, Dec -> equal Decimal
   | Eq, Float -> equal Real
   | Eq, Char -> equal Character
   | Eq, String -> equal Text
@@ -223,7 +232,8 @@ let resolve pending instances ~mention =
           (* The operator itself uses one operation, not a generic callee's
              entire promise. Core has direct instructions for known scalars. *)
           match argument (ty, need) with
-          | Primitive | Equal (Integer | Real | Character | Text | Boolean) ->
+          | Primitive
+          | Equal (Integer | Decimal | Real | Character | Text | Boolean) ->
               []
           | arg -> [ arg ]))
   in

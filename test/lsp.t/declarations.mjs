@@ -35,6 +35,14 @@ await session(async ({ request, notify, publication }) => {
   assert.equal(result.capabilities.hoverProvider, true);
   assert.equal(result.capabilities.documentSymbolProvider, true);
   assert.equal(await hover(3, 10), null);
+  assert.deepEqual(await hover(4, 15), {
+    range: range(4, 14, 16),
+    contents: { kind: "markdown", value: "```midnite\nInt\n```" },
+  });
+  const literal = await request(id++, "textDocument/definition", {
+    textDocument, position: { line: 4, character: 15 },
+  });
+  assert.equal(literal.result, null);
   assert.equal(await hover(0, 4), null);
   assert.equal((await hover(4, 0)).contents.value, "```midnite\nmain : Int\n```");
   const outline = await symbols();

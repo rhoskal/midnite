@@ -1,0 +1,35 @@
+import Checked
+import Cli
+import Console
+import File
+
+
+fun row(text) =
+    match String.to_dec(text) with
+    | None -> "invalid price"
+    | Some(price) ->
+        match Checked.multiply_dec(price, 3) with
+        | Ok(total) -> Dec.to_string(total)
+        | Err(_) -> "out of range"
+        end
+    end
+
+
+fun start() =
+    match File.read("prices") with
+    | Err(_) -> Cli.Failure("could not read prices")
+    | Ok(text) ->
+        let
+            report =
+                String.split(text, ~separator = "\n")
+                |> List.map(row)
+                |> List.join(~separator = "\n")
+        in
+        match Console.write_line(report) with
+        | Ok(Unit) -> Cli.Success
+        | Err(_) -> Cli.Failure("could not write totals")
+        end
+    end
+
+
+main = Cli.program(start)

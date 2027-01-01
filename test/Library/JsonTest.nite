@@ -7,6 +7,7 @@ module Library.JsonTest exposing
     , escaped_object_key
     , escaped_text
     , escapes_and_surrogate_pairs
+    , float_numbers
     , fuzz_text_round_trip
     , fuzz_unescaped_controls
     , mixed_nesting_limit
@@ -14,6 +15,7 @@ module Library.JsonTest exposing
     , negative_indent
     , nested_layout
     , number_spellings_and_repeated_keys
+    , numeral_equality_uses_spelling
     , pretty_round_trip
     , rejects_bad_numbers
     , rejects_bad_strings
@@ -41,6 +43,29 @@ fun number_spellings_and_repeated_keys() =
     Json.parse(source)
     |> Result.map(Json.to_string)
     |> Test.equal(~expected = Ok(compact))
+
+
+fun numeral_equality_uses_spelling() =
+    match Json.parse("[1.0,1.00,1e0, 1.0 ]") with
+    | Ok(Array([Number(first), Number(padded), Number(power), Number(spaced)])) ->
+        [padded, power, spaced]
+        |> List.filter(fn (n : Json.Numeral) -> n == first)
+        |> List.map(Json.spelling)
+        |> Test.equal(~expected = ["1.0"])
+    | _ -> Test.Fail("expected four JSON numbers")
+    end
+
+
+fun float_numbers() =
+    [0.1f64 + 0.2f64, -0f64, Float.infinity, -Float.infinity, Float.nan]
+    |> List.map(
+        fn (x) ->
+            Json.float(x)
+            |> Option.map(Json.to_string)
+    )
+    |> Test.equal(
+        ~expected = [Some("0.30000000000000004"), Some("-0.0"), None, None, None]
+    )
 
 
 fun round_trip(write) =

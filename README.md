@@ -1,8 +1,9 @@
 # Midnite
 
-Midnite is a strongly typed, pure functional language inspired by Elm, OCaml
-and Elixir. It's built on a simple idea: the code that's easiest to read
-should also be the easiest to change and test.
+Midnite is a language for applications that have to be right. It's strongly
+typed and purely functional, with ideas from Elm, OCaml and Elixir.
+
+The code that's easiest to read should also be the easiest to change and test.
 
 **[Getting started](docs/getting-started.md)** — Create a project with
 `midnite init`, make a test fail and use the report to fix the bug.

@@ -19,7 +19,13 @@ fun power(base : Int, exponent : Int) : Int = base ^ exponent
 
 fun negated_power() : Int = -2 ^ 63
 
+# A later zero must not short-circuit an earlier overflowing product.
+fun product(n : Int) : Int = List.product([n, 2, 0])
+
 # Pass the functions themselves to the caller in JavaScript.
+abs = Int.abs
+gcd = Int.gcd
+lcm = Int.lcm
 band = Bitwise.band
 bor = Bitwise.bor
 bxor = Bitwise.bxor
@@ -43,7 +49,7 @@ fun up(x : Float) : Int = Float.ceiling(x)
 
 fun whole_part(x : Float) : Int = Float.truncate(x)
 
-fun halved(n : Int) : Float = Int.to_float(n) /. 2.0
+fun halved(n : Int) : Float = Int.to_float(n) / 2.0f64
 
 main : Int =
-  -7 div 2 * 100 + -7 mod 2 * 10 + -2 ^ 2 + Float.round(-2.5)
+  -7 div 2 * 100 + -7 mod 2 * 10 + -2 ^ 2 + Float.round(-2.5f64)

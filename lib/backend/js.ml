@@ -18,7 +18,6 @@ type binary_op =
   | Subtract
   | Multiply
   | Divide
-  | Exponent
 
 type expr =
   | Number of string
@@ -135,35 +134,27 @@ let is_identifier key =
    own level is lower than the level its position requires. *)
 let arrow_level = 0
 let conditional_level = 1
-let unary_level = 13
-let primary_level = 14
+let unary_level = 12
+let primary_level = 13
 
-(* [(symbol, own level, level required on the left, level required on the
-   right)]. Requiring one level more on the right makes an operator
-   left-associative. *)
-let binary_info op =
-  let left_associative symbol level = (symbol, level, level, level + 1) in
-  match op with
-  | Or -> left_associative "||" 2
-  | And -> left_associative "&&" 3
-  | BitOr -> left_associative "|" 4
-  | BitXor -> left_associative "^" 5
-  | BitAnd -> left_associative "&" 6
-  | StrictEqual -> left_associative "===" 7
-  | StrictNotEqual -> left_associative "!==" 7
-  | Less -> left_associative "<" 8
-  | LessEqual -> left_associative "<=" 8
-  | Greater -> left_associative ">" 8
-  | GreaterEqual -> left_associative ">=" 8
-  | ShiftLeft -> left_associative "<<" 9
-  | ShiftRight -> left_associative ">>" 9
-  | Add -> left_associative "+" 10
-  | Subtract -> left_associative "-" 10
-  | Multiply -> left_associative "*" 11
-  | Divide -> left_associative "/" 11
-  (* [**] is right-associative, and JavaScript rejects a unary operator
-     directly on its left: [-a ** b] is a syntax error. *)
-  | Exponent -> ("**", 12, primary_level, 12)
+let binary_info = function
+  | Or -> ("||", 2)
+  | And -> ("&&", 3)
+  | BitOr -> ("|", 4)
+  | BitXor -> ("^", 5)
+  | BitAnd -> ("&", 6)
+  | StrictEqual -> ("===", 7)
+  | StrictNotEqual -> ("!==", 7)
+  | Less -> ("<", 8)
+  | LessEqual -> ("<=", 8)
+  | Greater -> (">", 8)
+  | GreaterEqual -> (">=", 8)
+  | ShiftLeft -> ("<<", 9)
+  | ShiftRight -> (">>", 9)
+  | Add -> ("+", 10)
+  | Subtract -> ("-", 10)
+  | Multiply -> ("*", 11)
+  | Divide -> ("/", 11)
 
 (* How loosely the outermost part of [expression] binds. *)
 let level expression =
@@ -172,9 +163,7 @@ let level expression =
   | Spread _ | Member _ | Call _ | Generator _ | Yield _ ->
       primary_level
   | Unary _ | Await _ -> unary_level
-  | Binary (op, _, _) ->
-      let _, level, _, _ = binary_info op in
-      level
+  | Binary (op, _, _) -> snd (binary_info op)
   | Conditional _ -> conditional_level
   | Arrow _ -> arrow_level
 
@@ -246,12 +235,13 @@ let rec expr ?(no_brace = false) buffer indent required expression =
       expr buffer indent unary_level operand;
       if apart then add ")"
   | Binary (op, left, right) ->
-      let symbol, _, left_level, right_level = binary_info op in
-      expr ~no_brace buffer indent left_level left;
+      (* All binary operators emitted here associate to the left. *)
+      let symbol, level = binary_info op in
+      expr ~no_brace buffer indent level left;
       add " ";
       add symbol;
       add " ";
-      expr buffer indent right_level right
+      expr buffer indent (level + 1) right
   | Conditional (condition, when_true, when_false) ->
       (* A conditional nested in the "true" branch is legal without
          parentheses but hard to read, so that branch asks for one level more.

@@ -6,7 +6,12 @@
 module Order exposing
     ( Comparable(..)
     , Order(..)
+    , clamp
+    , max
+    , min
     )
+
+import Option exposing (Option(..))
 
 
 ## The left value comes first, the two tie, or the right value comes first.
@@ -22,7 +27,7 @@ type Order =
 
 ## A type with one order.
 ##
-## `Int`, `Float`, `Char` and `String` have built-in orders. For a type
+## `Int`, `Dec`, `Float`, `Char` and `String` have built-in orders. For a type
 ## `T`, write `implement Comparable for T = compare` in its own module
 ## and give `compare` the type `(T, T) -> Order.Order`.
 ##
@@ -46,8 +51,56 @@ constraint Comparable<a> =
     ##
     ## ```
     ## Order.compare("ab", "a") == Order.Greater
-    ## Order.compare(0.0 /. 0.0, 0.0 /. 0.0) == Order.Equal
-    ## Order.compare(1.0, 0.0 /. 0.0) == Order.Less
+    ## Order.compare(0.0f64 / 0, 0.0f64 / 0) == Order.Equal
+    ## Order.compare(1.0f64, 0.0f64 / 0) == Order.Less
     ## ```
     fun compare(left : a, right : a) : Order
 end
+
+
+## The earlier value in `Order.compare` order, keeping the left on a tie.
+## A number comes before `NaN`.
+##
+## ```
+## Order.min(3, 5) == 3
+## Order.min(Float.nan, 1f64) == 1f64
+## ```
+fun min(left : a, right : a) : a where a : Comparable =
+    match compare(left, right) with
+    | Greater -> right
+    | _ -> left
+    end
+
+
+## The later value in `Order.compare` order, keeping the left on a tie.
+##
+## ```
+## Order.max("a", "b") == "b"
+## Order.max(-0.5, -0.3) == -0.3
+## ```
+fun max(left : a, right : a) : a where a : Comparable =
+    match compare(left, right) with
+    | Less -> right
+    | _ -> left
+    end
+
+
+## Keep `x` between the inclusive bounds in `Order.compare` order.
+## Return `None` if `low` comes after `high`. A `NaN` sorts after every
+## number, so a finite upper bound replaces it.
+##
+## ```
+## Order.clamp(12, ~low = 0, ~high = 10) == Some(10)
+## Order.clamp(0.5, ~low = 0, ~high = 1) == Some(0.5)
+## Order.clamp(5, ~low = 10, ~high = 0) == None
+## ```
+fun clamp(x : a, ~low : a, ~high : a) : Option<a> where a : Comparable =
+    match compare(low, high) with
+    | Greater -> None
+    | _ ->
+        Some(
+            x
+            |> max(low)
+            |> min(high)
+        )
+    end

@@ -1,0 +1,212 @@
+module Language.PowerTest exposing
+    ( adjacent_counts
+    , extreme_exponents
+    , near_midpoints
+    , range_limits
+    , same_exponent
+    , signs
+    , single_rounding
+    , ties
+    )
+
+import Support.Table as Table
+import Test
+
+
+below = 0.9999999999999999f64
+
+
+above = 1.0000000000000002f64
+
+
+smallest = 5.0e-324f64
+
+
+# Rounding the count can change the magnitude even when the sign is known.
+fun adjacent_counts() =
+    let
+        n = 9_007_199_254_740_993
+    in
+    [ above ^ (n - 1)
+    , above ^ n
+    , (-above) ^ n
+    , Float.power(above, ~exponent = Int.to_float(n))
+    ]
+    |> Test.equal(
+        ~expected =
+            [ 7.389056098930649f64
+            , 7.38905609893065f64
+            , -7.38905609893065f64
+            , 7.389056098930649f64
+            ]
+    )
+
+
+# Each pair of counts would round to the same Float.
+fun range_limits() =
+    Table.examples(
+        [ Pair(3_196_577_161_300_664_269, 1.7976931348623155e308f64)
+        , Pair(3_196_577_161_300_664_270, Float.infinity)
+        , Pair(-3_355_781_687_888_880_947, smallest)
+        , Pair(-3_355_781_687_888_880_948, 0f64)
+        ],
+        fn (n) -> above ^ n
+    )
+
+
+fun single_rounding() =
+    let
+        x = 1.01f64
+        y = 1.02f64
+    in
+    [x * x * x, x ^ 3, 1 / (y * y), y ^ -2, 2f64 ^ -1024, 1 / (2f64 ^ 1024)]
+    |> Test.equal(
+        ~expected =
+            [ 1.030301f64
+            , 1.0303010000000001f64
+            , 0.9611687812379854f64
+            , 0.9611687812379853f64
+            , 5.562684646268003e-309f64
+            , 0f64
+            ]
+    )
+
+
+# 5^23 = 11920928955078125 rounds down, 7^19 = 11398895185373143 up.
+# Half the smallest subnormal ties to zero, but 3^-678 is just above it.
+fun ties() =
+    [ 5f64 ^ 23
+    , Float.power(25, ~exponent = 11.5f64)
+    , 7f64 ^ 19
+    , 2f64 ^ -1075
+    , 3f64 ^ -678
+    ]
+    |> Test.equal(
+        ~expected =
+            [ 11920928955078124f64
+            , 11920928955078124f64
+            , 11398895185373144f64
+            , 0
+            , smallest
+            ]
+    )
+
+
+# The last two examples are from CORE-MATH's pow.wc: a near-midpoint and
+# a subnormal that changes if rounded first at full normal precision.
+fun near_midpoints() =
+    let
+        power = Float.power
+    in
+    [ below ^ -1
+    , below ^ -1_443_539_356_675_194_305
+    , above ^ -3_167_642_000_000_000_000
+    , power(below, 0.49999999999999994f64)
+    , power(below, 0.5f64)
+    , power(below, 2.5f64)
+    , power(7.43486665821814e-100f64, 2.432008100798311e-19f64)
+    , power(4.926920114766696e-248f64, 1.25f64)
+    ]
+    |> Test.equal(
+        ~expected =
+            [ above
+            , 4.001589498248061e69f64
+            , 3.432270591661873e-306f64
+            , 1
+            , below
+            , 0.9999999999999998f64
+            , below
+            , 7.3403944948783e-310f64
+            ]
+    )
+
+
+fun extreme_exponents() =
+    let
+        large = 9_223_372_036_854_775_808f64
+        power = Float.power
+    in
+    [ power(smallest, -smallest)
+    , power(smallest, 1.0503208545953324e-19f64)
+    , power(below, large / 2)
+    , power(below, large)
+    , power(above, large)
+    , power(-below, -large)
+    , power(10, 308.5f64)
+    ]
+    |> Test.equal(
+        ~expected =
+            [ 1
+            , below
+            , 4.377491037052927e-223f64
+            , 0
+            , Float.infinity
+            , Float.infinity
+            , Float.infinity
+            ]
+    )
+
+
+# Compare spellings to distinguish the two zeros and match NaN with NaN.
+fun same_floats(actual, ~expected) =
+    Test.equal(
+        List.map(actual, Float.to_string),
+        ~expected = List.map(expected, Float.to_string)
+    )
+
+
+fun signs() =
+    let
+        low = -9223372036854775808
+        high = 9223372036854775807
+        power = Float.power
+        infinity = Float.infinity
+    in
+    [ (-1f64) ^ low
+    , (-1f64) ^ high
+    , (-0f64) ^ low
+    , (-0f64) ^ high
+    , (-2f64) ^ low
+    , (-2f64) ^ high
+    , (-2f64) ^ -1075
+    , power(-0f64, 0.5f64)
+    , power(-0f64, -smallest)
+    , power(-infinity, 0.5f64)
+    , power(-1, smallest)
+    ]
+    |> same_floats(
+        ~expected =
+            [ 1
+            , -1
+            , infinity
+            , -0f64
+            , 0
+            , -infinity
+            , -0f64
+            , 0
+            , infinity
+            , infinity
+            , Float.nan
+            ]
+    )
+
+
+# These counts all fit exactly in a Float.
+fun same_exponent() =
+    let
+        bases =
+            [Float.nan, -Float.infinity, -1.01f64, -1f64, -0f64, 0f64, smallest, above]
+
+        fun check(n) =
+            let
+                exponent = Int.to_float(n)
+            in
+            List.map(bases, fn (x) -> x ^ n)
+            |> same_floats(
+                ~expected = List.map(bases, fn (x) -> Float.power(x, ~exponent))
+            )
+    in
+    Table.each(
+        [-9223372036854775808, -3, -2, -1, 0, 1, 2, 3, 9_007_199_254_740_992],
+        check
+    )

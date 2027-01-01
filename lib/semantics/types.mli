@@ -62,13 +62,34 @@ type supply
 val supply : unit -> supply
 (** Start numbering variables for one check. *)
 
-type parameter = private { number : int; needs : need list }
+type domain =
+  | Any
+  | Number
+  | Fractional
+      (** [Number] permits [Int], [Dec] or [Float]; [Fractional] excludes [Int].
+          Unlike a constraint, this choice is settled before generalization. *)
+
+type number_scope = { depth : int; mutable closed : bool }
+(** A definition that can settle numeric choices. [depth] counts both local
+    values and function groups. A closed definition no longer delays choices,
+    even for variables that remain in scope through a monomorphic value. *)
+
+type parameter = private {
+  number : int;
+  needs : need list;
+  default_at : number_scope option;
+  domain : domain;
+  rank : int;
+}
 (** The identity and constraints of an ordinary variable. Moving a variable to
     another level or quantifying it keeps its number. Each instantiation gets a
-    fresh number in the caller's file. *)
+    fresh number in the caller's file. While open, [default_at] is the outermost
+    definition whose parameters, numbers or pending reads depend on this
+    variable. *)
 
 type t =
   | Int
+  | Dec  (** A signed 128-bit count of units of 10⁻¹⁸. *)
   | Float
   | String
   | Char  (** One character: a Unicode scalar value. *)
@@ -113,7 +134,8 @@ val list : t -> t
 (** [list element] is the type of a list of [element]s:
     [Named ("List", [ element ])]. *)
 
-val fresh : supply -> level:int -> t
+val fresh :
+  ?default_at:number_scope -> ?domain:domain -> supply -> level:int -> t
 (** [fresh supply ~level] is a new unsolved variable, with no need. *)
 
 val quantified : supply -> string -> t
@@ -139,9 +161,17 @@ val resolve : t -> t
     parameters and the result of a function type, and the arguments of a named
     type, may still be solved variables. *)
 
-val fully_known : t -> bool
+val numeric_default : t -> t option
+(** The fallback for an unsolved number, if any. Does not solve it. *)
+
+val preview : t -> t
+(** Like {!resolve}, but show an undecided number as its default. Only for
+    diagnostics, never to choose the type of an expression. *)
+
+val fully_known : ?defaults:bool -> t -> bool
 (** No unsolved variables or inferred invocation rows remain, including inside
-    nested functions. Rigid and quantified variables count as known. *)
+    nested functions. Rigid and quantified variables count as known. For
+    diagnostics, [~defaults:true] counts defaultable numbers as known too. *)
 
 val distinct : level:int -> t -> t
 (** [distinct ~level ty] has the same ordinary type as [ty], but can have
@@ -219,12 +249,13 @@ val generalize : level:int -> t -> unit
     lives deeper than [level] into a quantified one with the same needs. [level]
     is the level of the surroundings of the declaration whose type [ty] is. *)
 
-val hold : level:int -> t -> unit
+val hold : ?default_at:number_scope -> level:int -> t -> unit
 (** [hold ~level ty] moves every unsolved variable of [ty] that lives deeper
     than [level] up to [level], so that {!generalize} leaves it alone for a
     declaration whose surroundings are at [level]. It is for a type that such a
     declaration cannot be generic in, because something further out has yet to
-    say what it is. *)
+    say what it is. [default_at] also keeps any numeric choices in [ty] open
+    until that definition closes. *)
 
 val instantiate : supply -> level:int -> t -> t * (t * need) list
 (** [instantiate supply ~level ty] is [ty] with each quantified variable

@@ -18,6 +18,7 @@ type 'a typed = { node : 'a; typ : Core.ty; location : Location.t }
 
 type literal =
   | Int of int64
+  | Dec of Decimal.t
   | Float of float
   | Char of Uchar.t
   | String of string
@@ -193,8 +194,11 @@ let lower core decl =
     let emit op = finish (typed expr op) in
     let literal x = emit (Atom (Literal x)) in
     match expr.node with
-    | Int n -> literal (Int n)
-    | Float n -> literal (Float n)
+    | Int _ | Dec _ | Float _ -> (
+        match Core.number core expr with
+        | Integer n -> literal (Int n)
+        | Decimal n -> literal (Dec n)
+        | Real n -> literal (Float n))
     | String s -> literal (String s)
     | Char c -> literal (Char c)
     | Var _ | QualifiedVar _ ->

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import {
   high, low, add, subtract, multiply, negate, quotient, remainder, power,
-  negated_power, nearest, down, up, whole_part, halved,
+  negated_power, abs, gcd, lcm, product, nearest, down, up, whole_part, halved,
   band, bor, bxor, bnot, shift_left, shift_right, shift_right_logical,
   rotate_left, rotate_right,
   count_ones, count_zeros, leading_zeros, trailing_zeros, hamming_distance,
@@ -37,6 +37,11 @@ for (const attempt of [
   () => multiply(low, -1n),
   () => multiply(high, high),
   () => negate(low),
+  () => abs(low),
+  () => gcd(low, 0n),
+  () => lcm(low, 1n),
+  () => lcm(high, 2n),
+  () => product(high),
   () => quotient(low, -1n),
   () => power(2n, 63n),
   () => power(2n, high),

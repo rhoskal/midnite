@@ -25,7 +25,7 @@ fun events(last) =
   in
   List.range(~from = 1, ~through = 10000) |> List.map(event)
 
-samples = [0.0 /. 0.0]
+samples = [0.0f64 / 0.0f64]
 
 type Tree = Tip | Branch(Tree, Tree)
 

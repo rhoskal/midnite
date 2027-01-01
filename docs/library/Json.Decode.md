@@ -14,10 +14,12 @@ failure with `<-`.
 - `Fields`: The members of one object. Only requested keys are checked for duplicates. Each lookup can walk all the members. As with `Json.Object`, both order and repetition count for equality.
 - `array`: Read an array in order. Stop at the first failing element.
 - `bool`: Read only `true` or `false`, not strings or numeric flags.
+- `dec`: Read a JSON number that fits exactly in a `Dec`. A string, a number outside the range and a number that would require rounding all fail.
 - `defaulted`: Use `fallback` only when the key is absent, never when reading failed.
 - `describe`: Show a source position for a syntax error or a path from `$` for a reader error. Quote keys that could look like paths.
 - `expected`: Fail a custom reader. Give the words after "expected". The enclosing readers supply the path.
 - `fields`: Check once that a value is an object before reading its fields.
+- `float`: Read a JSON number as the nearest `Float`. A tiny magnitude can round to signed zero. Overflow is an error. To keep the exact decimal value instead, use `Json.Decode.dec`.
 - `int`: Read a signed 64-bit integer. Don't round or accept fractions, exponents or strings, even when they denote whole numbers.
 - `nullable`: Read `null` as `None` and pass any other value to `read`.
 - `optional`: Only an absent key gives `None`. A present `null` goes to `read`. Pass a reader that uses `nullable` to accept both absence and `null`.
@@ -94,6 +96,20 @@ Json.Decode.parse("false", Json.Decode.bool) == Ok(False)
 Json.Decode.parse("1", Json.Decode.bool) == Json.Decode.expected("a boolean")
 ```
 
+## `dec`
+
+```midnite
+fun dec(value : Json.Value) : Result<Dec, Error>
+```
+
+Read a JSON number that fits exactly in a `Dec`. A string, a number
+outside the range and a number that would require rounding all fail.
+
+```
+Json.Decode.parse("75e2", Json.Decode.dec) == Ok(Int.to_dec(7500))
+Json.Decode.parse("1e-19", Json.Decode.dec) == Json.Decode.expected("an exact Dec")
+```
+
 ## `defaulted`
 
 ```midnite
@@ -149,6 +165,21 @@ Check once that a value is an object before reading its fields.
 
 ```
 Json.Decode.fields(Json.Array([])) == Json.Decode.expected("an object")
+```
+
+## `float`
+
+```midnite
+fun float(value : Json.Value) : Result<Float, Error>
+```
+
+Read a JSON number as the nearest `Float`. A tiny magnitude can round
+to signed zero. Overflow is an error. To keep the exact decimal value
+instead, use `Json.Decode.dec`.
+
+```
+Json.Decode.parse("0.1", Json.Decode.float) == Ok(0.1f64)
+Json.Decode.parse("1e400", Json.Decode.float) == Json.Decode.expected("a finite Float")
 ```
 
 ## `int`

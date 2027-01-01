@@ -49,7 +49,7 @@ A runtime failure of that call still gets the usual diagnostic.
   Some(Cli.Program(<function>))
   $ echo 'import Cli main = Cli.program(fn () -> Cli.Failure(Int.to_string(1 div 0)))' > ordinary.nite
   $ midnite run ordinary.nite
-  runtime error: division by zero
+  runtime error: division by zero at ordinary.nite:1:66
   midnite: the program exited with code 1
   [123]
 
@@ -243,7 +243,7 @@ CRLF across reads, and preserve a byte order mark, NUL and a lone CR.
 A failure while the program runs is reported in one line.
 
   $ midnite run crash.nite
-  runtime error: mod by zero
+  runtime error: mod by zero at crash.nite:2:3
   midnite: the program exited with code 1
   [123]
 
@@ -268,6 +268,6 @@ reporting a failure both still work.
   $ midnite run node_names.nite
   42
   $ midnite run node_names_crash.nite
-  runtime error: mod by zero
+  runtime error: mod by zero at node_names_crash.nite:5:8
   midnite: the program exited with code 1
   [123]

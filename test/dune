@@ -153,6 +153,14 @@
  (deps Language/Evaluation.nite))
 
 (cram
+ (applies_to decimals)
+ (deps native/dec))
+
+(cram
+ (applies_to powers)
+ (deps native/power))
+
+(cram
  (applies_to docs)
  (deps
   %{project_root}/docs/library/index.md

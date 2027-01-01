@@ -106,16 +106,18 @@ val refactor :
     only when other clients may use the name. Nothing is written. *)
 
 type occurrence = {
-  location : Location.t;  (** Just the name, in the physical source. *)
-  definition : Location.t;  (** Where the binding itself is declared. *)
-  declaration : string;  (** The checked signature at this occurrence. *)
+  location : Location.t;  (** The name or literal in the physical source. *)
+  definition : Location.t option;  (** Literals have no definition to visit. *)
+  declaration : string;
+      (** The checked signature or the type of the literal. *)
   doc : string option;  (** The Markdown of its doc comment, without [##]. *)
 }
 
 val occurrences : t -> occurrence list
-(** The checked entry's declarations and resolved uses. Embedded definitions
-    have synthetic paths but still provide signatures and docs. Retains neither
-    the program nor its source buffers. A failed check has no occurrences. *)
+(** The checked entry's declarations, resolved uses and numeric literals.
+    Embedded definitions have synthetic paths but still provide signatures and
+    docs. Retains neither the program nor its source buffers. A failed check has
+    no occurrences. *)
 
 val resolve : occurrence list -> path:string -> offset:int -> occurrence option
-(** Look up the name covering the byte [offset] in [path]. *)
+(** Look up the occurrence covering the byte [offset] in [path]. *)

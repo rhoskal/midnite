@@ -1,0 +1,13 @@
+fun count(base : Float, exponent : Int) : Float =
+    base ^ exponent
+
+
+power = Float.power
+
+
+main =
+    let
+        base = 1.0000000000000002f64
+        n = 3_196_577_161_300_664_269
+    in
+    Pair(count(base, n), count(base, n + 1))

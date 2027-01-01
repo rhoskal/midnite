@@ -23,6 +23,7 @@ type variable
     these names for specialization or infer suspension from this display. *)
 type ty =
   | Int
+  | Dec
   | Float
   | String
   | Char
@@ -123,6 +124,12 @@ val field_index : t -> string Ast.located -> int
 val type_of : t -> Ast.expr -> ty
 (** The result of evaluating an expression. In particular, the type of a
     function returned by a call is not the type of its callee. *)
+
+type number = Integer of int64 | Decimal of Decimal.t | Real of float
+
+val number : t -> Ast.expr -> number
+(** A numeric literal at its resolved type. A whole literal can supply any of
+    the three representations, but a value never changes representation. *)
 
 val invocation : binding -> invocation
 (** The entry for calling through a binding. For a [Value] this is always

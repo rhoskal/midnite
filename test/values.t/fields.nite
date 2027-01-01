@@ -4,7 +4,7 @@ type User = User(name : String, active : Bool, visits : Int)
 
 type Company = Company(name : String, owner : User)
 
-fun moved(point, dx) = Point(..point, x = point.x +. dx)
+fun moved(point, dx) = Point(..point, x = point.x + dx)
 
 fun label(user) = if user.active then user.name else "(gone)"
 
@@ -18,7 +18,7 @@ acme = Company(name = "Acme", owner = visited(ada))
 
 main =
   Report
-    ( place = moved(Point(x = 1.0, y = 2.0), 2.5)
+    ( place = moved(Point(x = 1.0f64, y = 2.0f64), 2.5f64)
     , boss = owner_of(acme)
     , labels = List.map([ada, acme.owner], label)
     , count = acme.owner.visits

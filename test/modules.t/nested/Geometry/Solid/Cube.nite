@@ -13,5 +13,5 @@ fun face(cube) =
 
 fun volume(cube) =
   match cube with
-  | Cube(side) -> Shape.area(face(cube)) *. side
+  | Cube(side) -> Shape.area(face(cube)) * side
   end

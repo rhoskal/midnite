@@ -16,17 +16,37 @@ let uses = function [] -> "" | names -> " uses " ^ String.concat ", " names
 
 type binder = { spelling : string; declared_by : string option }
 type supply = int ref
-type parameter = { number : int; needs : need list }
+type domain = Any | Number | Fractional
+type number_scope = { depth : int; mutable closed : bool }
+
+type parameter = {
+  number : int;
+  needs : need list;
+  default_at : number_scope option;
+  domain : domain;
+  rank : int;
+}
 
 let supply () = ref 0
 
-let parameter supply needs =
+let parameter ?default_at ?(domain = Any) supply needs =
   let number = !supply in
   incr supply;
-  { number; needs }
+  { number; needs; default_at; domain; rank = 0 }
+
+(* An ordinary unknown, e.g. the element of [], doesn't delay a numeric
+   choice. An enclosing parameter or calculation does, even through data
+   or a callback. A variable can outlive that callback, though: once its
+   definition closes, it is an ordinary unknown again. *)
+let outer a b =
+  let live = function Some { closed = true; _ } -> None | scope -> scope in
+  match (live a, live b) with
+  | None, scope | scope, None -> scope
+  | Some x, Some y -> if x.depth <= y.depth then a else b
 
 type t =
   | Int
+  | Dec
   | Float
   | String
   | Char
@@ -44,7 +64,9 @@ and variable =
 
 let bool = Named ("Bool", [])
 let list element = Named ("List", [ element ])
-let fresh supply ~level = Variable (ref (Unsolved (level, parameter supply [])))
+
+let fresh ?default_at ?domain supply ~level =
+  Variable (ref (Unsolved (level, parameter ?default_at ?domain supply [])))
 
 (* Moving an ordinary unknown out to the level of a capture does not move
    this occurrence's future arrows. A local parameter joined with a capture
@@ -77,13 +99,23 @@ let rec resolve ty =
   | Variable { contents = Solved (_, ty) | Separate ty } -> resolve ty
   | _ -> ty
 
-let rec fully_known ty =
+let numeric_default ty =
   match resolve ty with
+  | Variable { contents = Unsolved (_, { domain = Number; _ }) } -> Some Int
+  | Variable { contents = Unsolved (_, { domain = Fractional; _ }) } -> Some Dec
+  | _ -> None
+
+let preview ty =
+  match numeric_default ty with Some t -> t | None -> resolve ty
+
+let rec fully_known ?(defaults = false) ty =
+  let fully_known = fully_known ~defaults in
+  match if defaults then preview ty else resolve ty with
   | Variable { contents = Unsolved _ } | Function (_, Row _, _) -> false
   | Named (_, args) -> List.for_all fully_known args
   | Function (params, Uses _, result) ->
       List.for_all fully_known params && fully_known result
-  | Int | Float | Char | String | Bytes | Variable _ -> true
+  | Int | Dec | Float | Char | String | Bytes | Variable _ -> true
 
 let distinct ~level ty = Variable (ref (Solved (level, ty)))
 
@@ -107,13 +139,13 @@ let expose ~fresh ty =
       | Named (name, arguments) ->
           separate (Named (name, List.map child arguments))
       | Variable _ -> ty
-      | (Int | Float | String | Char | Bytes) as part -> part)
+      | (Int | Dec | Float | String | Char | Bytes) as part -> part)
   | _ -> ty
 
 let rec map ~name ~variable ty =
   let copy = map ~name ~variable in
   match resolve ty with
-  | (Int | Float | String | Char | Bytes) as same -> same
+  | (Int | Dec | Float | String | Char | Bytes) as same -> same
   | Variable v -> variable v
   | Named (type_name, arguments) ->
       Named (name type_name, List.map copy arguments)
@@ -273,9 +305,12 @@ let unification ~commit ~requirements expected actual =
      [ty] has to meet the need, which is passed on to what is still unknown
      in it. *)
   let solve variable level p ty =
+    (match (p.domain, ty) with
+    | Any, _ | Number, Int | (Number | Fractional), (Dec | Float) -> ()
+    | _ -> raise (Failed Mismatch));
     let rec absorb part =
       match resolve part with
-      | Int | Float | String | Char | Bytes -> ()
+      | Int | Dec | Float | String | Char | Bytes -> ()
       | Named (_, arguments) -> List.iter absorb arguments
       | Function (params, _, result) ->
           List.iter absorb params;
@@ -285,8 +320,13 @@ let unification ~commit ~requirements expected actual =
       | Variable other -> (
           match !other with
           | Unsolved (other_level, other_param) ->
+              let default_at = outer other_param.default_at p.default_at in
               if other_level > level then
-                set other (move ~level other_level other_param)
+                set other
+                  (move ~level other_level { other_param with default_at })
+              else if default_at <> other_param.default_at then
+                set other
+                  (Unsolved (other_level, { other_param with default_at }))
           | Rigid (_, rigid_level, _) ->
               if rigid_level > level then raise (Failed Mismatch)
           | Solved _ | Separate _ | Quantified _ ->
@@ -314,10 +354,37 @@ let unification ~commit ~requirements expected actual =
   let rec same expected actual =
     match (resolve expected, resolve actual) with
     | Variable one, Variable other when one == other -> ()
+    | ( Variable ({ contents = Unsolved (l, p) } as left),
+        Variable ({ contents = Unsolved (r, q) } as right) ) ->
+        (* Keep links short both for left-to-right lists and for right-nested
+           chains of [::] or [else if]. The outer level must win across scopes
+           to keep the inner occurrence's invocation requirements separate. *)
+        let rank = if p.rank = q.rank then p.rank + 1 else max p.rank q.rank in
+        let needs = List.fold_left including q.needs p.needs in
+        let default_at = outer p.default_at q.default_at in
+        let domain =
+          match (p.domain, q.domain) with
+          | Fractional, _ | _, Fractional -> Fractional
+          | Number, _ | _, Number -> Number
+          | Any, Any -> Any
+        in
+        let link root keep child =
+          set root
+            (Unsolved (min l r, { keep with needs; default_at; domain; rank }));
+          set child (Solved (max l r, Variable root))
+        in
+        if l < r || (l = r && p.rank >= q.rank) then link left p right
+        else link right q left
     | Variable ({ contents = Unsolved (level, p) } as variable), ty
     | ty, Variable ({ contents = Unsolved (level, p) } as variable) ->
         solve variable level p ty
-    | Int, Int | Float, Float | String, String | Char, Char | Bytes, Bytes -> ()
+    | Int, Int
+    | Dec, Dec
+    | Float, Float
+    | String, String
+    | Char, Char
+    | Bytes, Bytes ->
+        ()
     | Named (name, arguments), Named (other_name, other_arguments)
       when name = other_name
            && List.compare_lengths arguments other_arguments = 0 ->
@@ -342,7 +409,7 @@ let can_unify ~requirements expected actual =
 
 let rec visit_variables f ty =
   match resolve ty with
-  | Int | Float | String | Char | Bytes -> ()
+  | Int | Dec | Float | String | Char | Bytes -> ()
   | Named (_, arguments) -> List.iter (visit_variables f) arguments
   | Function (params, _, result) ->
       List.iter (visit_variables f) params;
@@ -357,10 +424,14 @@ let generalize ~level =
           variable := Quantified (Some name, p)
       | _ -> ())
 
-let hold ~level =
+let hold ?default_at ~level =
   visit_variables (fun variable ->
       match !variable with
-      | Unsolved (own, p) when own > level -> variable := move ~level own p
+      | Unsolved (own, p) ->
+          let default_at = outer p.default_at default_at in
+          if own > level then variable := move ~level own { p with default_at }
+          else if default_at <> p.default_at then
+            variable := Unsolved (own, { p with default_at })
       | _ -> ())
 
 let instance supply ~level =
@@ -370,7 +441,7 @@ let instance supply ~level =
   fun ~invocation ty ->
     let rec copy ty =
       match ty with
-      | Int | Float | String | Char | Bytes -> ty
+      | Int | Dec | Float | String | Char | Bytes -> ty
       | Named (name, arguments) -> Named (name, List.map copy arguments)
       | Function (params, call, result) ->
           (* The parameters first, so that the needs come out in the order the
@@ -406,7 +477,7 @@ let instantiate supply ~level ty = instance supply ~level ~invocation:Fun.id ty
    most recently found first. *)
 let rec variables found ty =
   match resolve ty with
-  | Int | Float | String | Char | Bytes -> found
+  | Int | Dec | Float | String | Char | Bytes -> found
   | Named (_, arguments) -> List.fold_left variables found arguments
   | Function (params, _, result) ->
       variables (List.fold_left variables found params) result
@@ -482,7 +553,10 @@ let printer ?owner ?(avoid = fun _ -> false) types =
         | _ -> Some name.spelling)
     | Unsolved _ | Solved _ | Separate _ | Quantified (None, _) -> None
   in
-  let all = List.rev (List.fold_left variables [] types) in
+  let all =
+    List.rev (List.fold_left variables [] types)
+    |> List.filter (fun v -> numeric_default (Variable v) = None)
+  in
   let names = ref [] in
   let taken name = List.exists (fun (_, other) -> other = name) !names in
   let name_of variable =
@@ -511,8 +585,9 @@ let printer ?owner ?(avoid = fun _ -> false) types =
   let named, unnamed = List.partition (fun v -> written v <> None) all in
   List.iter (fun variable -> ignore (name_of variable)) (named @ unnamed);
   let rec print ty =
-    match resolve ty with
+    match preview ty with
     | Int -> "Int"
+    | Dec -> "Dec"
     | Float -> "Float"
     | String -> "String"
     | Char -> "Char"

@@ -7,10 +7,14 @@ Pass the list first, as in `List.map(numbers, double)` or
 both ends: `List.range(~from = 1, ~through = 5)`. No function here is
 bounded by the stack, so each can work on a list of any length.
 
-A function applied to the elements is called once per element, from
-first to last. `List.find` and `List.any?` stop at the first `True`,
-and `List.all?` at the first `False`.
+A function applied to the elements is called once per visited element,
+from first to last. `List.find` and `List.any?` stop at the first `True`,
+`List.all?` at the first `False`, and `List.try_map` at the first `Err`.
 
+- `Multiplicative`: A type whose values can be multiplied together. `Int`, `Dec` and `Float` each start with their own one and multiply from left to right.
+- `product`: The product of the elements. Every intermediate `Int` or `Dec` must fit, even if a later element is zero. Round each `Dec` multiplication.
+- `Summable`: A type whose values can be totalled. `Int`, `Dec` and `Float` each start with their own zero and add from left to right.
+- `sum`: The total of the elements. Every intermediate `Int` or `Dec` must fit, even if the final total would be in range. For overflow as a value, use `Checked.sum_int` or `Checked.sum_dec`.
 - `all?`: Whether `f` is `True` for every element of the list.
 - `any?`: Whether `f` is `True` for an element of the list.
 - `at`: The element at a position, counted from 0, or `None` when the list has no such position.
@@ -27,6 +31,8 @@ and `List.all?` at the first `False`.
 - `last`: The last element, or `None` when the list is empty.
 - `length`: The number of elements.
 - `map`: What `f` makes of each element, in the same order.
+- `maximum`: The greatest element in `List.sort` order, or `None` for an empty list. Keep the first of any ties. `NaN` comes after every other `Float`.
+- `minimum`: The least element in `List.sort` order, or `None` for an empty list. Keep the first of any ties. A single pass, without sorting.
 - `partition`: The elements that `f` is `True` for and the others, as a pair of lists, each in the same order.
 - `range`: Consecutive integers, including both endpoints. If `from` is greater than `through`, the list is empty.
 - `reverse`: The same elements, from the last to the first.
@@ -34,8 +40,89 @@ and `List.all?` at the first `False`.
 - `sort_by`: The elements in ascending order of the keys that `f` gives them. Call `f` once per element, from first to last. Keep the original order among keys that tie, and put any `NaN` keys last.
 - `take`: The first `count` elements, or the whole list when it has no more.
 - `to_string`: The `String` of the characters of a list, in order.
+- `try_map`: Apply `f` from first to last. Return `Ok` with the values in input order, or stop at the first `Err` and return it unchanged. An empty list gives `Ok([])`. To keep a `Result` for every element, use `List.map`.
 - `unzip`: The first parts of the pairs and their second parts, as a pair of lists, each in the same order.
 - `zip`: The first elements of the two lists as a pair, then the second ones, and so on to the end of the shorter list.
+
+## `Multiplicative`
+
+```midnite
+constraint Multiplicative<a> =
+  fun product(list : List<a>) : a
+end
+implement Multiplicative for Int
+implement Multiplicative for Dec
+implement Multiplicative for Float
+```
+
+A type whose values can be multiplied together. `Int`, `Dec` and
+`Float` each start with their own one and multiply from left to right.
+
+Implement this when a product has the same type as the elements and
+there's a natural result for `[]`. It gives you `List.product`, not the
+`*` operator, and doesn't require `List.Summable`.
+
+A gain of 5%, a loss of 10% and a gain of 10% compound to a gain of 3.95%.
+
+```
+List.product([1.05, 0.90, 1.10]) == 1.0395
+```
+
+## `product`
+
+```midnite
+fun product(list : List<a>) : a where a : Multiplicative
+```
+
+The product of the elements. Every intermediate `Int` or `Dec` must
+fit, even if a later element is zero. Round each `Dec` multiplication.
+
+```
+List.product([2, 3, 4]) == 24
+List.product([1.0 / 3, 3]) == 0.999999999999999999
+List.product([]) == 1f64
+```
+
+## `Summable`
+
+```midnite
+constraint Summable<a> =
+  fun sum(list : List<a>) : a
+end
+implement Summable for Int
+implement Summable for Dec
+implement Summable for Float
+```
+
+A type whose values can be totalled. `Int`, `Dec` and `Float` each
+start with their own zero and add from left to right.
+
+Implement this for your own type when there's a natural total, including
+a zero for `[]`. It gives you `List.sum`, not the `+` operator. If the
+starting value depends on the caller, use `List.fold` instead.
+
+```
+(let
+   fun totals(groups : List<List<a>>) : List<a> where a : List.Summable =
+       List.map(groups, List.sum)
+ in totals([[1.25, 2], [], [3.75]])) == [3.25, 0, 3.75]
+```
+
+## `sum`
+
+```midnite
+fun sum(list : List<a>) : a where a : Summable
+```
+
+The total of the elements. Every intermediate `Int` or `Dec` must
+fit, even if the final total would be in range. For overflow as a
+value, use `Checked.sum_int` or `Checked.sum_dec`.
+
+```
+List.sum([2 ^ 53, 1]) > 2 ^ 53
+List.sum([0.1, 0.2]) == 0.3
+List.sum([]) == 0.0f64
+```
 
 ## `all?`
 
@@ -252,6 +339,34 @@ List.map([1, 2, 3], fn (n) -> n * 2) == [2, 4, 6]
 List.map([1, 2], Int.to_string) == ["1", "2"]
 ```
 
+## `maximum`
+
+```midnite
+fun maximum(list : List<a>) : Option<a> where a : Comparable
+```
+
+The greatest element in `List.sort` order, or `None` for an empty list.
+Keep the first of any ties. `NaN` comes after every other `Float`.
+
+```
+List.maximum([3, 7, 5]) == Some(7)
+List.maximum(List.range(~from = 1, ~through = 0)) == None
+```
+
+## `minimum`
+
+```midnite
+fun minimum(list : List<a>) : Option<a> where a : Comparable
+```
+
+The least element in `List.sort` order, or `None` for an empty list.
+Keep the first of any ties. A single pass, without sorting.
+
+```
+List.minimum([0.5, -1.25, 2]) == Some(-1.25)
+List.minimum(["red", "blue"]) == Some("blue")
+```
+
 ## `partition`
 
 ```midnite
@@ -345,6 +460,22 @@ The `String` of the characters of a list, in order.
 ```
 List.to_string(['h', 'i']) == "hi"
 List.to_string([]) == ""
+```
+
+## `try_map`
+
+```midnite
+fun try_map(list : List<a>, f : (a) uses e -> Result<b, error>) uses e : Result<List<b>, error>
+```
+
+Apply `f` from first to last. Return `Ok` with the values in input
+order, or stop at the first `Err` and return it unchanged. An empty
+list gives `Ok([])`. To keep a `Result` for every element, use `List.map`.
+
+```
+List.try_map([4, 3], fn (n) -> Checked.divide_int(12, n)) == Ok([3, 4])
+List.try_map([4, 0, 3], fn (n) -> Checked.divide_int(12, n))
+  == Err(Checked.DivisionByZero)
 ```
 
 ## `unzip`

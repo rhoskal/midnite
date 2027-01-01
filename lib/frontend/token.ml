@@ -1,6 +1,8 @@
 type token_kind =
   | Int of int64
-  | MinIntMagnitude of string
+  | MinIntMagnitude of string * string option
+  | Dec of Decimal.t
+  | MinDecMagnitude of string * string option
   | Float of float
   | String of string
   | Char of Uchar.t
@@ -31,12 +33,8 @@ type token_kind =
   | Plus
   | Minus
   | Times
-  | PlusDot
-  | MinusDot
-  | TimesDot
-  | DivDot
+  | Slash
   | Power
-  | PowerDot
   | ColonColon
   | PlusPlus
   | LessGreater
@@ -133,6 +131,8 @@ let name_and_spelling kind =
   match kind with
   | Int _ -> ("Int", None)
   | MinIntMagnitude _ -> ("MinIntMagnitude", None)
+  | Dec _ -> ("Dec", None)
+  | MinDecMagnitude _ -> ("MinDecMagnitude", None)
   | Float _ -> ("Float", None)
   | String _ -> ("String", None)
   | Char _ -> ("Char", None)
@@ -163,12 +163,8 @@ let name_and_spelling kind =
   | Plus -> ("Plus", Some "+")
   | Minus -> ("Minus", Some "-")
   | Times -> ("Times", Some "*")
-  | PlusDot -> ("PlusDot", Some "+.")
-  | MinusDot -> ("MinusDot", Some "-.")
-  | TimesDot -> ("TimesDot", Some "*.")
-  | DivDot -> ("DivDot", Some "/.")
+  | Slash -> ("Slash", Some "/")
   | Power -> ("Power", Some "^")
-  | PowerDot -> ("PowerDot", Some "^.")
   | ColonColon -> ("ColonColon", Some "::")
   | PlusPlus -> ("PlusPlus", Some "++")
   | LessGreater -> ("LessGreater", Some "<>")
@@ -198,7 +194,7 @@ let kind_name kind = fst (name_and_spelling kind)
 
 let describe (tok : token) =
   match (tok.kind, name_and_spelling tok.kind) with
-  | (Int _ | MinIntMagnitude _ | Float _), _ ->
+  | (Int _ | MinIntMagnitude _ | Dec _ | MinDecMagnitude _ | Float _), _ ->
       Printf.sprintf "the number `%s`" tok.lexeme
   | String text, _ -> Printf.sprintf "the string `%s`" (string_literal text)
   | Char character, _ ->
@@ -216,6 +212,9 @@ let to_string (tok : token) : string =
   match tok.kind with
   | EOF -> Printf.sprintf "EOF @ %s" location
   | Int n -> Printf.sprintf "Int(%Ld) [%s] @ %s" n tok.lexeme location
+  | Dec n ->
+      Printf.sprintf "Dec(%s) [%s] @ %s" (Decimal.to_string n) tok.lexeme
+        location
   | Float f -> Printf.sprintf "Float(%g) [%s] @ %s" f tok.lexeme location
   | String text ->
       Printf.sprintf "String(%s) [%s] @ %s" text tok.lexeme location

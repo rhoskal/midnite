@@ -233,10 +233,10 @@ declared again.
   $ midnite run library/flat.nite
   library/flat.nite:1:8: error: there is no function named `round` in scope
   
-   1 | main = round(2.5)
+   1 | main = round(2.5f64)
      |        ^^^^^
   
-  hint: `Float` exposes `round`: write `Float.round`, or list it in the import, as in `import Float exposing (round)`
+  hint: `Dec` and `Float` each expose a `round`: write `Dec.round` or `Float.round`
   
   midnite: could not compile library/flat.nite
   [123]
@@ -246,7 +246,7 @@ declared again.
    1 | import Float
      |        ^^^^^
   
-  hint: leave this line out; to use a name of `Float` without the module in front, list it, as in `import Float exposing (ceiling)`
+  hint: leave this line out; to use a name of `Float` without the module in front, list it, as in `import Float exposing (abs)`
   
   midnite: could not compile library/redundant.nite
   [123]
@@ -288,6 +288,7 @@ directory goes back up for what it imports.
   nested_out/midnite/Option.mjs
   nested_out/midnite/Order.mjs
   nested_out/midnite/Pair.mjs
+  nested_out/midnite/Result.mjs
   $ node --input-type=module -e '
   > import { main } from "./nested_out/app.mjs";
   > import { volume, Cube } from "./nested_out/Geometry/Solid/Cube.mjs";

@@ -68,6 +68,13 @@ await server(live, [], async (port, { expect, resume, stop }) => {
   }
   const first = await hold(port, "one");
   await expect("waiting one");
+  // A valid price can overflow when multiplied. Reject just that request,
+  // keep the peer alive and reuse the slot for a good price.
+  const overflow = await get(port, "/price/100000000000000000000");
+  assert.equal(overflow.status, 422);
+  assert.equal(overflow.body, "overflow");
+  assert.equal((await get(port, "/price/1.0e-19")).status, 400);
+  assert.equal((await get(port, "/price/19.99")).body, "59.97");
   const second = await hold(port, "two");
   await expect("waiting two");
   assert.equal((await get(port, "/env")).status, 503);
@@ -163,7 +170,7 @@ await server(live, [], async (port, { expect, out }) => {
   assert.equal(await broken.read(), "");
   assert.equal(await slow.read(), "");
   assert.deepEqual([await out(), await out()].sort(), ["failed", "released peer"]);
-}, { status: 123, error: "runtime error: division by zero\nmidnite: the program exited with code 1" });
+}, { status: 123, error: "runtime error: division by zero at test/Live.nite:97:44\nmidnite: the program exited with code 1" });
 
 // Cancel with authorization in flight. No late bind or readiness message.
 await run("test/Starts.nite", [grant, "--", "cancel"], () => {});

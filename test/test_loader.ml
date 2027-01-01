@@ -141,15 +141,16 @@ let test_library_comes_first () =
     [
       "midnite/Option.nite=Option";
       "midnite/Int.nite=Int";
+      "midnite/Dec.nite=Dec";
       "midnite/Float.nite=Float";
       "midnite/Char.nite=Char";
       "midnite/Function.nite=Function";
       "midnite/Order.nite=Order";
       "midnite/Pair.nite=Pair";
+      "midnite/Result.nite=Result";
       "midnite/List.nite=List";
       "midnite/String.nite=String";
       "midnite/Bytes.nite=Bytes";
-      "midnite/Result.nite=Result";
       "midnite/Unit.nite=Unit";
       "Shape.nite=Shape";
       "main.nite";
@@ -157,7 +158,7 @@ let test_library_comes_first () =
     (List.map described
        (loaded "main.nite" [ ("main.nite", "import Shape\nmain = 1"); shape ]));
   check (list bool) "which are the library's"
-    (List.init 12 (fun _ -> true) @ [ false; false ])
+    (List.init 13 (fun _ -> true) @ [ false; false ])
     (List.map
        (fun (file : Loader.file) -> file.origin = Standard)
        (loaded "main.nite" [ ("main.nite", "import Shape\nmain = 1"); shape ]))
@@ -192,6 +193,7 @@ let test_default_imports () =
   check (list string) "a script"
     [
       "*Int";
+      "*Dec";
       "*Float";
       "*String";
       "*Char";
@@ -208,6 +210,7 @@ let test_default_imports () =
   check (list string) "a module"
     [
       "*Int";
+      "*Dec";
       "*Float";
       "*String";
       "*Char";
@@ -234,9 +237,11 @@ let test_library_files_import_what_they_say () =
                 "Option (Option(..))";
                 "Order";
                 "Pair (Pair(..))";
+                "Result (Result(..))";
               ]
           | Some "String" -> [ "Char"; "List"; "Option (Option(..))" ]
-          | Some ("Int" | "Bytes") -> [ "Option (Option(..))" ]
+          | Some ("Int" | "Dec" | "Float" | "Order" | "Bytes") ->
+              [ "Option (Option(..))" ]
           | _ -> [])
           (imports_of file.path files))
     files
@@ -317,11 +322,37 @@ let test_library_declares_foreign_functions () =
       file.program.foreign
   in
   check (list string) "Int"
-    [ "to_float"; "to_string"; "as_char" ]
+    [ "to_dec"; "to_float"; "to_string"; "as_char" ]
     (foreign "Int");
+  check (list string) "Dec"
+    [ "round"; "whole"; "to_float"; "to_string" ]
+    (foreign "Dec");
   check (list string) "Char" [ "to_int"; "to_string" ] (foreign "Char");
   check (list string) "Float"
-    [ "round"; "floor"; "ceiling"; "truncate"; "to_string" ]
+    [
+      "abs";
+      "power";
+      "sqrt";
+      "hypot";
+      "exp";
+      "log";
+      "log2";
+      "log10";
+      "sin";
+      "cos";
+      "tan";
+      "asin";
+      "acos";
+      "atan";
+      "atan2";
+      "whole";
+      "decimal";
+      "round";
+      "floor";
+      "ceiling";
+      "truncate";
+      "to_string";
+    ]
     (foreign "Float");
   check (list string) "String"
     [
@@ -336,6 +367,7 @@ let test_library_declares_foreign_functions () =
       "to_lower";
       "int?";
       "as_int";
+      "read_dec";
       "float?";
       "as_float";
       "contains?";
@@ -389,6 +421,7 @@ let test_other_names_are_kept () =
   check (list string) "the imports of the entry"
     [
       "*Int";
+      "*Dec";
       "*Float";
       "*String";
       "*Char";
@@ -944,8 +977,7 @@ let () =
           test_case "one that lists nothing gets a hint" `Quick
             (hints
                "leave this line out; to use a name of `Float` without the \
-                module in front, list it, as in `import Float exposing \
-                (ceiling)`"
+                module in front, list it, as in `import Float exposing (abs)`"
                "main.nite"
                [ ("main.nite", "import Float\nmain = 1") ]);
           test_case "one of a module that has no functions" `Quick

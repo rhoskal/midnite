@@ -6,20 +6,20 @@ type Shape =
 
 fun moved(point, dx) =
   match point with
-  | Point(x, y) -> Point(x = x +. dx, y)
+  | Point(x, y) -> Point(x = x + dx, y)
   end
 
 fun width(shape) =
   match shape with
-  | Circle(_, radius) -> 2.0 *. radius
-  | Box(from = Point(x = left, _), to = Point(x = right, _)) -> right -. left
+  | Circle(_, radius) -> 2.0f64 * radius
+  | Box(from = Point(x = left, _), to = Point(x = right, _)) -> right - left
   end
 
-origin = Point(x = 0.0, y = 0.0)
+origin = Point(x = 0.0f64, y = 0.0f64)
 
 shapes =
-  [ Circle(centre = origin, radius = 1.5)
-  , Box(from = origin, to = moved(origin, 4.0))
+  [ Circle(centre = origin, radius = 1.5f64)
+  , Box(from = origin, to = moved(origin, 4.0f64))
   ]
 
 main = Report(shapes, widths = List.map(shapes, width))

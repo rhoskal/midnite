@@ -3,8 +3,8 @@ import Geometry.Solid.Cube
 
 type Report = Report(Option<Shape>, List<Float>, Geometry.Solid.Cube.Cube)
 
-box = Geometry.Solid.Cube.Cube(2.0)
+box = Geometry.Solid.Cube.Cube(2.0f64)
 
-shapes = [Circle(1.0), Geometry.Solid.Cube.face(box), Shape.unit]
+shapes = [Circle(1.0f64), Geometry.Solid.Cube.face(box), Shape.unit]
 
 main = Report(List.first(shapes), List.map(shapes, Shape.area), box)

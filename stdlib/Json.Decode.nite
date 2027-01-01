@@ -12,10 +12,12 @@ module Json.Decode exposing
     , Fields
     , array
     , bool
+    , dec
     , defaulted
     , describe
     , expected
     , fields
+    , float
     , int
     , nullable
     , optional
@@ -156,6 +158,24 @@ fun bool(value : Json.Value) : Result<Bool, Error> =
     end
 
 
+fun number(
+    value : Json.Value,
+    read : (String) -> Option<a>,
+    ~wanted : String
+) : Result<a, Error> =
+    match value with
+    | Json.Number(token) ->
+        match
+            Json.spelling(token)
+            |> read()
+        with
+        | Some(n) -> Ok(n)
+        | None -> expected(wanted)
+        end
+    | _ -> expected(wanted)
+    end
+
+
 ## Read a signed 64-bit integer. Don't round or accept fractions,
 ## exponents or strings, even when they denote whole numbers.
 ##
@@ -167,20 +187,30 @@ fun bool(value : Json.Value) : Result<Bool, Error> =
 ## Json.Decode.parse("1e0", Json.Decode.int) == Json.Decode.expected("a signed 64-bit integer")
 ## ```
 fun int(value : Json.Value) : Result<Int, Error> =
-    let
-        invalid = expected("a signed 64-bit integer")
-    in
-    match value with
-    | Json.Number(token) ->
-        let
-            raw = Json.spelling(token)
-        in
-        match String.to_int(raw) with
-        | Some(n) -> Ok(n)
-        | None -> invalid
-        end
-    | _ -> invalid
-    end
+    number(value, String.to_int, ~wanted = "a signed 64-bit integer")
+
+
+## Read a JSON number that fits exactly in a `Dec`. A string, a number
+## outside the range and a number that would require rounding all fail.
+##
+## ```
+## Json.Decode.parse("75e2", Json.Decode.dec) == Ok(Int.to_dec(7500))
+## Json.Decode.parse("1e-19", Json.Decode.dec) == Json.Decode.expected("an exact Dec")
+## ```
+fun dec(value : Json.Value) : Result<Dec, Error> =
+    number(value, String.to_dec, ~wanted = "an exact Dec")
+
+
+## Read a JSON number as the nearest `Float`. A tiny magnitude can round
+## to signed zero. Overflow is an error. To keep the exact decimal value
+## instead, use `Json.Decode.dec`.
+##
+## ```
+## Json.Decode.parse("0.1", Json.Decode.float) == Ok(0.1f64)
+## Json.Decode.parse("1e400", Json.Decode.float) == Json.Decode.expected("a finite Float")
+## ```
+fun float(value : Json.Value) : Result<Float, Error> =
+    number(value, String.to_float, ~wanted = "a finite Float")
 
 
 ## Read `null` as `None` and pass any other value to `read`.

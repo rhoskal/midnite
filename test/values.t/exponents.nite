@@ -10,10 +10,10 @@ type Report =
 
 main =
   Report(
-    thousand = 1.0e3,
-    thousandth = 2.5e-3,
-    negative = -1_000.5e3,
-    avogadro = 6.02214076e23,
-    written = [Float.to_string(1.0e21), Float.to_string(1.0e-7)],
+    thousand = 1.0e3f64,
+    thousandth = 2.5e-3f64,
+    negative = -1_000.5e3f64,
+    avogadro = 6.02214076e23f64,
+    written = [Float.to_string(1.0e21f64), Float.to_string(1.0e-7f64)],
     read = [String.to_float("1e3"), String.to_float("1.0E+3")],
-    same = String.to_float(Float.to_string(1.0e21)) == Some(1.0e21))
+    same = String.to_float(Float.to_string(1.0e21f64)) == Some(1.0e21f64))

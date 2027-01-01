@@ -12,12 +12,12 @@ fun of_shapes(drawing) =
   | Drawing(_, shapes) -> shapes
   end
 
-fun total_area(drawing) = sum(of_shapes(drawing), 0.0)
+fun total_area(drawing) = sum(of_shapes(drawing), 0.0f64)
 
 fun sum(shapes, total) =
   match shapes with
   | [] -> total
-  | shape :: rest -> sum(rest, total +. Shape.area(shape))
+  | shape :: rest -> sum(rest, total + Shape.area(shape))
   end
 
-main = by(UserId.from_int(1), [Shape.Circle(1.0)])
+main = by(UserId.from_int(1), [Shape.Circle(1.0f64)])

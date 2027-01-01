@@ -5,11 +5,13 @@
 ## both ends: `List.range(~from = 1, ~through = 5)`. No function here is
 ## bounded by the stack, so each can work on a list of any length.
 ##
-## A function applied to the elements is called once per element, from
-## first to last. `List.find` and `List.any?` stop at the first `True`,
-## and `List.all?` at the first `False`.
+## A function applied to the elements is called once per visited element,
+## from first to last. `List.find` and `List.any?` stop at the first `True`,
+## `List.all?` at the first `False`, and `List.try_map` at the first `Err`.
 module List exposing
-    ( all?
+    ( Multiplicative(..)
+    , Summable(..)
+    , all?
     , any?
     , at
     , contains?
@@ -25,6 +27,8 @@ module List exposing
     , last
     , length
     , map
+    , maximum
+    , minimum
     , partition
     , range
     , reverse
@@ -32,6 +36,7 @@ module List exposing
     , sort_by
     , take
     , to_string
+    , try_map
     , unzip
     , zip
     )
@@ -41,6 +46,7 @@ import Function
 import Option exposing (Option(..))
 import Order
 import Pair exposing (Pair(..))
+import Result exposing (Result(..))
 
 
 # Every function here that walks a list calls itself as the last thing it
@@ -197,6 +203,33 @@ fun map_onto(list : List<a>, f : (a) uses e -> b, ~mapped : List<b>) uses e : Li
     end
 
 
+## Apply `f` from first to last. Return `Ok` with the values in input
+## order, or stop at the first `Err` and return it unchanged. An empty
+## list gives `Ok([])`. To keep a `Result` for every element, use `List.map`.
+##
+## ```
+## List.try_map([4, 3], fn (n) -> Checked.divide_int(12, n)) == Ok([3, 4])
+## List.try_map([4, 0, 3], fn (n) -> Checked.divide_int(12, n))
+##   == Err(Checked.DivisionByZero)
+## ```
+fun try_map(
+    list : List<a>,
+    f : (a) uses e -> Result<b, error>
+) uses e : Result<List<b>, error> =
+    let
+        fun collect(items, ~mapped) =
+            match items with
+            | [] -> Ok(reverse(mapped))
+            | head :: tail ->
+                let
+                    Ok(value) <- f(head)
+                in
+                collect(tail, ~mapped = value :: mapped)
+            end
+    in
+    collect(list, ~mapped = [])
+
+
 ## The elements that `f` is `True` for, in the same order.
 ##
 ## ```
@@ -283,6 +316,129 @@ fun fold(list : List<a>, f : (b, a) uses e -> b, ~initial : b) uses e : b =
     | [] -> initial
     | head :: tail -> fold(tail, f, ~initial = f(initial, head))
     end
+
+
+## A type whose values can be totalled. `Int`, `Dec` and `Float` each
+## start with their own zero and add from left to right.
+##
+## Implement this for your own type when there's a natural total, including
+## a zero for `[]`. It gives you `List.sum`, not the `+` operator. If the
+## starting value depends on the caller, use `List.fold` instead.
+##
+## ```
+## (let
+##    fun totals(groups : List<List<a>>) : List<a> where a : List.Summable =
+##        List.map(groups, List.sum)
+##  in totals([[1.25, 2], [], [3.75]])) == [3.25, 0, 3.75]
+## ```
+constraint Summable<a> =
+    ## The total of the elements. Every intermediate `Int` or `Dec` must
+    ## fit, even if the final total would be in range. For overflow as a
+    ## value, use `Checked.sum_int` or `Checked.sum_dec`.
+    ##
+    ## ```
+    ## List.sum([2 ^ 53, 1]) > 2 ^ 53
+    ## List.sum([0.1, 0.2]) == 0.3
+    ## List.sum([]) == 0.0f64
+    ## ```
+    fun sum(list : List<a>) : a
+end
+
+
+implement Summable for Int = sum_ints
+
+
+implement Summable for Dec = sum_decimals
+
+
+implement Summable for Float = sum_floats
+
+
+fun sum_ints(list : List<Int>) : Int =
+    fold(list, fn (total, n) -> total + n, ~initial = 0)
+
+
+fun sum_decimals(list : List<Dec>) : Dec =
+    fold(list, fn (total, n) -> total + n, ~initial = 0.0)
+
+
+fun sum_floats(list : List<Float>) : Float =
+    fold(list, fn (total, n) -> total + n, ~initial = 0f64)
+
+
+## A type whose values can be multiplied together. `Int`, `Dec` and
+## `Float` each start with their own one and multiply from left to right.
+##
+## Implement this when a product has the same type as the elements and
+## there's a natural result for `[]`. It gives you `List.product`, not the
+## `*` operator, and doesn't require `List.Summable`.
+##
+## A gain of 5%, a loss of 10% and a gain of 10% compound to a gain of 3.95%.
+##
+## ```
+## List.product([1.05, 0.90, 1.10]) == 1.0395
+## ```
+constraint Multiplicative<a> =
+    ## The product of the elements. Every intermediate `Int` or `Dec` must
+    ## fit, even if a later element is zero. Round each `Dec` multiplication.
+    ##
+    ## ```
+    ## List.product([2, 3, 4]) == 24
+    ## List.product([1.0 / 3, 3]) == 0.999999999999999999
+    ## List.product([]) == 1f64
+    ## ```
+    fun product(list : List<a>) : a
+end
+
+
+implement Multiplicative for Int = product_ints
+
+
+implement Multiplicative for Dec = product_decimals
+
+
+implement Multiplicative for Float = product_floats
+
+
+fun product_ints(list : List<Int>) : Int =
+    fold(list, fn (total, n) -> total * n, ~initial = 1)
+
+
+fun product_decimals(list : List<Dec>) : Dec =
+    fold(list, fn (total, n) -> total * n, ~initial = 1.0)
+
+
+fun product_floats(list : List<Float>) : Float =
+    fold(list, fn (total, n) -> total * n, ~initial = 1f64)
+
+
+fun best(list : List<a>, pick : (a, a) uses e -> a) uses e : Option<a> =
+    match list with
+    | [] -> None
+    | head :: rest -> Some(fold(rest, pick, ~initial = head))
+    end
+
+
+## The least element in `List.sort` order, or `None` for an empty list.
+## Keep the first of any ties. A single pass, without sorting.
+##
+## ```
+## List.minimum([0.5, -1.25, 2]) == Some(-1.25)
+## List.minimum(["red", "blue"]) == Some("blue")
+## ```
+fun minimum(list : List<a>) : Option<a> where a : Comparable =
+    best(list, Order.min)
+
+
+## The greatest element in `List.sort` order, or `None` for an empty list.
+## Keep the first of any ties. `NaN` comes after every other `Float`.
+##
+## ```
+## List.maximum([3, 7, 5]) == Some(7)
+## List.maximum(List.range(~from = 1, ~through = 0)) == None
+## ```
+fun maximum(list : List<a>) : Option<a> where a : Comparable =
+    best(list, Order.max)
 
 
 ## The elements in ascending order. Elements that tie keep their order.
