@@ -302,9 +302,6 @@ let test_library_metadata () =
       "Int";
       "Json";
       "Json.Decode";
-      "List";
-      "Map";
-      "Set";
       "String";
       "Task";
       "Time";

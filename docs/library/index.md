@@ -18,7 +18,7 @@
 - [Int](Int.md): Parity, common factors and conversions from `Int`.
 - [Json](Json.md): Read and write JSON without rounding numbers or merging object members (experimental).
 - [Json.Decode](Json.Decode.md): Read JSON into application types with ordinary functions (experimental).
-- [List](List.md): Lists: what is in one, and the lists that are made of one.
+- [List](List.md): Build, search, transform and combine lists.
 - [Map](Map.md): Look up values by key.
 - [Option](Option.md): A value that may be absent.
 - [Order](Order.md): Compare two values in the order used by `List.sort`, `Set` and `Map`.

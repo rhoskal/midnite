@@ -38,7 +38,9 @@ await session(async ({ request, notify }) => {
 
   // No fabricated file links for implicit imports or the embedded library.
   assert.equal(await query("definition", command, 23, 4), null);
-  assert.match((await query("hover", command, 23, 4)).contents.value, /^Some : Option<Span\.Span>\n\nA value/);
+  const some = (await query("hover", command, 23, 4)).contents.value;
+  assert.match(some, /^Some : Option<Span\.Span>\n\n`Some\(value\)`/);
+  assert.match(some, /\n\nStable · Since [\d.]+$/);
   assert.equal(await query("definition", command, 22, 14), null);
   assert.match((await query("hover", command, 22, 14)).contents.value, /^fun first\(list : List<String>\) : Option<String>/);
 

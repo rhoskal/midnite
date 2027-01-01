@@ -1,48 +1,50 @@
 # List
 
-Lists: what is in one, and the lists that are made of one.
+Build, search, transform and combine lists.
 
 Pass the list first, as in `List.map(numbers, double)` or
 `List.take(numbers, ~count = 3)`. To build a list from a range, name
-both ends: `List.range(~from = 1, ~through = 5)`. No function here is
-bounded by the stack, so each can work on a list of any length.
+both ends: `List.range(~from = 1, ~through = 5)`. Traversing a longer
+list doesn't require a deeper call stack.
 
 A function applied to the elements is called once per visited element,
 from first to last. `List.find` and `List.any?` stop at the first `True`,
 `List.all?` at the first `False`, and `List.try_map` at the first `Err`.
 
-- `Multiplicative`: A type whose values can be multiplied together. `Int`, `Dec` and `Float` each start with their own one and multiply from left to right.
-- `product`: The product of the elements. Every intermediate `Int` or `Dec` must fit, even if a later element is zero. Round each `Dec` multiplication.
-- `Summable`: A type whose values can be totalled. `Int`, `Dec` and `Float` each start with their own zero and add from left to right.
-- `sum`: The total of the elements. Every intermediate `Int` or `Dec` must fit, even if the final total would be in range. For overflow as a value, use `Checked.sum_int` or `Checked.sum_dec`.
-- `all?`: Whether `f` is `True` for every element of the list.
-- `any?`: Whether `f` is `True` for an element of the list.
-- `at`: The element at a position, counted from 0, or `None` when the list has no such position.
-- `contains?`: Whether an element of the list is equal to `element`.
-- `drop`: The list without its first `count` elements, or the empty list when it has no more.
+**32 stable** · Since 0.1.0
+
+- `Multiplicative`: A type whose values can be multiplied together.
+- `product`: The product of the elements.
+- `Summable`: A type whose values can be totalled.
+- `sum`: The total of the elements.
+- `all?`: Whether `f` returns `True` for every element.
+- `any?`: Whether `f` returns `True` for at least one element.
+- `at`: The element at zero-based `index`, or `None` if out of bounds.
+- `contains?`: Whether the list contains `element`, using `==`.
+- `drop`: Skip the first `count` elements and return the rest.
 - `empty?`: Whether the list has no elements.
-- `filter`: The elements that `f` is `True` for, in the same order.
-- `filter_map`: The values inside the `Some`s that `f` gives back, in order. Skip each `None`.
-- `find`: The first element that `f` is `True` for, or `None` when there is none.
+- `filter`: Keep the elements for which `f` returns `True`, in their original order.
+- `filter_map`: Apply `f` and collect the values inside `Some`, skipping `None`.
+- `find`: The first element for which `f` returns `True`, or `None` if none match.
 - `first`: The first element, or `None` when the list is empty.
-- `flatten`: The elements of every list, as one list.
-- `fold`: One value made of the whole list. `f` takes the value so far and an element, and gives the next value: it starts with `initial` and the first element, and goes on to the last.
-- `join`: The `String`s of a list as one `String`, with `separator` between each two.
+- `flatten`: Concatenate the lists in order.
+- `fold`: Combine the elements from left to right, starting with `initial`.
+- `join`: Join the strings with `separator` between adjacent elements.
 - `last`: The last element, or `None` when the list is empty.
 - `length`: The number of elements.
-- `map`: What `f` makes of each element, in the same order.
-- `maximum`: The greatest element in `List.sort` order, or `None` for an empty list. Keep the first of any ties. `NaN` comes after every other `Float`.
-- `minimum`: The least element in `List.sort` order, or `None` for an empty list. Keep the first of any ties. A single pass, without sorting.
-- `partition`: The elements that `f` is `True` for and the others, as a pair of lists, each in the same order.
-- `range`: Consecutive integers, including both endpoints. If `from` is greater than `through`, the list is empty.
+- `map`: Apply `f` to each element from first to last, keeping the results in order.
+- `maximum`: The greatest element in `List.sort` order, or `None` for an empty list.
+- `minimum`: The least element in `List.sort` order, or `None` for an empty list.
+- `partition`: Split the list into elements that satisfy `f` and those that don't.
+- `range`: Consecutive integers from `from` to `through`, inclusive.
 - `reverse`: The same elements, from the last to the first.
-- `sort`: The elements in ascending order. Elements that tie keep their order. For `Float`s, any `NaN`s come last.
-- `sort_by`: The elements in ascending order of the keys that `f` gives them. Call `f` once per element, from first to last. Keep the original order among keys that tie, and put any `NaN` keys last.
-- `take`: The first `count` elements, or the whole list when it has no more.
-- `to_string`: The `String` of the characters of a list, in order.
-- `try_map`: Apply `f` from first to last. Return `Ok` with the values in input order, or stop at the first `Err` and return it unchanged. An empty list gives `Ok([])`. To keep a `Result` for every element, use `List.map`.
-- `unzip`: The first parts of the pairs and their second parts, as a pair of lists, each in the same order.
-- `zip`: The first elements of the two lists as a pair, then the second ones, and so on to the end of the shorter list.
+- `sort`: Sort the elements in ascending order.
+- `sort_by`: Sort the elements by the keys returned by `f`, in ascending order.
+- `take`: Take up to `count` elements from the start of the list.
+- `to_string`: Build a string from the characters in order.
+- `try_map`: Apply `f` from first to last, stopping at the first `Err`.
+- `unzip`: Split a list of pairs into two lists, preserving the order of each side.
+- `zip`: Pair corresponding elements, stopping at the end of the shorter list.
 
 ## `Multiplicative`
 
@@ -55,8 +57,7 @@ implement Multiplicative for Dec
 implement Multiplicative for Float
 ```
 
-A type whose values can be multiplied together. `Int`, `Dec` and
-`Float` each start with their own one and multiply from left to right.
+A type whose values can be multiplied together.
 
 Implement this when a product has the same type as the elements and
 there's a natural result for `[]`. It gives you `List.product`, not the
@@ -64,9 +65,13 @@ there's a natural result for `[]`. It gives you `List.product`, not the
 
 A gain of 5%, a loss of 10% and a gain of 10% compound to a gain of 3.95%.
 
-```
+**Example**
+
+```midnite
 List.product([1.05, 0.90, 1.10]) == 1.0395
 ```
+
+**Stable** · Since 0.1.0
 
 ## `product`
 
@@ -74,14 +79,21 @@ List.product([1.05, 0.90, 1.10]) == 1.0395
 fun product(list : List<a>) : a where a : Multiplicative
 ```
 
-The product of the elements. Every intermediate `Int` or `Dec` must
-fit, even if a later element is zero. Round each `Dec` multiplication.
+The product of the elements.
 
-```
+`Int`, `Dec` and `Float` start at one and multiply from left to right.
+Each `Dec` multiplication rounds to 18 places. Every intermediate
+`Int` or `Dec` must fit, even if a later element is zero.
+
+**Example**
+
+```midnite
 List.product([2, 3, 4]) == 24
 List.product([1.0 / 3, 3]) == 0.999999999999999999
 List.product([]) == 1f64
 ```
+
+**Stable** · Since 0.1.0
 
 ## `Summable`
 
@@ -94,19 +106,22 @@ implement Summable for Dec
 implement Summable for Float
 ```
 
-A type whose values can be totalled. `Int`, `Dec` and `Float` each
-start with their own zero and add from left to right.
+A type whose values can be totalled.
 
 Implement this for your own type when there's a natural total, including
 a zero for `[]`. It gives you `List.sum`, not the `+` operator. If the
 starting value depends on the caller, use `List.fold` instead.
 
-```
+**Example**
+
+```midnite
 (let
    fun totals(groups : List<List<a>>) : List<a> where a : List.Summable =
        List.map(groups, List.sum)
  in totals([[1.25, 2], [], [3.75]])) == [3.25, 0, 3.75]
 ```
+
+**Stable** · Since 0.1.0
 
 ## `sum`
 
@@ -114,15 +129,22 @@ starting value depends on the caller, use `List.fold` instead.
 fun sum(list : List<a>) : a where a : Summable
 ```
 
-The total of the elements. Every intermediate `Int` or `Dec` must
-fit, even if the final total would be in range. For overflow as a
-value, use `Checked.sum_int` or `Checked.sum_dec`.
+The total of the elements.
 
-```
+`Int`, `Dec` and `Float` start at zero and add from left to right.
+Every intermediate `Int` or `Dec` must fit, even if the final total
+would be in range. For overflow as a value, use `Checked.sum_int`
+or `Checked.sum_dec`.
+
+**Example**
+
+```midnite
 List.sum([2 ^ 53, 1]) > 2 ^ 53
 List.sum([0.1, 0.2]) == 0.3
 List.sum([]) == 0.0f64
 ```
+
+**Stable** · Since 0.1.0
 
 ## `all?`
 
@@ -130,12 +152,18 @@ List.sum([]) == 0.0f64
 fun all?(list : List<a>, f : (a) uses e -> Bool) uses e : Bool
 ```
 
-Whether `f` is `True` for every element of the list.
+Whether `f` returns `True` for every element.
 
-```
+Stop at the first `False`. An empty list gives `True`.
+
+**Example**
+
+```midnite
 List.all?([1, 2, 3], fn (n) -> n > 0)
 List.all?([], fn (n) -> n > 0)
 ```
+
+**Stable** · Since 0.1.0
 
 ## `any?`
 
@@ -143,12 +171,18 @@ List.all?([], fn (n) -> n > 0)
 fun any?(list : List<a>, f : (a) uses e -> Bool) uses e : Bool
 ```
 
-Whether `f` is `True` for an element of the list.
+Whether `f` returns `True` for at least one element.
 
-```
+Stop at the first match. An empty list gives `False`.
+
+**Example**
+
+```midnite
 List.any?([1, 2, 3], fn (n) -> n > 2)
 not List.any?([], fn (n) -> n > 2)
 ```
+
+**Stable** · Since 0.1.0
 
 ## `at`
 
@@ -156,14 +190,17 @@ not List.any?([], fn (n) -> n > 2)
 fun at(list : List<a>, ~index : Int) : Option<a>
 ```
 
-The element at a position, counted from 0, or `None` when the list has no
-such position.
+The element at zero-based `index`, or `None` if out of bounds.
 
-```
+**Example**
+
+```midnite
 List.at(["a", "b"], ~index = 1) == Some("b")
 List.at(["a", "b"], ~index = 2) == None
 List.at(["a", "b"], ~index = -1) == None
 ```
+
+**Stable** · Since 0.1.0
 
 ## `contains?`
 
@@ -171,12 +208,16 @@ List.at(["a", "b"], ~index = -1) == None
 fun contains?(list : List<a>, ~element : a) : Bool where a : Eq
 ```
 
-Whether an element of the list is equal to `element`.
+Whether the list contains `element`, using `==`.
 
-```
+**Example**
+
+```midnite
 List.contains?([1, 2, 3], ~element = 2)
 not List.contains?([1, 2, 3], ~element = 4)
 ```
+
+**Stable** · Since 0.1.0
 
 ## `drop`
 
@@ -184,14 +225,20 @@ not List.contains?([1, 2, 3], ~element = 4)
 fun drop(list : List<a>, ~count : Int) : List<a>
 ```
 
-The list without its first `count` elements, or the empty list when it has
-no more.
+Skip the first `count` elements and return the rest.
 
-```
+A zero or negative `count` leaves the list unchanged. Skipping past
+the end gives `[]`.
+
+**Example**
+
+```midnite
 List.drop([1, 2, 3], ~count = 2) == [3]
 List.drop([1, 2, 3], ~count = 5) == []
 List.drop([1, 2, 3], ~count = 0) == [1, 2, 3]
 ```
+
+**Stable** · Since 0.1.0
 
 ## `empty?`
 
@@ -201,10 +248,14 @@ fun empty?(list : List<a>) : Bool
 
 Whether the list has no elements.
 
-```
+**Example**
+
+```midnite
 List.empty?([])
 not List.empty?([1])
 ```
+
+**Stable** · Since 0.1.0
 
 ## `filter`
 
@@ -212,11 +263,15 @@ not List.empty?([1])
 fun filter(list : List<a>, f : (a) uses e -> Bool) uses e : List<a>
 ```
 
-The elements that `f` is `True` for, in the same order.
+Keep the elements for which `f` returns `True`, in their original order.
 
-```
+**Example**
+
+```midnite
 List.filter([1, 2, 3, 4], fn (n) -> n mod 2 == 0) == [2, 4]
 ```
+
+**Stable** · Since 0.1.0
 
 ## `filter_map`
 
@@ -224,13 +279,16 @@ List.filter([1, 2, 3, 4], fn (n) -> n mod 2 == 0) == [2, 4]
 fun filter_map(list : List<a>, f : (a) uses e -> Option<b>) uses e : List<b>
 ```
 
-The values inside the `Some`s that `f` gives back, in order. Skip
-each `None`.
+Apply `f` and collect the values inside `Some`, skipping `None`.
 
-```
+**Example**
+
+```midnite
 List.filter_map(["3", "?", "-2"], String.to_int) == [3, -2]
 List.filter_map(["?"], String.to_int) == []
 ```
+
+**Stable** · Since 0.1.0
 
 ## `find`
 
@@ -238,12 +296,16 @@ List.filter_map(["?"], String.to_int) == []
 fun find(list : List<a>, f : (a) uses e -> Bool) uses e : Option<a>
 ```
 
-The first element that `f` is `True` for, or `None` when there is none.
+The first element for which `f` returns `True`, or `None` if none match.
 
-```
+**Example**
+
+```midnite
 List.find([1, 2, 3], fn (n) -> n > 1) == Some(2)
 List.find([1, 2, 3], fn (n) -> n > 3) == None
 ```
+
+**Stable** · Since 0.1.0
 
 ## `first`
 
@@ -253,10 +315,14 @@ fun first(list : List<a>) : Option<a>
 
 The first element, or `None` when the list is empty.
 
-```
+**Example**
+
+```midnite
 List.first([1, 2, 3]) == Some(1)
 Option.with_default(List.first([]), ~fallback = 0) == 0
 ```
+
+**Stable** · Since 0.1.0
 
 ## `flatten`
 
@@ -264,11 +330,15 @@ Option.with_default(List.first([]), ~fallback = 0) == 0
 fun flatten(lists : List<List<a>>) : List<a>
 ```
 
-The elements of every list, as one list.
+Concatenate the lists in order.
 
-```
+**Example**
+
+```midnite
 List.flatten([[1, 2], [], [3]]) == [1, 2, 3]
 ```
+
+**Stable** · Since 0.1.0
 
 ## `fold`
 
@@ -276,15 +346,20 @@ List.flatten([[1, 2], [], [3]]) == [1, 2, 3]
 fun fold(list : List<a>, f : (b, a) uses e -> b, ~initial : b) uses e : b
 ```
 
-One value made of the whole list. `f` takes the value so far and an
-element, and gives the next value: it starts with `initial` and the first
-element, and goes on to the last.
+Combine the elements from left to right, starting with `initial`.
 
-```
+Call `f` with the accumulated value first and the next element second.
+An empty list gives `initial` without calling `f`.
+
+**Example**
+
+```midnite
 List.fold([1, 2, 3], fn (sum, n) -> sum + n, ~initial = 0) == 6
 List.fold(["a", "b"], fn (all, s) -> all <> s, ~initial = ">") == ">ab"
 List.fold([], fn (sum, n) -> sum + n, ~initial = 0) == 0
 ```
+
+**Stable** · Since 0.1.0
 
 ## `join`
 
@@ -292,13 +367,16 @@ List.fold([], fn (sum, n) -> sum + n, ~initial = 0) == 0
 fun join(list : List<String>, ~separator : String) : String
 ```
 
-The `String`s of a list as one `String`, with `separator` between each
-two.
+Join the strings with `separator` between adjacent elements.
 
-```
+**Example**
+
+```midnite
 List.join(["a", "b", "c"], ~separator = ", ") == "a, b, c"
 List.join([], ~separator = ", ") == ""
 ```
+
+**Stable** · Since 0.1.0
 
 ## `last`
 
@@ -308,10 +386,14 @@ fun last(list : List<a>) : Option<a>
 
 The last element, or `None` when the list is empty.
 
-```
+**Example**
+
+```midnite
 List.last([1, 2, 3]) == Some(3)
 Option.with_default(List.last([]), ~fallback = 0) == 0
 ```
+
+**Stable** · Since 0.1.0
 
 ## `length`
 
@@ -321,10 +403,14 @@ fun length(list : List<a>) : Int
 
 The number of elements.
 
-```
+**Example**
+
+```midnite
 List.length([1, 2, 3]) == 3
 List.length([]) == 0
 ```
+
+**Stable** · Since 0.1.0
 
 ## `map`
 
@@ -332,12 +418,16 @@ List.length([]) == 0
 fun map(list : List<a>, f : (a) uses e -> b) uses e : List<b>
 ```
 
-What `f` makes of each element, in the same order.
+Apply `f` to each element from first to last, keeping the results in order.
 
-```
+**Example**
+
+```midnite
 List.map([1, 2, 3], fn (n) -> n * 2) == [2, 4, 6]
 List.map([1, 2], Int.to_string) == ["1", "2"]
 ```
+
+**Stable** · Since 0.1.0
 
 ## `maximum`
 
@@ -346,12 +436,17 @@ fun maximum(list : List<a>) : Option<a> where a : Comparable
 ```
 
 The greatest element in `List.sort` order, or `None` for an empty list.
-Keep the first of any ties. `NaN` comes after every other `Float`.
 
-```
+Keep the first element on a tie. `NaN` comes after every other `Float`.
+
+**Example**
+
+```midnite
 List.maximum([3, 7, 5]) == Some(7)
 List.maximum(List.range(~from = 1, ~through = 0)) == None
 ```
+
+**Stable** · Since 0.1.0
 
 ## `minimum`
 
@@ -360,12 +455,17 @@ fun minimum(list : List<a>) : Option<a> where a : Comparable
 ```
 
 The least element in `List.sort` order, or `None` for an empty list.
-Keep the first of any ties. A single pass, without sorting.
 
-```
+Make one pass without sorting. Keep the first element on a tie.
+
+**Example**
+
+```midnite
 List.minimum([0.5, -1.25, 2]) == Some(-1.25)
 List.minimum(["red", "blue"]) == Some("blue")
 ```
+
+**Stable** · Since 0.1.0
 
 ## `partition`
 
@@ -373,12 +473,17 @@ List.minimum(["red", "blue"]) == Some("blue")
 fun partition(list : List<a>, f : (a) uses e -> Bool) uses e : Pair<List<a>, List<a>>
 ```
 
-The elements that `f` is `True` for and the others, as a pair of lists,
-each in the same order.
+Split the list into elements that satisfy `f` and those that don't.
 
-```
+The first list holds the matches. Both lists preserve input order.
+
+**Example**
+
+```midnite
 List.partition([1, 2, 3, 4], fn (n) -> n mod 2 == 0) == Pair([2, 4], [1, 3])
 ```
+
+**Stable** · Since 0.1.0
 
 ## `range`
 
@@ -386,13 +491,18 @@ List.partition([1, 2, 3, 4], fn (n) -> n mod 2 == 0) == Pair([2, 4], [1, 3])
 fun range(~from : Int, ~through : Int) : List<Int>
 ```
 
-Consecutive integers, including both endpoints. If `from` is greater
-than `through`, the list is empty.
+Consecutive integers from `from` to `through`, inclusive.
 
-```
+If `from` is greater than `through`, the list is empty.
+
+**Example**
+
+```midnite
 List.range(~from = 1, ~through = 4) == [1, 2, 3, 4]
 List.range(~from = 4, ~through = 1) == []
 ```
+
+**Stable** · Since 0.1.0
 
 ## `reverse`
 
@@ -402,9 +512,13 @@ fun reverse(list : List<a>) : List<a>
 
 The same elements, from the last to the first.
 
-```
+**Example**
+
+```midnite
 List.reverse([1, 2, 3]) == [3, 2, 1]
 ```
+
+**Stable** · Since 0.1.0
 
 ## `sort`
 
@@ -412,13 +526,19 @@ List.reverse([1, 2, 3]) == [3, 2, 1]
 fun sort(list : List<a>) : List<a> where a : Comparable
 ```
 
-The elements in ascending order. Elements that tie keep their order.
+Sort the elements in ascending order.
+
+Elements that tie under `Order.compare` keep their original order.
 For `Float`s, any `NaN`s come last.
 
-```
+**Example**
+
+```midnite
 List.sort([3, 1, 2, 1]) == [1, 1, 2, 3]
 List.sort(["😀", "a", "\u{FFFF}"]) == ["a", "\u{FFFF}", "😀"]
 ```
+
+**Stable** · Since 0.1.0
 
 ## `sort_by`
 
@@ -426,13 +546,18 @@ List.sort(["😀", "a", "\u{FFFF}"]) == ["a", "\u{FFFF}", "😀"]
 fun sort_by(list : List<a>, f : (a) uses e -> key) uses e : List<a> where key : Comparable
 ```
 
-The elements in ascending order of the keys that `f` gives them.
+Sort the elements by the keys returned by `f`, in ascending order.
+
 Call `f` once per element, from first to last. Keep the original order
 among keys that tie, and put any `NaN` keys last.
 
-```
+**Example**
+
+```midnite
 List.sort_by(["bee", "a", "ant"], String.length) == ["a", "bee", "ant"]
 ```
+
+**Stable** · Since 0.1.0
 
 ## `take`
 
@@ -440,14 +565,20 @@ List.sort_by(["bee", "a", "ant"], String.length) == ["a", "bee", "ant"]
 fun take(list : List<a>, ~count : Int) : List<a>
 ```
 
-The first `count` elements, or the whole list when it has no more.
+Take up to `count` elements from the start of the list.
 
-```
+A zero or negative `count` gives `[]`.
+
+**Example**
+
+```midnite
 List.take([1, 2, 3], ~count = 2) == [1, 2]
 List.take([1, 2, 3], ~count = 5) == [1, 2, 3]
 List.take([1, 2, 3], ~count = 0) == []
 List.take([1, 2, 3], ~count = -1) == []
 ```
+
+**Stable** · Since 0.1.0
 
 ## `to_string`
 
@@ -455,12 +586,16 @@ List.take([1, 2, 3], ~count = -1) == []
 fun to_string(chars : List<Char>) : String
 ```
 
-The `String` of the characters of a list, in order.
+Build a string from the characters in order.
 
-```
+**Example**
+
+```midnite
 List.to_string(['h', 'i']) == "hi"
 List.to_string([]) == ""
 ```
+
+**Stable** · Since 0.1.0
 
 ## `try_map`
 
@@ -468,15 +603,21 @@ List.to_string([]) == ""
 fun try_map(list : List<a>, f : (a) uses e -> Result<b, error>) uses e : Result<List<b>, error>
 ```
 
-Apply `f` from first to last. Return `Ok` with the values in input
-order, or stop at the first `Err` and return it unchanged. An empty
-list gives `Ok([])`. To keep a `Result` for every element, use `List.map`.
+Apply `f` from first to last, stopping at the first `Err`.
 
-```
+Return that error unchanged, or `Ok` with the values in input order.
+An empty list gives `Ok([])`. To keep a `Result` for every element,
+use `List.map`.
+
+**Example**
+
+```midnite
 List.try_map([4, 3], fn (n) -> Checked.divide_int(12, n)) == Ok([3, 4])
 List.try_map([4, 0, 3], fn (n) -> Checked.divide_int(12, n))
   == Err(Checked.DivisionByZero)
 ```
+
+**Stable** · Since 0.1.0
 
 ## `unzip`
 
@@ -484,12 +625,15 @@ List.try_map([4, 0, 3], fn (n) -> Checked.divide_int(12, n))
 fun unzip(pairs : List<Pair<a, b>>) : Pair<List<a>, List<b>>
 ```
 
-The first parts of the pairs and their second parts, as a pair of lists,
-each in the same order.
+Split a list of pairs into two lists, preserving the order of each side.
 
-```
+**Example**
+
+```midnite
 List.unzip([Pair(1, "a"), Pair(2, "b")]) == Pair([1, 2], ["a", "b"])
 ```
+
+**Stable** · Since 0.1.0
 
 ## `zip`
 
@@ -497,9 +641,12 @@ List.unzip([Pair(1, "a"), Pair(2, "b")]) == Pair([1, 2], ["a", "b"])
 fun zip(left : List<a>, right : List<b>) : List<Pair<a, b>>
 ```
 
-The first elements of the two lists as a pair, then the second ones, and so
-on to the end of the shorter list.
+Pair corresponding elements, stopping at the end of the shorter list.
 
-```
+**Example**
+
+```midnite
 List.zip([1, 2, 3], ["a", "b"]) == [Pair(1, "a"), Pair(2, "b")]
 ```
+
+**Stable** · Since 0.1.0
