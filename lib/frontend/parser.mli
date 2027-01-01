@@ -151,9 +151,9 @@
     and otherwise only to tell a mistake from a program or to word an error: to
     tell a lowercase name that starts the next declaration from one that follows
     a constructor the way an argument does in other languages, to tell the [:]
-    of [first : rest] from one that an annotation follows, to find a [_] among
-    the arguments of the call on the right of a [|>], and to word an error about
-    [case … of], [switch], [>>] or a list type written [[Int]]. *)
+    of [first : rest] from one that an annotation follows, to check whether [_]
+    is a whole argument of a piped call, and to word an error about [case … of],
+    [switch], [>>] or a list type written [[Int]]. *)
 
 open Common
 

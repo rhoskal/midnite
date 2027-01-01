@@ -896,22 +896,15 @@ let not_piped_into parser left (right : Ast.expr) =
         "you can't pipe into a record update"
   | None, None, _ -> needs_call ~hint:pipes_into_a_call
 
-(* Look for a [_] that marks where to pass the piped value, as in Gleam's
+(* A [_] that marks where to pass the piped value, as in Gleam's
    [x |> f(a, _)]. Only a whole argument of the outer call counts. *)
-let no_pipe_hole parser left =
-  let lexer = Lexer.copy parser.lexer in
-  (* [before] is the token in front of [tok], and [depth] counts the
-     parentheses and brackets that are open: the arguments are at 1. *)
-  let rec scan depth (before : Token.token_kind) (tok : Token.token) =
-    let next = Lexer.next_token lexer in
-    let go_on depth = scan depth tok.kind next in
-    match tok.kind with
-    | EOF | Error _ -> ()
-    | LowerIdent name
-      when name = Ast.unused && depth = 1
-           && (match before with LParen | Comma | Equals -> true | _ -> false)
-           && match next.kind with Comma | RParen -> true | _ -> false ->
-        if before = LParen then
+let no_pipe_hole parser ~piped ~callee place =
+  let tok = parser.current in
+  match (piped, tok.kind) with
+  | Some left, LowerIdent name when name = Ast.unused ->
+      let next = peek_second parser in
+      if next.kind = Comma || next.kind = RParen then begin
+        if place = `First then
           Diagnostics.fail tok.location
             ~hint:
               (if next.kind = Comma then "remove `_` and the comma after it"
@@ -919,9 +912,9 @@ let no_pipe_hole parser left =
             "`|>` already supplies the first argument";
         let value = in_hint parser left in
         let call =
-          if before = Equals && next.kind = RParen then
+          if place = `Named && next.kind = RParen then
             replacing parser
-              (Location.merge parser.current.location next.location)
+              (Location.merge callee next.location)
               tok.location ~by:value
           else None
         in
@@ -934,13 +927,8 @@ let no_pipe_hole parser left =
                 Printf.sprintf "remove the pipe and pass `%s` in place of `_`"
                   value)
           "`|>` passes the first argument, not the one marked `_`"
-    | LParen | LBracket -> go_on (depth + 1)
-    | RParen | RBracket -> if depth > 1 then go_on (depth - 1)
-    | (LowerIdent _ | UpperIdent _ | Dot) when depth = 0 -> go_on depth
-    | _ when depth = 0 -> ()
-    | _ -> go_on depth
-  in
-  scan 0 Token.Pipe parser.current
+      end
+  | _ -> ()
 
 (* Fail because of [first] and [second], the two [>] or the two [<] that
    stand together after [left]: [f >> g] and [f << g], as Elm and F# make one
@@ -1016,15 +1004,16 @@ let parse_branches parser (keyword : Token.token) ~shape branch =
   in
   more []
 
-let rec parse_expr parser min_power : Ast.expr =
+let rec parse_expr ?piped parser min_power : Ast.expr =
   let left = parse_prefix parser in
-  parse_infix parser left min_power ~after_comparison:false
+  parse_infix ?piped parser left min_power ~after_comparison:false
 
 (* Extend [left] with the calls and binary operators that follow it, for as
    long as they bind at least as tightly as [min_power]. [after_comparison] is
    true when [left] is a comparison this loop has just built, which is how
-   chains like [a < b < c] are caught. *)
-and parse_infix parser (left : Ast.expr) min_power ~after_comparison =
+   chains like [a < b < c] are caught. Carry [piped] through field reads to
+   the call after a [|>], not into any calls inside its arguments. *)
+and parse_infix ?piped parser (left : Ast.expr) min_power ~after_comparison =
   (* Invalid input ends the expression. It is not reported from here: whoever
      reads on reports it, and some of them have something better to say about
      it first, such as [parse_match] about a brace. *)
@@ -1133,7 +1122,9 @@ and parse_infix parser (left : Ast.expr) min_power ~after_comparison =
             Some from
         | _ -> None
       in
-      let arguments = parse_arguments parser ~constructs in
+      let arguments =
+        parse_arguments parser ~constructs ~piped ~callee:left.location
+      in
       parser.bar_is_read <- outside;
       (* The arguments that are passed by name come last. *)
       ignore
@@ -1194,7 +1185,7 @@ and parse_infix parser (left : Ast.expr) min_power ~after_comparison =
               (Location.merge left.location next.location)
               (Ast.Access (left, Ast.mk next.location name))
           in
-          parse_infix parser access min_power ~after_comparison:false
+          parse_infix ?piped parser access min_power ~after_comparison:false
       | UpperIdent name ->
           Diagnostics.fail next.location
             ~hint:
@@ -1236,8 +1227,7 @@ and parse_infix parser (left : Ast.expr) min_power ~after_comparison =
           Diagnostics.fail next.location ~hint:pipes_into_a_call
             (Printf.sprintf "expected a call after `|>`, but found %s"
                (found next)));
-      no_pipe_hole parser left;
-      let right = parse_expr parser (pipe_power + 1) in
+      let right = parse_expr ~piped:left parser (pipe_power + 1) in
       match right.node with
       | Call (callee, arguments) ->
           let pipe =
@@ -1466,7 +1456,12 @@ and parse_prefix parser : Ast.expr =
 (* The arguments of a call. A name in front of a [=] is the name of a field:
    nothing else that starts an expression is followed by one. [constructs]
    says that the callee is written as a constructor. *)
-and parse_arguments parser ~constructs : Ast.argument list =
+and parse_arguments parser ~constructs ~piped ~callee : Ast.argument list =
+  let first = parser.current.location.span.start in
+  let value place =
+    no_pipe_hole parser ~piped ~callee place;
+    parse_expr parser 0
+  in
   comma_separated parser (fun parser ->
       (* [Point(x = 1.0, ..point)]. The token is read directly: [peek] takes
          a [..] for a range. *)
@@ -1483,7 +1478,7 @@ and parse_arguments parser ~constructs : Ast.argument list =
       | LowerIdent name, Equals when name <> Ast.unused ->
           ignore (advance parser);
           ignore (advance parser);
-          Ast.Field (Ast.mk tok.location name, parse_expr parser 0)
+          Ast.Field (Ast.mk tok.location name, value `Named)
       | LowerIdent name, Colon when constructs && name <> Ast.unused ->
           (* [Point(x: 1.0)], as Swift and Gleam give a field. *)
           Diagnostics.fail (peek_second parser).location
@@ -1520,7 +1515,7 @@ and parse_arguments parser ~constructs : Ast.argument list =
               match (peek parser).kind with
               | Equals ->
                   ignore (advance parser);
-                  Ast.Named (name, parse_expr parser 0)
+                  Ast.Named (name, value `Named)
               | Colon ->
                   (* [pad(text, ~width:3)], as OCaml passes one. *)
                   Diagnostics.fail (peek parser).location
@@ -1549,7 +1544,11 @@ and parse_arguments parser ~constructs : Ast.argument list =
                 (Printf.sprintf
                    "expected the name of a parameter after `~`, but found %s"
                    (found name_tok)))
-      | _ -> Ast.Positional (parse_expr parser 0))
+      | _ ->
+          let place =
+            if tok.location.span.start = first then `First else `Later
+          in
+          Ast.Positional (value place))
 
 (* A list literal. The next token is the [[]. *)
 and parse_list parser : Ast.expr =
