@@ -37,7 +37,7 @@ type error =
 type t = {
   entry : string;
   library_sources : library_sources option;
-  result : (Type_checker.program, error) result;
+  result : (Checked.program, error) result;
   reads : string list;
   listings : string list;
   source : string -> string option;
@@ -101,14 +101,14 @@ let application ~collect ~library ~(files : Loader.files) ~entry =
   | Ok source ->
       Result.bind
         (Loader.load ~library ~files ~path:entry ~source)
-        (Type_checker.check_program ~library ~occurrences:collect)
+        (Type_checker.check_with_interfaces ~library ~occurrences:collect)
       |> Result.map_error (fun d -> Diagnostic d)
 
 let check ~library ~files ~unsaved ~entry =
   capture ~files ~unsaved ~entry ~library_sources:None @@ fun files ->
   ( library,
     application ~collect:(fun file -> file.path = entry) ~library ~files ~entry
-  )
+    |> Result.map (fun (context : Type_checker.context) -> context.program) )
 
 let read_library (files : Loader.files) sources =
   let ( let* ) = Result.bind in
@@ -134,7 +134,7 @@ let read_library (files : Loader.files) sources =
 let checked_library ~library =
   Result.bind
     (Docs.Reference.library_files ~library)
-    (Type_checker.check_program ~library ~occurrences:(fun file ->
+    (Type_checker.check_with_interfaces ~library ~occurrences:(fun file ->
          file.origin = Standard))
 
 let check_library ~sources ~files ~unsaved =
@@ -147,9 +147,9 @@ let check_library ~sources ~files ~unsaved =
       let open Docs.Reference in
       let ( let* ) = Result.bind in
       let result =
-        let* program = checked_library ~library in
-        let* _ = check_examples ~library program (of_library program) in
-        Ok program
+        let* context = checked_library ~library in
+        let* _ = check_examples context (of_library context.program) in
+        Ok context.program
       in
       (library, Result.map_error (fun d -> Diagnostic d) result)
 
@@ -175,16 +175,16 @@ let location snapshot =
   | None -> Fun.id
   | Some sources -> physical sources snapshot.source
 
-let entries snapshot (program : Type_checker.program) =
+let entries snapshot (program : Checked.program) =
   match snapshot.library_sources with
-  | None -> [ List.hd (List.rev program.modules) ]
+  | None -> [ program.entry ]
   | Some _ ->
       List.filter
-        (fun (file : Type_checker.checked) -> file.standard)
-        program.modules
+        (fun (file : Checked.file) -> file.standard)
+        program.dependencies
 
 let lint snapshot =
-  let check (file : Type_checker.checked) =
+  let check (file : Checked.file) =
     let source =
       Option.bind file.syntax (fun syntax ->
           snapshot.source syntax.eof.filename)
@@ -294,38 +294,41 @@ let refactor ~sources ~library ~files ~unsaved ~path ~project ~cancelled run =
     let check result =
       Result.map_error (fun (d : Diagnostics.t) -> d.message) result
     in
-    let* library, program, physical, standard =
+    let* context, physical, standard =
       match sources with
       | Some sources when in_library sources entry ->
           let* library =
             Result.map_error explain (read_library files sources)
           in
-          let* program = check (checked_library ~library) in
+          let* context = check (checked_library ~library) in
           let physical =
             physical sources (fun path -> Result.to_option (files.read path))
           in
-          Ok (library, program, physical, true)
+          Ok (context, physical, true)
       | _ ->
-          let* program =
+          let* context =
             Result.map_error explain
               (application
                  ~collect:(fun file -> file.origin <> Standard)
                  ~library ~files ~entry)
           in
-          Ok (library, program, Fun.id, false)
+          Ok (context, Fun.id, false)
     in
     current ();
     let open Docs.Reference in
-    let pages = if standard then of_library program else of_program program in
+    let pages =
+      if standard then of_library context.program
+      else of_program context.program
+    in
     let examples =
-      check (check_examples ~occurrences:true ~library program pages)
-      |> Result.map (List.map (fun (x : Type_checker.examples) -> x.file))
+      check (check_examples ~occurrences:true context pages)
+      |> Result.map (List.map (fun (x : Checked.examples) -> x.file))
     in
     let* () = if standard then Result.map ignore examples else Ok () in
     let files =
       List.filter
-        (fun (m : Type_checker.checked) -> m.standard = standard)
-        program.modules
+        (fun (m : Checked.file) -> m.standard = standard)
+        (Checked.files context.program)
     in
     Ok Refactor.{ files; physical; examples }
   in
@@ -343,10 +346,10 @@ type occurrence = {
 
 (* Match signatures to declarations within one file. Only a resolved definition
    location can select one of these descriptions at a use. *)
-let descriptions (file : Type_checker.checked) syntax items =
+let descriptions (file : Checked.file) syntax items =
   let names = Hashtbl.create 16 and sites = Hashtbl.create 16 in
   List.iter
-    (fun (d : Type_checker.documented) ->
+    (fun (d : Signatures.documented) ->
       Hashtbl.replace names d.name (d.declaration, Docs.Comment.of_doc d.doc))
     items;
   let rec add description (s : Outline.symbol) =
@@ -378,15 +381,15 @@ let occurrences snapshot =
   | Ok program ->
       let interfaces = Hashtbl.create 16 in
       List.iter
-        (fun (file : Type_checker.checked) ->
+        (fun (file : Checked.file) ->
           Option.iter
             (fun (syntax : Ast.program) ->
               Hashtbl.replace interfaces syntax.eof.filename
                 (lazy
                   (descriptions file syntax
-                     (Option.value ~default:[] (Type_checker.reference file)))))
+                     (Option.value ~default:[] (Signatures.reference file)))))
             file.syntax)
-        program.modules;
+        (Checked.files program);
       let physical = location snapshot in
       let make at definition declaration doc =
         {
@@ -396,12 +399,12 @@ let occurrences snapshot =
           doc;
         }
       in
-      let file (checked : Type_checker.checked) =
+      let file (checked : Checked.file) =
         match checked.syntax with
         | None -> []
         | Some syntax ->
             let local =
-              descriptions checked syntax (Type_checker.declarations checked)
+              descriptions checked syntax (Signatures.declarations checked)
             in
             let own =
               Hashtbl.fold
@@ -414,7 +417,7 @@ let occurrences snapshot =
                   at.span.start < h.location.span.stop)
                 syntax.header
             in
-            let use (item : Type_checker.occurrence) =
+            let use (item : Checked.occurrence) =
               let at = item.name.location and target = item.definition in
               (* A module's own exposing list, like an import, shows only
                  its public view. In particular an opaque type stays opaque. *)
@@ -431,7 +434,7 @@ let occurrences snapshot =
               let signature =
                 match item.value with
                 | None -> general
-                | Some v -> Type_checker.value_signature item.name.node v
+                | Some v -> Signatures.value item.name.node v
               in
               make at target signature doc
             in

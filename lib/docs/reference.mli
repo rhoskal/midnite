@@ -12,7 +12,7 @@ open Semantics
 type page = {
   name : string;  (** The whole name of the module. *)
   doc : Ast.doc option;  (** The doc comment above its header. *)
-  exposes : Type_checker.documented list;
+  exposes : Signatures.documented list;
       (** What its header exposes, in the order of the header. *)
   keeps : (string * Ast.doc) list;
       (** The doc comment of each declaration that the module keeps to itself
@@ -21,12 +21,12 @@ type page = {
 }
 (** The page of a module. *)
 
-val of_program : Type_checker.program -> page list
+val of_program : Checked.program -> page list
 (** [of_program program] is a page for each module of [program] that has a
     header, by name. The modules of the standard library are not among them: a
     program documents what it declares. *)
 
-val of_library : Type_checker.program -> page list
+val of_library : Checked.program -> page list
 (** [of_library program] is a page for each module of the standard library that
     [program] reaches, by name. *)
 
@@ -36,7 +36,7 @@ val library_files :
 (** Files of the synthetic client used by {!library_program}, in check order. *)
 
 val library_program :
-  library:(string * string) list -> (Type_checker.program, Diagnostics.t) result
+  library:(string * string) list -> (Type_checker.context, Diagnostics.t) result
 (** [library_program ~library] is a program that reaches every module of the
     standard library [library], and does nothing else. [library] is the name of
     each module and its text, as {!Frontend.Loader.load} takes it. An error is a
@@ -49,12 +49,11 @@ val examples : page -> (Example.t list, Diagnostics.t) result
 
 val check_examples :
   ?occurrences:bool ->
-  library:(string * string) list ->
-  Type_checker.program ->
+  Type_checker.context ->
   page list ->
-  (Type_checker.examples list, Diagnostics.t) result
-(** [check_examples ~library program pages] reads and type checks the examples
-    on the given pages of [program]. With [~occurrences:true] it also collects
+  (Checked.examples list, Diagnostics.t) result
+(** [check_examples context pages] reads and type checks the examples on the
+    given pages of [context.program]. With [~occurrences:true] it also collects
     resolved names: see {!Semantics.Type_checker.check_examples}. The first
     mistake is the error, at its place in the doc comment. Nothing is run. What
     it gives is the examples of each page that has some, in the order of
@@ -64,8 +63,7 @@ val check_examples :
     has one: an example in a doc comment of what the module keeps to itself is
     an error, and for each page it is looked for first. *)
 
-val no_examples_in_a_script :
-  Type_checker.program -> (unit, Diagnostics.t) result
+val no_examples_in_a_script : Checked.program -> (unit, Diagnostics.t) result
 (** [no_examples_in_a_script program] fails if the entry of [program] is a
     script that has an example in one of its doc comments. A script exposes
     nothing and has no page, so no file could write the example and nothing

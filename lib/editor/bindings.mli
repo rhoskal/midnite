@@ -21,8 +21,7 @@ type declaration = {
 
 type t
 
-val collect :
-  physical:(Location.t -> Location.t) -> Type_checker.checked list -> t
+val collect : physical:(Location.t -> Location.t) -> Checked.file list -> t
 (** Include the declarations themselves and distinguish an import alias from the
     module it refers to. [physical] maps library spans to real files. *)
 

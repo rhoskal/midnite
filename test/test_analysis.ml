@@ -44,9 +44,9 @@ let diagnostic (snapshot : Analysis.t) =
   | Ok _ -> fail "expected a diagnostic"
 
 let check_main snapshot =
-  let entry = List.hd (List.rev (program snapshot).modules) in
+  let entry = (program snapshot).entry in
   check (option string) "main" (Some "Int")
-    (Option.map Type_checker.string_of_ty entry.main_type)
+    (Option.map Signatures.typ (Checked.main_type entry))
 
 let check_location (snapshot : Analysis.t) position text (at : Location.t) =
   check string "location" position (Location.to_string at);
@@ -123,12 +123,12 @@ let test_module_entry () =
     ]
   in
   let snapshot = analyze ~files:empty ~unsaved entry in
-  let application (file : Type_checker.checked) =
+  let application (file : Checked.file) =
     if file.standard then None else file.name
   in
   check (list string) "checked modules"
     [ "Size"; "Geometry.Shape" ]
-    (List.filter_map application (program snapshot).modules)
+    (List.filter_map application (Checked.files (program snapshot)))
 
 let test_case_mismatch () =
   let unsaved = [ (main, caller); ("src/geometry/Shape.nite", area "41") ] in
@@ -261,9 +261,9 @@ let test_binding_identity () =
     [ (shape, boxes); (other, others); (main, String.concat "\n" lines) ]
   in
   let snapshot = analyze ~unsaved main in
-  let checked = (program snapshot).modules in
+  let checked = Checked.files (program snapshot) in
   List.iter
-    (fun (file : Type_checker.checked) ->
+    (fun (file : Checked.file) ->
       check bool "only collect uses in the requested file" (file.name = None)
         (file.occurrences <> []))
     checked;
@@ -370,8 +370,8 @@ let test_occurrences () =
   check_identifiers stdlib stdlib.reads;
   (* Some CLI fixtures deliberately fail. Collecting uses must change neither
      the signatures of a valid program nor the diagnostic of an invalid one. *)
-  let signatures (p : Type_checker.program) =
-    List.map Type_checker.signatures p.modules
+  let signatures (p : Checked.program) =
+    List.map Signatures.file (Checked.files p)
   in
   let rec fixture path =
     if Sys.is_directory path then
@@ -439,8 +439,8 @@ let test_library () =
   let snapshot = analyze_library [] in
   let modules =
     List.filter_map
-      (fun (m : Type_checker.checked) -> if m.standard then m.name else None)
-      (program snapshot).modules
+      (fun (m : Checked.file) -> if m.standard then m.name else None)
+      (program snapshot).dependencies
   in
   check (list string) "library, not application" [ "List"; "Json.Decode" ]
     modules;
@@ -548,8 +548,8 @@ let test_embedded_docs () =
   check_main snapshot;
   let list =
     List.find
-      (fun (m : Type_checker.checked) -> m.standard && m.name = Some "List")
-      (program snapshot).modules
+      (fun (m : Checked.file) -> m.standard && m.name = Some "List")
+      (program snapshot).dependencies
   in
   let doc = List.assoc "map" list.docs in
   check string "embedded doc, not a local link" "midnite/List.nite"

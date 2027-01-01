@@ -1,17 +1,11 @@
 open Alcotest
 open Frontend
 open Semantics
-
-let get = function
-  | Ok value -> value
-  | Error (d : Common.Diagnostics.t) -> fail d.message
+open Compiler_fixture
 
 let program ?(rewrite = Fun.id) source =
   let library = Standard_library.modules in
-  let files =
-    { Loader.read = (fun _ -> Error "missing"); list = (fun _ -> []) }
-  in
-  let files = get (Loader.load ~library ~path:"main.nite" ~source ~files) in
+  let files = get (load_files ~library [ ("main.nite", source) ]) in
   let files =
     List.map
       (fun (file : Loader.file) ->
@@ -20,12 +14,11 @@ let program ?(rewrite = Fun.id) source =
         | Some _ -> file)
       files
   in
-  let checked = get (Type_checker.check_program ~library files) in
-  List.rev checked.modules
+  get (Type_checker.check_program ~library files)
 
-let entry source = List.hd (program source)
+let entry source = (program source).entry
 
-let fn (file : Type_checker.checked) name =
+let fn (file : Checked.file) name =
   List.find (fun d -> (Ast.decl_name d).node = name) file.functions
 
 let inputs expr =
@@ -134,9 +127,11 @@ fun both() =
   end
 main = both()|}
   in
-  let file = List.hd files in
+  let file = files.entry in
   let library =
-    List.find (fun (f : Type_checker.checked) -> f.name = Some "File") files
+    List.find
+      (fun (f : Checked.file) -> f.name = Some "File")
+      files.dependencies
   in
   let group =
     List.find
@@ -203,10 +198,10 @@ let orders () =
     { program with declarations = List.map same_span program.declarations }
   in
   let file =
-    List.hd
-      (program ~rewrite
-         {|fun both(a, b) = a <= a and b <= b
+    (program ~rewrite
+       {|fun both(a, b) = a <= a and b <= b
 main = both(1, "two")|})
+      .entry
   in
   let decl = fn file "both" in
   let binding = Core.binding file.core (Ast.decl_name decl) in
@@ -231,7 +226,7 @@ implement Label for Int = show
 fun show(x) = if x < x then "before" else "same"
 main = label(1)|}
   in
-  let impl, provider = List.hd (Type_checker.providers file) in
+  let impl, provider = List.hd (Checked.providers file) in
   let parameters, use = Core.provider file.core provider in
   let show = Core.binding file.core (Ast.decl_name (fn file "show")) in
   check bool "function providing this implementation" true
@@ -436,11 +431,11 @@ main = 0|}
    synthetic functions that run a documentation example or one side of it. *)
 let library () =
   let library = Standard_library.modules in
-  let program = get (Docs.Reference.library_program ~library) in
+  let context = get (Docs.Reference.library_program ~library) in
   let examples =
     get
-      (Docs.Reference.check_examples ~library program
-         (Docs.Reference.of_library program))
+      (Docs.Reference.check_examples context
+         (Docs.Reference.of_library context.program))
   in
   (* The argument may use fewer groups than its parameter allows. Ordinary
      types, including the identities of unsolved variables, must agree. *)
@@ -451,7 +446,7 @@ let library () =
         List.equal agrees xs ys && agrees x y
     | _ -> a = b
   in
-  let inspect (file : Type_checker.checked) =
+  let inspect (file : Checked.file) =
     let core = file.core in
     let type_of (expr : Ast.expr) =
       try Core.type_of core expr
@@ -485,9 +480,9 @@ let library () =
     in
     List.iter (fun d -> visit (Ast.decl_body d)) (file.functions @ file.values)
   in
-  List.iter inspect program.modules;
+  List.iter inspect (Checked.files context.program);
   List.iter
-    (fun (examples : Type_checker.examples) -> inspect examples.file)
+    (fun (examples : Checked.examples) -> inspect examples.file)
     examples
 
 let () =

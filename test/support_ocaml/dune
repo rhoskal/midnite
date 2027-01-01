@@ -1,0 +1,3 @@
+(library
+ (name compiler_fixture)
+ (libraries common frontend semantics standard_library alcotest))

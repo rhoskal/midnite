@@ -1,17 +1,17 @@
 (library
  (name native)
  (modules fixture slots emit_calls)
- (libraries common frontend semantics standard_library))
+ (libraries common frontend semantics lowering standard_library))
 
 (executable
  (name emit)
  (modules emit)
- (libraries frontend semantics native))
+ (libraries frontend semantics lowering native))
 
 (test
  (name test_slots)
  (modules test_slots)
- (libraries alcotest semantics native)
+ (libraries alcotest lowering native)
  (deps storage.nite ../Language/Evaluation.nite))
 
 (rule

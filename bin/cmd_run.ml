@@ -1,46 +1,38 @@
 open Cmdliner
 
-(* The dash keeps the entry distinct from every imported module. *)
-let entry_file = "midnite-entry.mjs"
-
 let run file read write env listen args : (unit, string) result =
   let ( let* ) = Result.bind in
   let emit program =
-    let* compiled, runner =
-      Backend.Codegen.generate_run ~entry:entry_file program
-    in
+    let* runnable = Javascript.Runner.generate_run program in
     let required =
       match program.action with Some action -> action.requires | None -> []
     in
-    Ok (compiled, runner, required)
+    Ok (runnable, required)
   in
-  let* compiled, runner, required = Cli.compile ~runs:true ~emit file in
+  let* runnable, required = Cli.compile ~runs:true ~emit file in
   (* Only supply inputs for groups the selected action can reach. *)
   let inputs groups supplied =
     if List.exists (fun group -> List.mem_assoc group required) groups then
       supplied
     else []
   in
-  match Cli.one_file compiled.modules with
+  match Cli.one_file runnable.files with
   | Some message -> Error message
   | None -> (
       let* status =
-        Cli.run_node
+        Node.run
           ~allow_read:(inputs [ "File.Inspect"; "File.Read" ] read)
           ~allow_write:
             (inputs [ "File.Write"; "File.Create"; "File.Publish" ] write)
           ~allow_env:(inputs [ "Env.Read" ] env)
-          ?allow_listen:
-            (if List.mem_assoc "Http.Server.Listen" required then Some listen
-             else None)
+          ~allow_listen:listen
           ~argv:(inputs [ "Cli.Arguments" ] args)
-          ~runner
-          ((entry_file, compiled.entry) :: compiled.modules)
+          runnable
       in
       match status with
       | 0 -> Ok ()
       | 130 -> exit 130
-      | status when status = Backend.Codegen.application_failure ->
+      | status when status = Javascript.Runner.application_failure ->
           (* The application has reported its own failure. Returning an
              [Error] would add a message and give Cmdliner's status 123. *)
           exit 1

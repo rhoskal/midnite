@@ -22,7 +22,7 @@ let local = { clients = None; editable = true }
 let collect ~physical files =
   let sites = ref [] and declarations = Hashtbl.create 64 in
   let predicates = ref [] in
-  let file (file : Type_checker.checked) =
+  let file (file : Checked.file) =
     Core.bindings file.core
     |> Seq.iter (fun binding ->
         if Core.is_predicate binding then
@@ -37,7 +37,7 @@ let collect ~physical files =
             (fun (alias : string Ast.located) ->
               match
                 List.find_opt
-                  (fun (o : Type_checker.occurrence) ->
+                  (fun (o : Checked.occurrence) ->
                     o.name.location = alias.location)
                   file.occurrences
               with
@@ -116,7 +116,7 @@ let collect ~physical files =
     in
     Option.iter syntax file.syntax;
     List.iter
-      (fun (o : Type_checker.occurrence) ->
+      (fun (o : Checked.occurrence) ->
         let at = physical o.name.location in
         let definition =
           match Hashtbl.find_opt aliases o.definition with

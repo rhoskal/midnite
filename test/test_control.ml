@@ -1,21 +1,12 @@
 open Alcotest
 open Frontend
 open Semantics
-
-let get = function
-  | Ok value -> value
-  | Error (d : Common.Diagnostics.t) -> fail d.message
+open Lowering
 
 let checked ?(path = "main.nite") source =
-  let library = Standard_library.modules in
-  let files =
-    { Loader.read = (fun _ -> Error "missing"); list = (fun _ -> []) }
-  in
-  let files = get (Loader.load ~library ~path ~source ~files) in
-  let program = get (Type_checker.check_program ~library files) in
-  List.hd (List.rev program.modules)
+  (Compiler_fixture.checked_program [ (path, source) ]).entry
 
-let inspect (entry : Type_checker.checked) name =
+let inspect (entry : Checked.file) name =
   let fn = List.find (fun d -> (Ast.decl_name d).node = name) entry.functions in
   let self = (Core.binding entry.core (Ast.decl_name fn)).id in
   Control.function_body entry.core ~self (Ast.decl_body fn)

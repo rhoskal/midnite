@@ -5,6 +5,7 @@
 
 open Common
 open Frontend
+open Semantics
 
 (** Compare source bindings by {!Core.id}. Temporary indices and site numbers
     are local to one lowering, including all its nested functions. *)
@@ -132,6 +133,9 @@ and func = private {
 type definition = private
   | Function of Core.binding * func
   | Value of Core.binding * body typed
+
+val binding : definition -> Core.binding
+(** The top-level binding introduced by a definition. *)
 
 val entry : definition -> Core.invocation
 (** The function's entry or the plain initialization of a top-level value. Calls

@@ -1,5 +1,6 @@
 open Frontend
 open Semantics
+open Lowering
 
 let get = function
   | Ok value -> value
@@ -12,7 +13,7 @@ let definition ~path ~source name =
   in
   let files = get (Loader.load ~library ~path ~source ~files) in
   let program = get (Type_checker.check_program ~library files) in
-  let entry = List.hd (List.rev program.modules) in
+  let entry = program.entry in
   let fn = List.find (fun d -> (Ast.decl_name d).node = name) entry.functions in
   Ordered.lower entry.core fn
 

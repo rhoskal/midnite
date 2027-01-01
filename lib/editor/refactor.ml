@@ -3,9 +3,9 @@ open Frontend
 open Semantics
 
 type checked = {
-  files : Type_checker.checked list;
+  files : Checked.file list;
   physical : Location.t -> Location.t;
-  examples : (Type_checker.checked list, string) result;
+  examples : (Checked.file list, string) result;
 }
 
 type t = {

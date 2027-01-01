@@ -6,7 +6,7 @@
   frontend
   formatter
   semantics
-  backend
+  javascript
   docs
   host
   language_server
@@ -17,6 +17,7 @@
   main
   cli
   source_files
+  node
   request_host
   test_plan
   cmd_build

@@ -60,20 +60,36 @@ let report location { message; details } =
   Cli.report { location; message; related = []; hint = None };
   prerr_string details
 
-let report_test (test : Type_checker.test) failure =
-  let id = Type_checker.test_id test in
+let report_test (test : Checked.test) failure =
+  let id = Checked.test_id test in
   Printf.eprintf "FAIL  %s\n\n" id;
   report test.written_at failure;
   Printf.eprintf "Run again:\n  midnite test --exact %s %s\n\n" id
     (Filename.quote test.written_at.filename)
 
-let report_example (example : Type_checker.example) = report example.written_at
+let report_example (example : Checked.example) = report example.written_at
+
+(* The runner numbers results from zero within each batch. Keep the cases
+   in the same order without retaining the program that produced them. *)
+type 'a batch = { cases : 'a array; compiled : Javascript.Runner.checks }
+
+let prepare_suite program tests =
+  let compiled = Javascript.Runner.generate_tests program tests in
+  { cases = Array.of_list tests; compiled }
+
+let prepare_examples program groups =
+  let compiled = Javascript.Runner.generate_examples program groups in
+  let cases =
+    List.concat_map (fun (group : Checked.examples) -> group.each) groups
+    |> Array.of_list
+  in
+  { cases; compiled }
 
 (* A suite and a batch of examples have different kinds of cases. Keep the
    reader that knows those cases with the code that will report them. *)
 type job = {
   what : string;
-  checks : Backend.Codegen.checks;
+  checks : Javascript.Runner.checks;
   read : In_channel.t -> (unit -> unit) option;
 }
 
@@ -115,7 +131,7 @@ let read_group jobs input =
 
 let run_group jobs =
   let checks = List.map (fun job -> job.checks) jobs in
-  let* status, (what, report) = Cli.run_checks checks (read_group jobs) in
+  let* status, (what, report) = Node.run_checks checks (read_group jobs) in
   match (status, report) with
   | 130, _ -> exit 130
   | 0, Some report -> Ok (report ())
@@ -156,7 +172,7 @@ let execute ~verbose plan =
     let total, failed = !counts in
     counts := (total + cases, failed + failures)
   in
-  let suite (batch : Type_checker.test batch) =
+  let suite (batch : Checked.test batch) =
     let what = batch.cases.(0).suite in
     let finish cases failed =
       add tests cases failed;
@@ -168,7 +184,7 @@ let execute ~verbose plan =
     job ~kind:(fun _ -> Test) ~what ~report:report_test ~finish batch
   in
   let examples =
-    let kind (example : Type_checker.example) =
+    let kind (example : Checked.example) =
       match example.check with
       | Is_true _ -> Predicate
       | Are_equal _ -> Equality
@@ -229,14 +245,14 @@ let run path library examples filter exact list_only verbose =
           Error
             "--library runs the examples of the standard library, and takes no \
              file"
-      | None, true -> Test_plan.library ()
+      | None, true -> Test_plan.library ~prepare_examples
       | _, false ->
           let selection =
             match names with
             | Every -> if examples then Examples else All
             | _ -> Named names
           in
-          discover selection target
+          discover ~prepare_suite ~prepare_examples selection target
     in
     if plan.suites = [] && names <> Every then no_tests ()
     else if plan.suites = [] && plan.examples = [] && plan.single = None then

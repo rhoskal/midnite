@@ -71,7 +71,7 @@ let rules source =
          ~path:"../equality.t/generated.nite" ~source)
   in
   let program = get (Type_checker.check_program ~library files) in
-  (List.hd (List.rev program.modules)).type_declarations
+  program.entry.type_declarations
 
 let agrees () =
   let show ops = String.concat ", " (List.map constraint_name ops) in
@@ -84,7 +84,7 @@ let agrees () =
         ^ String.concat "" (List.map fst systems)
         ^ "main = 0")
     in
-    let check (source, possible) (decl : Type_checker.type_declaration) =
+    let check (source, possible) (decl : Checked.type_declaration) =
       let admits (a, b) =
         match decl.equality with
         | None -> false

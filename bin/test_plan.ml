@@ -1,17 +1,15 @@
 open Frontend
 open Semantics
-open Backend
 
 let ( let* ) = Result.bind
 let standard = Standard_library.modules
 
 type filter = Every | Contains of string | Exact of string
 type selection = All | Examples | Named of filter
-type 'a batch = { cases : 'a array; compiled : Codegen.checks }
 
-type t = {
-  suites : Type_checker.test batch list;
-  examples : Type_checker.example batch list;
+type ('suite, 'examples) t = {
+  suites : 'suite list;
+  examples : 'examples list;
   single : string option;
 }
 
@@ -118,10 +116,9 @@ let targets selection path =
 
 (* A source entry also selects the conventional suite of each module it
    reaches, not other suites which happen to import one of those modules. *)
-let add_companions selection path (program : Type_checker.program) candidates =
-  let entry = List.hd (List.rev program.modules) in
+let add_companions selection path (program : Checked.program) candidates =
   let root =
-    match entry.name with
+    match program.entry.name with
     | None -> Filename.dirname path
     | Some name ->
         List.fold_left
@@ -139,7 +136,7 @@ let add_companions selection path (program : Type_checker.program) candidates =
     if path = test || Paths.mem path paths then paths
     else add (Paths.add path paths) (Filename.dirname path)
   in
-  let include_module found (file : Type_checker.checked) =
+  let include_module found (file : Checked.file) =
     match file.name with
     | Some name when not file.standard ->
         let candidate = under test (Loader.module_path (name ^ "Test")) in
@@ -151,7 +148,7 @@ let add_companions selection path (program : Type_checker.program) candidates =
         else found
     | _ -> found
   in
-  List.fold_left include_module candidates program.modules
+  List.fold_left include_module candidates (Checked.files program)
 
 (* Use the same spelling and link rules as a project run. [Sys.file_exists]
    alone would select SHAPETest for Shape on a case-insensitive file system. *)
@@ -175,45 +172,35 @@ let could_match filter path source =
         (fun name ->
           matches filter
             (Ast.qualified_source { qualifier = header.module_name; name }))
-        (Type_checker.test_names header)
+        (Checked.test_names header)
   | _ -> true
 
-let add_examples batches program = function
-  | [] -> Ok batches
-  | examples ->
-      let* compiled = Codegen.generate_examples program examples in
-      let cases =
-        List.concat_map
-          (fun (group : Type_checker.examples) -> group.each)
-          examples
-        |> Array.of_list
-      in
-      Ok ({ cases; compiled } :: batches)
+let add_examples prepare batches program = function
+  | [] -> batches
+  | groups -> prepare program groups :: batches
 
-let add_suite selection build suites (program : Type_checker.program) =
+let add_suite selection prepare suites (program : Checked.program) =
   let tests =
     match selection with
     | Examples -> []
     | All -> program.tests
     | Named filter ->
         List.filter
-          (fun test -> matches filter (Type_checker.test_id test))
+          (fun test -> matches filter (Checked.test_id test))
           program.tests
   in
   match tests with
-  | [] -> Ok suites
-  | first :: _ ->
-      let* result = build program tests in
-      Ok ((first.suite, result) :: suites)
+  | [] -> suites
+  | first :: _ -> (first.suite, prepare program tests) :: suites
 
-let library () =
+let library ~prepare_examples =
   match
-    let* program = Docs.Reference.library_program ~library:standard in
+    let* context = Docs.Reference.library_program ~library:standard in
     let* examples =
-      Docs.Reference.check_examples ~library:standard program
-        (Docs.Reference.of_library program)
+      Docs.Reference.check_examples context
+        (Docs.Reference.of_library context.program)
     in
-    let* examples = add_examples [] program examples in
+    let examples = add_examples prepare_examples [] context.program examples in
     Ok { suites = []; examples; single = Some "the standard library" }
   with
   | Ok plan -> Ok plan
@@ -221,13 +208,13 @@ let library () =
       Cli.report diagnostic;
       Error "could not compile the standard library"
 
-(* Listing and running select the same checked tests. [build] decides what
-   to keep from each program: just the names, or a runnable batch. *)
-let compile_entries selection ~build (targets, single) =
+(* Prepare each batch while its program is available, so neither a listing
+   nor a run has to retain all the checked module graphs. *)
+let check_entries selection ~prepare_suite ~prepare_examples (targets, single) =
   let seen = Hashtbl.create 16 in
   (* Examples of a module all come from the same source. Two entry graphs
      may share that source but give other modules the same short name. *)
-  let first_visit (group : Type_checker.examples) =
+  let first_visit (group : Checked.examples) =
     let path = (List.hd group.each).written_at.filename in
     if Hashtbl.mem seen path then false
     else (
@@ -235,18 +222,21 @@ let compile_entries selection ~build (targets, single) =
       true)
   in
   let compile ?source (suites, batches) path =
-    Cli.compile ?source path ~emit:(fun program ->
-        let* suites = add_suite selection build suites program in
+    Cli.compile_with_interfaces ?source path ~emit:(fun context ->
+        let program = context.program in
+        let suites = add_suite selection prepare_suite suites program in
         let* batches =
           match selection with
           | Named _ -> Ok batches
           | All | Examples ->
               let* () = Docs.Reference.no_examples_in_a_script program in
               let* examples =
-                Docs.Reference.check_examples ~library:standard program
+                Docs.Reference.check_examples context
                   (Docs.Reference.of_program program)
               in
-              add_examples batches program (List.filter first_visit examples)
+              Ok
+                (add_examples prepare_examples batches program
+                   (List.filter first_visit examples))
         in
         Ok ((suites, batches), program))
   in
@@ -271,7 +261,8 @@ let compile_entries selection ~build (targets, single) =
     | [] ->
         let suites, batches = plan in
         let order (a, _) (b, _) = String.compare a b in
-        Ok (List.sort order suites |> List.map snd, List.rev batches, single)
+        let suites = List.sort order suites |> List.map snd in
+        Ok { suites; examples = List.rev batches; single }
     | path :: rest -> (
         let take ?source () =
           let* plan, _ = compile ?source plan path in
@@ -286,24 +277,20 @@ let compile_entries selection ~build (targets, single) =
   in
   initial ([], []) targets.suites targets.initial
 
-let collect selection ~build path =
+let discover ~prepare_suite ~prepare_examples selection path =
   try
-    compile_entries selection ~build
+    check_entries selection ~prepare_suite ~prepare_examples
       (targets selection (Cli.tree_path ~testing:true path))
   with
   | Sys_error message -> Error message
   | Unix.Unix_error (error, _, path) ->
       Error (path ^ ": " ^ Unix.error_message error)
 
-let discover selection path =
-  let build program tests =
-    let* compiled = Codegen.generate_tests program tests in
-    Ok { cases = Array.of_list tests; compiled }
-  in
-  let* suites, examples, single = collect selection ~build path in
-  Ok { suites; examples; single }
-
 let list_tests filter path =
-  let build _ tests = Ok (List.map Type_checker.test_id tests) in
-  let* names, _, _ = collect (Named filter) ~build path in
-  Ok (List.concat names)
+  let prepare_suite _ tests = List.map Checked.test_id tests in
+  let* plan =
+    discover ~prepare_suite
+      ~prepare_examples:(fun _ _ -> ())
+      (Named filter) path
+  in
+  Ok (List.concat plan.suites)

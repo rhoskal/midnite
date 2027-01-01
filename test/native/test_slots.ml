@@ -1,6 +1,6 @@
 open Alcotest
 open Native
-open Semantics
+open Lowering
 open Ordered
 
 let top = function Function (_, fn) -> fn | _ -> fail "expected a function"

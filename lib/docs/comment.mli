@@ -11,7 +11,7 @@ val of_page : Reference.page -> t option
 (** The module comment and counts for the entries on the page. Omit counts when
     none of the entries specifies stability. *)
 
-val of_module : Semantics.Type_checker.checked -> t option
+val of_module : Semantics.Checked.file -> t option
 (** Like {!of_page} for the editor, without building a reference page. *)
 
 val source : t -> Frontend.Ast.doc option

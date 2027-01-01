@@ -97,13 +97,13 @@ something easier to explain, verify or optimise.
 
 ## Intermediate representations
 
-A [checked file](../lib/semantics/type_checker.mli) keeps the source tree.
+A [checked file](../lib/semantics/checked.mli) keeps the source tree.
 [Core](../lib/semantics/core.mli) gives its nodes types and resolves their
 names. For a pipe, [`Ast.children`](../lib/frontend/ast.mli) visits the input
 first as written. `Ast.call_inputs` gives the callee first as evaluated.
 Both views use the same nodes, so both see the same resolutions.
 
-[`Control`](../lib/semantics/control.mli) follows just the paths that give
+[`Control`](../lib/lowering/control.mli) follows just the paths that give
 an answer to **the same place**. In `fallible_argument` both exits from
 the first argument lead to `note(3)`, not to the caller. We can make
 that explicit in Midnite:
@@ -224,13 +224,27 @@ its location for diagnostics.
 
 ### From a resolved call to a running program
 
-[Ordered](../lib/semantics/ordered.mli) takes one checked definition and
+[Ordered](../lib/lowering/ordered.mli) takes one checked definition and
 its local functions at a time. It uses `Control` for destinations and loop
 turns. It tries the idea behind **A-normal form (ANF)**: when we reach an
 operation, **all its operands are ready**. The native experiment no longer
 has to find the calls inside an argument or decide which one to run first.
 JavaScript still reads Core and `Control` directly, so we can compare the
 two routes.
+
+For a whole program, pass the result of `Type_checker.check_program` to
+[`Program.lower`](../lib/lowering/program.mli). For each file in dependency
+order, install the functions and evidence providers, then evaluate **every**
+top-level value once. A provider can belong to a module the caller never
+imported directly. Only the entry decides what to run after initialisation.
+The JavaScript generator shares `Program.assemble` with the
+[Ordered interpreter](../test/ordered_eval.ml), not its lowering of function
+bodies.
+
+[Documentation examples](language.md#running-the-examples) are additional
+clients. Use `Type_checker.check_with_interfaces` to keep the environment
+for checking them. Each checked client can then go through `Program.lower_file`
+without passing any inference state to the backend.
 
 ```sh
 dune exec test/core/calls.exe -- --ordered test/Language/Evaluation.nite piped
@@ -246,7 +260,7 @@ fun piped(note)  (handlers, may suspend)  captures []
 
 Suppose `note("input")` waits. `%1` is the function we've already made.
 We need `note` again for the next argument. We don't have `%2` yet: that's
-what we'll get when this call answers. [Liveness](../lib/semantics/liveness.mli)
+what we'll get when this call answers. [Liveness](../lib/lowering/liveness.mli)
 works backwards from the remaining work, removing the name of the answer
 **before** recording what must survive. The last call can `forward` a wait:
 there's nothing left to do here. Compare `resume []` in [the `parked` example](../test/core/run.t).
@@ -355,7 +369,7 @@ negative base first. Even a half power isn't interchangeable with a square
 root on negative zero or negative infinity. Squaring and taking the
 reciprocal each need just one binary64 operation.
 
-For the general case the [JavaScript runtime](../lib/backend/runtime.ml) and
+For the general case the [JavaScript runtime](../lib/backend/javascript/runtime.ml) and
 [native reference](../test/native/power.h) use integer arithmetic:
 
 1. For finite positive `x` other than one, `|ln x|` is at least `2^-53`
@@ -435,7 +449,7 @@ in job and handler queues before assuming reference counting suffices.
 Separate **who answers**, **what has to survive a wait** and **who runs
 next**. An operation can answer immediately. A pure `Task.simulate` can
 run jobs that wait. See [invocation requirements](effects.md#handlers-jobs-and-lifetimes)
-and today's [`Perform`, `Step` and `Scheduler`](../lib/backend/runtime.mli).
+and today's [`Perform`, `Step` and `Scheduler`](../lib/backend/javascript/runtime.mli).
 
 - A closure keeps lexical values but uses [handlers at the call](language.md#handlers).
   An answer runs under the answering handler's parent. A stateful handler
@@ -460,8 +474,12 @@ with [OCaml's managed stacks](https://arxiv.org/abs/2104.00250).
 A standalone program still needs an authority to grant access. Decide how
 it receives grants before porting [the managed host](../bin/request_host.ml);
 [requiring an operation isn't permission](decisions.md#managed-programs).
-Keep [server policy](../stdlib/Http.Server.nite), [exchange ownership](../lib/backend/serving.mjs)
-and [HTTP framing](../lib/backend/http1.mjs) separate. The [slot tests](../test/http.t/slots.mjs)
+Today the [JavaScript runner](../lib/backend/javascript/runner.mli) supplies
+handlers, while the [command](../bin/node.mli) owns the child process and
+its grants. Building an ES module does neither.
+
+Keep [server policy](../stdlib/Http.Server.nite), [exchange ownership](../lib/backend/javascript/serving.mjs)
+and [HTTP framing](../lib/backend/javascript/http1.mjs) separate. The [slot tests](../test/http.t/slots.mjs)
 ask when a slot can be reused, not which socket library to use. Resource
 release mustn't depend on garbage collection.
 

@@ -633,20 +633,13 @@ let import c (i : import) =
   in
   exposing c ~header:false head i.exposing
 
-(* The parser preserves order within each kind of declaration. Merge those
-   sorted runs rather than printing unrelated definitions together. *)
-let definitions c (p : program) =
-  let add print location xs acc =
-    let at x = ((location x : Location.t).span.start, fun () -> print c x) in
-    List.merge (fun (i, _) (j, _) -> Int.compare i j) (List.map at xs) acc
-  in
-  []
-  |> add type_decl (fun t -> t.location) p.types
-  |> add effect_decl (fun e -> e.location) p.effects
-  |> add capability (fun x -> x.location) p.capabilities
-  |> add implementation (fun x -> x.location) p.implementations
-  |> add foreign (fun x -> x.location) p.foreign
-  |> add declaration (fun d -> d.location) p.declarations
+let definition c = function
+  | Type d -> type_decl c d
+  | Effect d -> effect_decl c d
+  | Capability d -> capability c d
+  | Implementation d -> implementation c d
+  | Foreign d -> foreign c d
+  | Term d -> declaration c d
 
 let print (source : Source.t) =
   let c = cursor source.items and p = source.program in
@@ -671,8 +664,8 @@ let print (source : Source.t) =
   in
   let page =
     List.fold_left
-      (fun prev (_, print) -> append section prev (print ()))
-      top (definitions c p)
+      (fun prev d -> append section prev (definition c d))
+      top (Ast.definitions p)
   in
   let eof = take c "" in
   let all = match page with None -> eof | Some page -> page ++ eof in

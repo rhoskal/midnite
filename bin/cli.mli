@@ -1,5 +1,4 @@
-(** Command line definition commonalities such as argument converters or common
-    options *)
+(** Source files, compilation and diagnostics shared by the commands. *)
 
 val extension : string
 (** The file extension of Midnite source files, including the dot. *)
@@ -50,30 +49,39 @@ type problem =
     }
 
 val check_source :
-  source:string -> string -> (Semantics.Type_checker.checked, problem) result
+  source:string -> string -> (Semantics.Checked.file, problem) result
 (** Check an already read source and its imports, returning only the entry.
     Unlike {!compile}, return problems without printing them so the caller can
     report a batch of files together. *)
 
 val compile :
-  ?source:string ->
   ?runs:bool ->
   ?refuses:(Frontend.Loader.file -> string option) ->
-  emit:(Semantics.Type_checker.program -> ('a, Common.Diagnostics.t) result) ->
+  emit:(Semantics.Checked.program -> ('a, Common.Diagnostics.t) result) ->
   string ->
   ('a, string) result
 (** [compile ~emit path] reads the source file at [path] and every module it
     reaches through its imports, in its directory and in the standard library,
-    parses and type checks them, and hands the program to [emit] to produce the
-    output. Pass [source] if the entry's text has already been read, for example
-    to look at its header. [runs] says that the program is going to be run,
-    which asks more of its entry; see {!Semantics.Type_checker.check_program}.
+    parses and type checks them, and hands the checked program to [emit] to
+    produce the output. [runs] says that the program is going to be run, which
+    asks more of its entry; see {!Semantics.Type_checker.check_program}.
     [refuses] is asked about the file at [path] once it is read: a message from
     it is the [Error], and the program is not checked.
 
     If the program has a problem, the diagnostic is printed to standard error,
     with the relevant lines of the files checked, and the result is a short
     [Error] saying that compilation failed. *)
+
+val compile_with_interfaces :
+  ?source:string ->
+  ?runs:bool ->
+  ?refuses:(Frontend.Loader.file -> string option) ->
+  emit:(Semantics.Type_checker.context -> ('a, Common.Diagnostics.t) result) ->
+  string ->
+  ('a, string) result
+(** Like {!compile}, but keep the module interfaces so [emit] can check
+    documentation examples. Pass [source] if the entry's text has already been
+    read, for example to look at its header. *)
 
 val source : string -> string option
 (** [source path] is the text of the file that a diagnostic names as [path]: a
@@ -83,31 +91,3 @@ val source : string -> string option
 val report : Common.Diagnostics.t -> unit
 (** [report diagnostic] prints a diagnostic to standard error, with the source
     at each location if available, and an empty line after it. *)
-
-val run_node :
-  ?allow_read:string list ->
-  ?allow_write:string list ->
-  ?allow_env:string list ->
-  ?allow_listen:Host.Endpoint.t list ->
-  ?argv:string list ->
-  runner:string ->
-  (string * string) list ->
-  (int, string) result
-(** [run_node ~runner files] writes [files] as {!write_module} does, alongside
-    the generated [runner] and the Node.js launcher. It runs the launcher and
-    removes the directory again, whatever happened. [argv] holds only the
-    program's arguments. The four grants are independent and empty by default.
-    Supply [allow_listen] for a listening action even without grants: it asks
-    the host to distinguish an invalid endpoint from a denial. The result is the
-    exit code of [node]. An interrupt is forwarded to the child, which can
-    finish cleanup before exiting. An [Error] is a file that could not be
-    written, or [node] itself not being there. *)
-
-val run_checks :
-  Backend.Codegen.checks list ->
-  (In_channel.t -> 'a) ->
-  (int * 'a, string) result
-(** [run_checks batches read] runs [batches] in one Node.js process without
-    arguments or grants. [read] consumes the reports of
-    {!Backend.Codegen.sequence} on a pipe through end of file. Returns the exit
-    code and the result of [read]. *)

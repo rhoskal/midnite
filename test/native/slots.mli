@@ -4,7 +4,7 @@
 
 type t
 
-val plan : Semantics.Liveness.t -> Semantics.Ordered.func -> t
+val plan : Lowering.Liveness.t -> Lowering.Ordered.func -> t
 (** Plan one invocation, not the functions it creates. Supports the callback
     emitter's subset of Ordered. *)
 
@@ -12,14 +12,14 @@ val width : t -> int
 (** Number of reusable slots, including homes for parameters that cross waits.
     Excludes outgoing arguments, handlers and ordinary locals. *)
 
-val home : t -> Semantics.Ordered.name -> int option
+val home : t -> Lowering.Ordered.name -> int option
 (** [None] for an ordinary local. *)
 
 type point = { index : int; capacity : int }
 (** Local number of a [Resume] site and the prefix of slots sufficient to run
     the rest of the invocation. Not necessarily in emission order. *)
 
-val point : t -> Semantics.Ordered.call -> point
+val point : t -> Lowering.Ordered.call -> point
 (** Look up a [Resume] site in this function. *)
 
 type range = { slot : int; first : int; last : int }

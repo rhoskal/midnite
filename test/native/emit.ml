@@ -1,6 +1,7 @@
 open Frontend
 open Native
 open Semantics
+open Lowering
 open Ordered
 
 let name parameters = function

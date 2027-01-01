@@ -1,7 +1,6 @@
 open Common
 open Frontend
 open Semantics
-module Check = Type_checker
 
 type kind = Module | Type | Constructor | Function | Value | Parameter | Field
 
@@ -40,22 +39,20 @@ let parameter (p : Ast.param) text =
   let label = if p.named then Some (Named_parameter p.name.node) else None in
   { text; label }
 
-let typed ?doc name (v : Check.value_type) =
-  let detail = Check.value_signature name v in
+let typed ?doc name (v : Checked.value_type) =
+  let detail = Signatures.value name v in
   match (v.typ, v.params) with
   | Function (types, _, _), Some params ->
       let params =
         List.map2
-          (fun p ty -> parameter p (Check.parameter_signature p ty))
+          (fun p ty -> parameter p (Signatures.parameter p ty))
           params types
       in
       candidate ~detail ?doc ~params Function name
   | Function (types, _, _), None ->
       (* A function held in a value is called entirely by position. *)
       let params =
-        List.map
-          (fun ty -> { text = Check.string_of_ty ty; label = None })
-          types
+        List.map (fun ty -> { text = Signatures.typ ty; label = None }) types
       in
       candidate ~detail ?doc ~params Value name
   | _ -> candidate ~detail ?doc Value name
@@ -102,7 +99,7 @@ let written ?doc name = function
 
 let constructor ?doc (c : Ast.constructor_decl) types =
   let field (f : Ast.field_decl) ty =
-    let ty = Check.string_of_ty ty in
+    let ty = Signatures.typ ty in
     match f.name with
     | Some n ->
         { text = n.node ^ " : " ^ ty; label = Some (Named_field n.node) }
@@ -227,12 +224,12 @@ let eligible_for_pipe c =
   | Some _ -> false
   | None -> c.item.kind = Module || (c.item.kind = Value && c.item.detail = None)
 
-let suggestions cursor (scope : Check.scope) =
+let suggestions cursor (scope : Type_checker.scope) =
   let program = scope.syntax in
   let locals, current, self = inside cursor program in
   let use (name : string Ast.located) =
     List.find_map
-      (fun (u : Check.occurrence) ->
+      (fun (u : Checked.occurrence) ->
         if u.name.location = name.location then u.value else None)
       scope.uses
   in
@@ -300,11 +297,11 @@ let suggestions cursor (scope : Check.scope) =
       if upper then
         List.iter
           (fun name -> add (candidate Type name))
-          Check.builtin_type_names
+          Type_checker.builtin_type_names
       else
         List.iter
           (fun name -> add (candidate Constructor name))
-          Check.builtin_constructor_names;
+          Type_checker.builtin_constructor_names;
       if expressions then
         List.iter
           (fun ((n : string Ast.located), ps) ->
@@ -318,7 +315,7 @@ let suggestions cursor (scope : Check.scope) =
       List.exists (fun e -> (Ast.exposed_name e).node = name) items
     in
     List.iter
-      (fun ((i : Check.import), (m : Check.checked)) ->
+      (fun ((i : Checked.import), (m : Checked.file)) ->
         let prefix = match qualifier with None -> "" | Some q -> q ^ "." in
         if String.starts_with ~prefix i.called then begin
           let len = String.length prefix in
@@ -436,7 +433,9 @@ let inspect ~library ~entry ~filename ~source ~offset ~start =
     Cursor.prepare ~filename source ~offset:(offset + start)
   in
   let* files = Result.to_option (Loader.load_parsed ~library ~entry program) in
-  let* scope = Result.to_option (Check.scope ?incomplete ~library files) in
+  let* scope =
+    Result.to_option (Type_checker.scope ?incomplete ~library files)
+  in
   let result = suggestions cursor scope in
   let relative { replace; items } =
     let replace =

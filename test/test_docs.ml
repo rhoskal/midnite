@@ -2,56 +2,13 @@ open Alcotest
 open Frontend
 open Semantics
 open Docs
-
-(* Check a program of several files, which are held in memory: each is its
-   name and its text, the entry is the last, and the standard library is the
-   real one unless [library] is another. *)
-let checked_program ?(library = Standard_library.modules) files =
-  let entry, source = List.nth files (List.length files - 1) in
-  match
-    Result.bind
-      (Loader.load ~library
-         ~files:
-           {
-             read =
-               (fun path ->
-                 Option.to_result ~none:"No such file or directory"
-                   (List.assoc_opt path files));
-             (* A name with a [/] in it is a file in a directory. *)
-             list =
-               (fun directory ->
-                 let prefix = if directory = "." then "" else directory ^ "/" in
-                 List.sort_uniq compare
-                   (List.filter_map
-                      (fun (name, _) ->
-                        if String.starts_with ~prefix name then
-                          let length = String.length prefix in
-                          Some
-                            (List.hd
-                               (String.split_on_char '/'
-                                  (String.sub name length
-                                     (String.length name - length))))
-                        else None)
-                      files));
-           }
-         ~path:entry ~source)
-      (Type_checker.check_program ~library)
-  with
-  | Error diagnostic -> fail ("error: " ^ diagnostic.message)
-  | Ok program -> program
+open Compiler_fixture
 
 let pages files = Reference.of_program (checked_program files)
+let library_program library = get (Reference.library_program ~library)
 
-(* The standard library with one more module in it, under a name that is kept
-   for the library and that it has no module for. *)
-let with_bool source = Standard_library.modules @ [ ("Bool", source) ]
-
-let library_program library =
-  match Reference.library_program ~library with
-  | Ok program -> program
-  | Error diagnostic -> fail ("error: " ^ diagnostic.message)
-
-let library_pages library = Reference.of_library (library_program library)
+let library_pages library =
+  Reference.of_library (library_program library).program
 
 (* A module that exposes one of each kind of thing, and keeps some to itself. *)
 let shape =
@@ -100,7 +57,7 @@ let shown (page : Reference.page) =
   ( page.name,
     Option.map Doc_comment.summary page.doc,
     List.map
-      (fun (documented : Type_checker.documented) ->
+      (fun (documented : Signatures.documented) ->
         (documented.declaration, Option.map Doc_comment.summary documented.doc))
       page.exposes )
 
@@ -251,9 +208,9 @@ let test_library_pages () =
   check (option string) "a foreign function is a `fun` to whoever calls it"
     (Some "fun round(x : Float) : Int")
     (Option.map
-       (fun (documented : Type_checker.documented) -> documented.declaration)
+       (fun (documented : Signatures.documented) -> documented.declaration)
        (List.find_opt
-          (fun (documented : Type_checker.documented) ->
+          (fun (documented : Signatures.documented) ->
             documented.name = "round")
           float.exposes));
   check page_list "a library that a test passes"
@@ -294,7 +251,7 @@ let test_library_metadata () =
     (fun (page : Reference.page) ->
       ignore (documented page.name page.doc);
       List.iter
-        (fun (entry : Type_checker.documented) ->
+        (fun (entry : Signatures.documented) ->
           let name = page.name ^ "." ^ entry.name in
           let doc = documented name entry.doc in
           check bool (name ^ " @stability") true (Option.is_some doc.stability))
@@ -601,8 +558,8 @@ hidden = 1|}
   let page = List.hd (Reference.of_program program) in
   let file =
     List.find
-      (fun (m : Type_checker.checked) -> m.name = Some page.name)
-      program.modules
+      (fun (m : Checked.file) -> m.name = Some page.name)
+      (Checked.files program)
   in
   check bool "counts need no module comment" true (page.doc = None);
   check (option string)
@@ -796,8 +753,8 @@ let test_html_index () =
 (* What checking the examples of the program [files] gives: nothing, or the
    first mistake as "file:line:column: message". *)
 let checked_examples ?(library = Standard_library.modules) files =
-  let program = checked_program ~library files in
-  Reference.check_examples ~library program (Reference.of_program program)
+  let context = checked_context ~library files in
+  Reference.check_examples context (Reference.of_program context.program)
 
 let examples_pass files () =
   match checked_examples files with
@@ -971,16 +928,16 @@ let test_examples_come_back () =
             ] );
         ]
         (List.map
-           (fun (examples : Type_checker.examples) ->
+           (fun (examples : Checked.examples) ->
              ( examples.of_module,
                List.map
-                 (fun (example : Type_checker.example) ->
+                 (fun (example : Checked.example) ->
                    ( Common.Location.to_string example.written_at,
                      match example.check with
                      | Is_true name -> name
                      | Are_equal { left; right; equal; compared } ->
                          Printf.sprintf "%s %s %s %s" left right equal
-                           (Type_checker.string_of_ty compared) ))
+                           (Signatures.typ compared) ))
                  examples.each ))
            examples);
       check (list string) "compile both operands and their equality"
@@ -996,17 +953,16 @@ let test_examples_come_back () =
           "fun example$4() : Bool";
         ]
         (List.concat_map
-           (fun (examples : Type_checker.examples) ->
-             Type_checker.signatures examples.file)
+           (fun (examples : Checked.examples) -> Signatures.file examples.file)
            examples);
       check
         (list (list string))
         "and the imports of an example: what every file has, and its module"
         [ List.map fst Loader.defaults @ [ "T" ] ]
         (List.map
-           (fun (examples : Type_checker.examples) ->
+           (fun (examples : Checked.examples) ->
              List.map
-               (fun (import : Type_checker.import) -> import.module_name)
+               (fun (import : Checked.import) -> import.module_name)
                examples.file.imports)
            examples)
 
@@ -1070,7 +1026,7 @@ let without_example library =
   List.concat_map
     (fun (page : Reference.page) ->
       List.filter_map
-        (fun (documented : Type_checker.documented) ->
+        (fun (documented : Signatures.documented) ->
           match Option.map Example.of_doc documented.doc with
           | Some (Ok (_ :: _)) -> None
           | Some (Ok []) | None -> Some (page.name ^ "." ^ documented.name)
@@ -1079,11 +1035,12 @@ let without_example library =
     (library_pages library)
 
 let test_library_examples () =
+  let examples library =
+    let context = library_program library in
+    Reference.check_examples context (Reference.of_library context.program)
+  in
   let library = Standard_library.modules in
-  let program = library_program library in
-  (match
-     Reference.check_examples ~library program (Reference.of_library program)
-   with
+  (match examples library with
   | Ok _ -> ()
   | Error diagnostic ->
       fail
@@ -1123,10 +1080,7 @@ let test_library_examples () =
 ## ```
 fun twice(n) = n * 2|}
   in
-  let program = library_program library in
-  (match
-     Reference.check_examples ~library program (Reference.of_library program)
-   with
+  (match examples library with
   | Ok _ -> ()
   | Error diagnostic -> fail diagnostic.message);
   (* A mistake in an example of the library is in a file of the library. *)
@@ -1140,10 +1094,7 @@ fun twice(n) = n * 2|}
        ## ```\n\
        foreign fun twice(n : Int) : Int"
   in
-  let program = library_program library in
-  match
-    Reference.check_examples ~library program (Reference.of_library program)
-  with
+  match examples library with
   | Ok _ -> fail "an example of the wrong type was taken"
   | Error diagnostic ->
       check string "the file" "midnite/Bool.nite" diagnostic.location.filename;

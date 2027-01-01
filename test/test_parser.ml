@@ -414,6 +414,44 @@ let program source =
         @ List.map show_decl program.declarations)
   | Error diagnostic -> fail diagnostic.message
 
+let source_order () =
+  let source =
+    {|module Sample exposing (f)
+import Option
+x = 1
+type T = T
+effect Time = fun now() : Int end
+fun f() = x
+constraint Size<a> = fun size(x : a) : Int end
+implement Size for T = measure
+foreign fun measure(x : T) : Int
+y = f()|}
+  in
+  match Parser.parse_program ~filename:"Sample.nite" source with
+  | Error diagnostic -> fail diagnostic.message
+  | Ok p -> (
+      match Ast.definitions p with
+      | [
+       Term x;
+       Type t;
+       Effect e;
+       Term f;
+       Capability c;
+       Implementation i;
+       Foreign m;
+       Term y;
+      ] ->
+          check bool "original nodes" true
+            (x == List.hd p.declarations
+            && t == List.hd p.types
+            && e == List.hd p.effects
+            && f == List.nth p.declarations 1
+            && c == List.hd p.capabilities
+            && i == List.hd p.implementations
+            && m == List.hd p.foreign
+            && y == List.nth p.declarations 2)
+      | _ -> fail "definitions out of source order")
+
 let program_parses_as expected source () =
   check string source expected (program source)
 
@@ -4508,6 +4546,8 @@ let () =
                "enum Shape { Circle, Square }");
           test_case "data is pointed to type" `Quick
             (hints "write `type Shape = …`" "data Shape = Circle | Square");
+          test_case "mixed definitions retain source order and identity" `Quick
+            source_order;
           test_case "a file is a list of declarations" `Quick
             (hints
                "a file is a list of declarations: `type Name = …`, `fun \

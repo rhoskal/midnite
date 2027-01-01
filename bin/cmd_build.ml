@@ -4,8 +4,10 @@ let run file output : (unit, string) result =
   (* Without a place to write to, the output goes where the source is: the
      ES module of every file beside the file. With one, the entry is written
      there under the name given, and the other modules from its directory. *)
-  let emit =
-    Backend.Codegen.generate_program ~entry_in_place:(Option.is_none output)
+  let emit program =
+    Ok
+      (Javascript.Codegen.generate_program
+         ~entry_in_place:(Option.is_none output) program)
   in
   let refuses (entry : Frontend.Loader.file) =
     if entry.origin = Test && Option.is_none output then
@@ -16,7 +18,7 @@ let run file output : (unit, string) result =
   in
   match Cli.compile ~refuses ~emit file with
   | Error message -> Error message
-  | Ok (compiled : Backend.Codegen.compiled) -> (
+  | Ok compiled -> (
       let target =
         match output with
         | Some target -> target

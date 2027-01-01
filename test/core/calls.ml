@@ -1,6 +1,7 @@
 open Common
 open Frontend
 open Semantics
+open Lowering
 
 let fail message =
   prerr_endline message;
@@ -23,7 +24,7 @@ let check path =
   let source = match read path with Ok text -> text | Error e -> fail e in
   let files = get (Loader.load ~library ~path ~source ~files:{ read; list }) in
   let program = get (Type_checker.check_program ~library files) in
-  List.hd (List.rev program.modules)
+  program.entry
 
 (* Use one vocabulary for the definition and all its instances. *)
 let printer () =
@@ -36,7 +37,7 @@ let printer () =
         Hashtbl.add names id name;
         name
   in
-  let rec show (ty : Core.ty) : Type_checker.ty =
+  let rec show (ty : Core.ty) : Checked.ty =
     match ty with
     | Int -> Int
     | Dec -> Dec
@@ -50,7 +51,7 @@ let printer () =
         let params = List.map show params in
         Function (params, List.map Requirements.name groups, show result)
   in
-  fun ty -> Type_checker.string_of_ty (show ty)
+  fun ty -> Signatures.typ (show ty)
 
 let qualified owner name =
   match owner with Some owner -> owner ^ "." ^ name | None -> name
@@ -116,7 +117,7 @@ let entry_contract (invocation : Core.invocation) =
     | Immediate -> "immediate"
     | May_suspend -> "may suspend")
 
-let inspect (file : Type_checker.checked) decl =
+let inspect (file : Checked.file) decl =
   let core = file.core and show = printer () in
   let rec definition indent decl =
     let binding = Core.binding core (Ast.decl_name decl) in
@@ -171,7 +172,7 @@ let inspect (file : Type_checker.checked) decl =
   in
   definition "" decl
 
-let ordered (file : Type_checker.checked) decl =
+let ordered (file : Checked.file) decl =
   let open Ordered in
   let definition = lower file.core decl in
   let live = Liveness.analyze definition and show = printer () in

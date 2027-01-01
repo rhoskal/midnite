@@ -196,14 +196,25 @@ type helper =
       (** [$listen]: make private listener and worker closures. Only the managed
           runner has the transport or a channel to request a bind. *)
 
-val all : helper list
-(** Every helper, in the order they are written to a module. *)
+type t
+(** The helpers needed by one ES module, including any they call. *)
 
-val name : helper -> string
-(** [name helper] is the JavaScript name of the helper. *)
+val create : ?locations:bool -> helper list -> t
+(** Start a module with the given helpers. Enable [locations] to include source
+    positions in arithmetic failures. By default no paths are embedded. *)
 
-val requires : helper -> helper list
-(** [requires helper] is the other helpers that [helper] calls. *)
+val use : t -> helper -> Js.expr
+(** Refer to a helper, adding it to this module if needed. *)
+
+val located : helper -> t * Common.Location.t -> Js.expr list -> Js.expr
+(** Like {!use}, but call the helper and include the call site's location as a
+    final argument if enabled. *)
+
+val includes : t -> helper -> bool
+(** Whether the module needs this helper, directly or indirectly. *)
+
+val declarations : t -> Js.stmt list
+(** The requested helpers and their dependencies, once in definition order. *)
 
 val source : helper -> string
 (** [source helper] is the JavaScript declaration of the helper. *)
