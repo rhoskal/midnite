@@ -66,33 +66,30 @@ type token = {
   location : Common.Location.t;
 }
 
-let keywords =
-  [
-    ("fun", Fun);
-    ("fn", Fn);
-    ("let", Let);
-    ("in", In);
-    ("if", If);
-    ("then", Then);
-    ("else", Else);
-    ("type", Type);
-    ("match", Match);
-    ("handle", Handle);
-    ("with", With);
-    ("end", End);
-    ("where", Where);
-    ("module", Module);
-    ("import", Import);
-    ("exposing", Exposing);
-    ("as", As);
-    ("and", And);
-    ("or", Or);
-    ("not", Not);
-    ("div", Div);
-    ("mod", Mod);
-  ]
-
-let keyword name = List.assoc_opt name keywords
+let keyword = function
+  | "fun" -> Some Fun
+  | "fn" -> Some Fn
+  | "let" -> Some Let
+  | "in" -> Some In
+  | "if" -> Some If
+  | "then" -> Some Then
+  | "else" -> Some Else
+  | "type" -> Some Type
+  | "match" -> Some Match
+  | "handle" -> Some Handle
+  | "with" -> Some With
+  | "end" -> Some End
+  | "where" -> Some Where
+  | "module" -> Some Module
+  | "import" -> Some Import
+  | "exposing" -> Some Exposing
+  | "as" -> Some As
+  | "and" -> Some And
+  | "or" -> Some Or
+  | "not" -> Some Not
+  | "div" -> Some Div
+  | "mod" -> Some Mod
+  | _ -> None
 
 let string_literal text =
   let buffer = Buffer.create (String.length text + 2) in
