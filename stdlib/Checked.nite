@@ -19,6 +19,7 @@ module Checked exposing
     , add_int
     , divide_dec
     , divide_int
+    , format_dec
     , gcd_int
     , lcm_int
     , multiply_dec
@@ -201,6 +202,27 @@ foreign fun power_dec(base : Dec, ~exponent : Int) : Result<Dec, Error>
 ## @stability stable
 ## @since 0.1.0
 foreign fun round_dec(n : Dec, ~places : Int, ~mode : Dec.Rounding) : Result<Dec, Error>
+
+
+## Write `n` with a fixed number of decimal places, as in `Dec.format`.
+##
+## As with `Checked.round_dec`, return `Err(InvalidPlaces)` for a count
+## outside `0` through `18`, or `Err(Overflow)` if the rounded value
+## doesn't fit in a `Dec`.
+##
+## ```
+## Checked.format_dec(7, ~places = 2, ~mode = Dec.TiesToEven) == Ok("7.00")
+## Checked.format_dec(170141183460469231731.5, ~places = 0, ~mode = Dec.Ceiling) ==
+##   Err(Checked.Overflow)
+## ```
+##
+## @stability stable
+## @since 0.1.0
+foreign fun format_dec(
+    n : Dec,
+    ~places : Int,
+    ~mode : Dec.Rounding
+) : Result<String, Error>
 
 
 ## The integer sum, or `Err(Overflow)` if it doesn't fit.

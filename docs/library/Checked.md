@@ -14,7 +14,7 @@ A failure in an argument is not caught by the call.
  in Checked.add_dec(items, 4.0)) == Ok(63.97)
 ```
 
-**21 stable** · Since 0.1.0
+**22 stable** · Since 0.1.0
 
 - `Error`: Why a checked arithmetic operation failed.
 - `abs_dec`: The magnitude of `n`, or `Err(Overflow)` for the smallest `Dec`.
@@ -23,6 +23,7 @@ A failure in an argument is not caught by the call.
 - `add_int`: The integer sum, or `Err(Overflow)` if it doesn't fit.
 - `divide_dec`: Divide, rounding once to 18 decimal places, nearest with ties to even.
 - `divide_int`: Divide `left` by `right`, rounding down as with `div`.
+- `format_dec`: Write `n` with a fixed number of decimal places, as in `Dec.format`.
 - `gcd_int`: The nonnegative greatest common divisor, or `Err(Overflow)`.
 - `lcm_int`: The nonnegative least common multiple, or `Err(Overflow)`.
 - `multiply_dec`: Multiply, rounding once to 18 decimal places, nearest with ties to even.
@@ -166,6 +167,28 @@ A zero divisor gives `Err(DivisionByZero)`. Dividing the smallest
 ```midnite
 Checked.divide_int(-7, 2) == Ok(-4)
 Checked.divide_int(1, 0) == Err(Checked.DivisionByZero)
+```
+
+**Stable** · Since 0.1.0
+
+## `format_dec`
+
+```midnite
+fun format_dec(n : Dec, ~places : Int, ~mode : Dec.Rounding) : Result<String, Error>
+```
+
+Write `n` with a fixed number of decimal places, as in `Dec.format`.
+
+As with `Checked.round_dec`, return `Err(InvalidPlaces)` for a count
+outside `0` through `18`, or `Err(Overflow)` if the rounded value
+doesn't fit in a `Dec`.
+
+**Example**
+
+```midnite
+Checked.format_dec(7, ~places = 2, ~mode = Dec.TiesToEven) == Ok("7.00")
+Checked.format_dec(170141183460469231731.5, ~places = 0, ~mode = Dec.Ceiling) ==
+  Err(Checked.Overflow)
 ```
 
 **Stable** · Since 0.1.0

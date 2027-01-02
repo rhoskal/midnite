@@ -325,7 +325,7 @@ let test_library_declares_foreign_functions () =
     [ "to_dec"; "to_float"; "to_string"; "as_char" ]
     (foreign "Int");
   check (list string) "Dec"
-    [ "round"; "whole"; "to_float"; "to_string" ]
+    [ "round"; "whole"; "to_float"; "to_string"; "format" ]
     (foreign "Dec");
   check (list string) "Char" [ "to_int"; "to_string" ] (foreign "Char");
   check (list string) "Float"

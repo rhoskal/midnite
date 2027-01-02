@@ -4,14 +4,19 @@ import Console
 import File
 
 
+fun total(price) =
+    let
+        Ok(amount) <- Checked.multiply_dec(price, 3)
+    in
+    Checked.format_dec(amount, ~places = 2, ~mode = Dec.TiesToEven)
+
+
 fun row(text) =
     match String.to_dec(text) with
     | None -> "invalid price"
     | Some(price) ->
-        match Checked.multiply_dec(price, 3) with
-        | Ok(total) -> Dec.to_string(total)
-        | Err(_) -> "out of range"
-        end
+        total(price)
+        |> Result.with_default(~fallback = "out of range")
     end
 
 

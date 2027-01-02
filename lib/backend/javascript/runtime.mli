@@ -20,9 +20,8 @@ type helper =
           the smallest and largest [Int], inclusive. *)
   | Panic  (** Raise a runtime error, with a source location if supplied. *)
   | Arithmetic_value
-      (** Return the [bigint] result of an [Int] or [Dec] operation or panic at
-          the optional source location. [Arithmetic_result] handles the same
-          failures as values. *)
+      (** Return the [bigint] or formatted text, or panic at the optional source
+          location. [Arithmetic_result] handles the same failures as values. *)
   | Int_check
       (** Return an [Int] if in range or an arithmetic failure with an error tag
           and a message. *)
@@ -64,11 +63,16 @@ type helper =
   | Dec_divide  (** Scaled quotient, or [DivisionByZero] for a zero divisor. *)
   | Dec_power  (** Checked repeated squaring from the low bit. *)
   | Dec_round  (** Round to the given number of decimal places and mode. *)
+  | Dec_format
+      (** Round as in [Dec_round] and write exactly that many places. *)
   | Arithmetic_result
       (** Return [Ok] or [Err] for an [Int] or [Dec] operation. *)
   | Dec_to_int
       (** Return a whole [Int] or the supplied failure, never round. *)
-  | Dec_to_string  (** Write a decimal point and at least one digit after it. *)
+  | Dec_to_string
+      (** [$dec_to_string(n, places)]: write a decimal already rounded to
+          [places]. Omit [places] for exact digits with at least one after the
+          point. *)
   | Read_dec  (** Read an exact decimal or return the supplied failure. *)
   | Equal_scalar  (** Scalar equality passed as a value. *)
   | Equal_bytes  (** Byte sequence equality by content. *)

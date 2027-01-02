@@ -22,6 +22,7 @@ type helper =
   | Dec_divide
   | Dec_power
   | Dec_round
+  | Dec_format
   | Arithmetic_result
   | Dec_to_int
   | Dec_to_string
@@ -87,7 +88,7 @@ let all =
     Float_power; Shift_count;
     To_int; Round; Float_to_int; Float_to_dec; Float_to_string;
     Dec_scale; Dec_check; Dec_ratio; Dec_multiply; Dec_divide; Dec_power;
-    Dec_round; Arithmetic_result; Dec_to_int; Dec_to_string; Read_dec;
+    Dec_round; Dec_format; Arithmetic_result; Dec_to_int; Dec_to_string; Read_dec;
     Equal_scalar; Equal_bytes; Equal_list; Equal_tail;
     Empty; Cons; List; Append; Bytes;
     Length; Offset; Show; Difference; Take; Drop; Split; Unescape; Space; Trim_start; Trim_end;
@@ -125,6 +126,7 @@ let name helper =
   | Dec_divide -> "$dec_divide"
   | Dec_power -> "$dec_power"
   | Dec_round -> "$dec_round"
+  | Dec_format -> "$dec_format"
   | Arithmetic_result -> "$arithmetic_result"
   | Dec_to_int -> "$dec_to_int"
   | Dec_to_string -> "$dec_to_string"
@@ -197,6 +199,7 @@ let requires helper =
   | Dec_multiply | Dec_divide -> [ Dec_scale; Dec_ratio ]
   | Dec_power -> [ Dec_scale; Dec_multiply; Dec_divide; Power ]
   | Dec_round -> [ Dec_ratio; Dec_check ]
+  | Dec_format -> [ Dec_round; Dec_to_string ]
   | Dec_to_int -> [ Dec_scale; In_range ]
   | Dec_scale | Dec_check | Arithmetic_result | Dec_to_string -> []
   | List -> [ Empty; Cons ]
@@ -266,10 +269,10 @@ let source helper =
 }
 |}
   | Arithmetic_value ->
-      (* Each Int or Dec operation returns a bigint or a failure. Only the
-         caller decides between a panic and a Midnite Result. *)
+      (* Success is a bigint or formatted text. Only failures are objects;
+         the caller decides between a panic and a Midnite Result. *)
       {|function $arithmetic_value(answer, at) {
-  if (typeof answer !== "bigint") $panic(answer.message, at);
+  if (typeof answer === "object") $panic(answer.message, at);
   return answer;
 }
 |}
@@ -538,11 +541,17 @@ function $dec_check(n) {
   return $dec_check(count * step);
 }
 |}
+  | Dec_format ->
+      {|function $dec_format(n, places, mode) {
+  const rounded = $dec_round(n, places, mode);
+  return typeof rounded === "bigint" ? $dec_to_string(rounded, places) : rounded;
+}
+|}
   | Arithmetic_result ->
       {|function $arithmetic_result(answer) {
-  return typeof answer === "bigint"
-    ? { $: "Ok", $0: answer }
-    : { $: "Err", $0: { $: answer.error } };
+  return typeof answer === "object"
+    ? { $: "Err", $0: { $: answer.error } }
+    : { $: "Ok", $0: answer };
 }
 |}
   | Dec_to_int ->
@@ -553,10 +562,12 @@ function $dec_check(n) {
 }
 |}
   | Dec_to_string ->
-      {|function $dec_to_string(n) {
+      {|function $dec_to_string(n, places) {
   const digits = String(n < 0n ? -n : n).padStart(19, "0");
-  const fraction = digits.slice(-18).replace(/0+$/, "") || "0";
-  return (n < 0n ? "-" : "") + digits.slice(0, -18) + "." + fraction;
+  const whole = (n < 0n ? "-" : "") + digits.slice(0, -18);
+  const fraction = digits.slice(-18);
+  if (places === undefined) return whole + "." + (fraction.replace(/0+$/, "") || "0");
+  return places === 0n ? whole : whole + "." + fraction.slice(0, Number(places));
 }
 |}
   | Read_dec ->

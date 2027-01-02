@@ -41,6 +41,9 @@ let calls : (string * (Runtime.t * Location.t -> Js.expr list -> Js.expr)) list
   let runtime wanted context arguments =
     Js.Call (helper context wanted, arguments)
   in
+  let value operation context arguments =
+    located Arithmetic_value context [ operation context arguments ]
+  in
   let result operation context arguments =
     runtime Arithmetic_result context [ operation context arguments ]
   in
@@ -109,9 +112,8 @@ let calls : (string * (Runtime.t * Location.t -> Js.expr list -> Js.expr)) list
       fun context arguments ->
         convert "Number" context [ runtime Dec_to_string context arguments ] );
     ("Dec.to_string", runtime Dec_to_string);
-    ( "Dec.round",
-      fun site args ->
-        located Arithmetic_value site [ runtime Dec_round site args ] );
+    ("Dec.round", value (runtime Dec_round));
+    ("Dec.format", value (runtime Dec_format));
     ("Checked.add_dec", result (binary Dec_check Add));
     ("Checked.subtract_dec", result (binary Dec_check Subtract));
     ("Checked.negate_dec", result (negate Dec_check));
@@ -119,6 +121,7 @@ let calls : (string * (Runtime.t * Location.t -> Js.expr list -> Js.expr)) list
     ("Checked.divide_dec", result (runtime Dec_divide));
     ("Checked.power_dec", result (runtime Dec_power));
     ("Checked.round_dec", result (runtime Dec_round));
+    ("Checked.format_dec", result (runtime Dec_format));
     ("Checked.add_int", result (binary Int_check Add));
     ("Checked.subtract_int", result (binary Int_check Subtract));
     ("Checked.negate_int", result (negate Int_check));

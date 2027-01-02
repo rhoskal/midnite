@@ -16,6 +16,7 @@
 module Dec exposing
     ( Rounding(..)
     , abs
+    , format
     , round
     , to_float
     , to_int
@@ -44,7 +45,7 @@ fun abs(n : Dec) : Dec =
         n
 
 
-## How `Dec.round` chooses between neighbouring values.
+## How `Dec.round` and `Dec.format` choose between neighbouring values.
 ##
 ## `TiesToEven` and `TiesAwayFromZero` choose the nearest value. When
 ## exactly halfway, choose the neighbour with an even last digit or the
@@ -123,7 +124,7 @@ foreign fun to_float(n : Dec) : Float
 ## The exact decimal digits of `n`.
 ##
 ## A whole number ends in `.0`. Other numbers have no trailing zeros
-## after the point.
+## after the point. Use `Dec.format` for a fixed number of places.
 ##
 ## ```
 ## Dec.to_string(42) == "42.0"
@@ -133,3 +134,23 @@ foreign fun to_float(n : Dec) : Float
 ## @stability stable
 ## @since 0.1.0
 foreign fun to_string(n : Dec) : String
+
+
+## Write `n` with exactly `places` digits after the decimal point.
+##
+## Round as in `Dec.round`, keeping trailing zeros. With zero places
+## there's no decimal point. A value rounded to zero has no minus sign.
+##
+## The program stops if `places` is outside `0` through `18` or if the
+## rounded value doesn't fit in a `Dec`. Use `Checked.format_dec` to
+## handle either error.
+##
+## ```
+## Dec.format(19.9, ~places = 2, ~mode = Dec.TiesToEven) == "19.90"
+## Dec.format(19.995, ~places = 2, ~mode = Dec.TiesToEven) == "20.00"
+## Dec.format(-2.5, ~places = 0, ~mode = Dec.TiesAwayFromZero) == "-3"
+## ```
+##
+## @stability stable
+## @since 0.1.0
+foreign fun format(n : Dec, ~places : Int, ~mode : Rounding) : String
