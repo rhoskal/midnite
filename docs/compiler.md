@@ -348,6 +348,8 @@ changes. The same applies to generated provider names.
 
 - Check [every `Int` intermediate](language.md#numbers) against the signed
   64-bit range, even when a later operation would bring it back in range.
+  `Int.mul_div` is one operation: keep the full signed 128-bit product
+  and check only the rounded quotient.
   See [integer limits](../test/cli.t/integer_limits.mjs).
 - Use binary64 for `Float`. That alone doesn't specify how to round a
   [power](#rounding-a-power) or print a number. An ordering tie doesn't

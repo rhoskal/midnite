@@ -7,12 +7,13 @@ must fit between `-9223372036854775808` and `9223372036854775807`,
 inclusive. Overflow is a runtime failure. For errors as values, write
 `import Checked`. For operations on bits, write `import Bitwise`.
 
-**9 stable** · Since 0.1.0
+**10 stable** · Since 0.1.0
 
 - `abs`: The magnitude of `n`.
 - `even?`: Whether the number is divisible by two.
 - `gcd`: The nonnegative greatest common divisor of `left` and `right`.
 - `lcm`: The nonnegative least common multiple of `left` and `right`.
+- `mul_div`: Multiply `n` by `times`, then divide by `over` and round once to an `Int`.
 - `odd?`: Whether the number is not divisible by two.
 - `to_char`: The character with Unicode scalar value `n`, or `None` if invalid.
 - `to_dec`: Convert `n` to a `Dec` without losing precision.
@@ -92,6 +93,30 @@ before multiplying. If the result might overflow, use `Checked.lcm_int`.
 ```midnite
 Int.lcm(6, -8) == 24
 Int.lcm(0, -9223372036854775808) == 0
+```
+
+**Stable** · Since 0.1.0
+
+## `mul_div`
+
+```midnite
+fun mul_div(n : Int, ~times : Int, ~over : Int, ~mode : Dec.Rounding) : Int
+```
+
+Multiply `n` by `times`, then divide by `over` and round once to an `Int`.
+
+The product is exact even when it doesn't fit in an `Int`. The rounding
+modes are the same as for `Dec.round`, but there's no conversion to `Dec`.
+A zero divisor or a rounded quotient outside the `Int` range is a runtime
+failure. Use `Checked.mul_div_int` to handle either error.
+
+**Example**
+
+```midnite
+Int.mul_div(125, ~times = 10, ~over = 100, ~mode = Dec.TiesToEven) == 12
+Int.mul_div(125, ~times = 10, ~over = 100, ~mode = Dec.TiesAwayFromZero) == 13
+Int.mul_div(9223372036854775807, ~times = 2, ~over = 3, ~mode = Dec.Floor)
+  == 6148914691236517204
 ```
 
 **Stable** · Since 0.1.0

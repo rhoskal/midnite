@@ -18,7 +18,7 @@ Each result must fit. For errors as values, `import Checked`.
 
 **7 stable** · Since 0.1.0
 
-- `Rounding`: How `Dec.round` and `Dec.format` choose between neighbouring values.
+- `Rounding`: How to choose between neighbouring values when rounding.
 - `abs`: The magnitude of `n`.
 - `format`: Write `n` with exactly `places` digits after the decimal point.
 - `round`: Round `n` to `places` digits after the decimal point using `mode`.
@@ -38,7 +38,10 @@ type Rounding =
 # derives Eq
 ```
 
-How `Dec.round` and `Dec.format` choose between neighbouring values.
+How to choose between neighbouring values when rounding.
+
+`Dec.round`, `Dec.format`, `Int.mul_div` and `Float.round_to_int` use
+the same rules.
 
 `TiesToEven` and `TiesAwayFromZero` choose the nearest value. When
 exactly halfway, choose the neighbour with an even last digit or the

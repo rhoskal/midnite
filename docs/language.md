@@ -404,6 +404,14 @@ ending in `_int`: [`Checked.add_int(9223372036854775807, 1)`](library/Checked.md
 gives `Err(Checked.Overflow)`. `Checked.divide_int` and `Checked.remainder_int`
 follow the same rules as `div` and `mod`.
 
+To take a fraction of an `Int`, use [`Int.mul_div`](library/Int.md#mul_div).
+For example, ten percent of 125 cents rounds to 12 cents with
+`Int.mul_div(125, ~times = 10, ~over = 100, ~mode = Dec.TiesToEven)`.
+This is one operation: the product can be wider than an `Int` and the
+quotient rounds just once, without going through `Dec` or `Float`.
+[`Checked.mul_div_int`](library/Checked.md#mul_div_int) returns an `Err`
+for a zero divisor or a rounded result that doesn't fit.
+
 - The prefixes `0b`, `0o` and `0x` are lowercase. Hexadecimal digits can
   use either case. `010` is ten. `_` can separate digits in any base.
   Bases affect spelling only: `0xFF` and `255` match the same value.
@@ -478,6 +486,11 @@ convert back either.
 
 To round a `Float` to an `Int`, choose `Float.round` (halves away from
 zero), `floor`, `ceiling` or `truncate`. The rounded result must fit.
+For an `Option` instead, use [`Float.round_to_int`](library/Float.md#round_to_int)
+with the same modes as `Dec.round`. For example,
+`Float.round_to_int(-2.5f64, ~mode = Dec.TiesToEven)` gives `Some(-2)`.
+`NaN`, infinities and out-of-range results give `None`.
+
 `Float.to_string` keeps the sign of zero: `Float.to_string(-0f64)` gives
 `"-0.0"`.
 
@@ -2408,7 +2421,8 @@ Unlike `None` or `Err`, these failures stop the computation. A handler
 can't catch them:
 
 - `Int` or `Dec` overflow, including negating the smallest value;
-- `div` or `mod` by zero, or an `Int` base with a negative exponent;
+- a zero divisor in `div`, `mod` or `Int.mul_div`, or an `Int` base with
+  a negative exponent;
 - decimal division by zero, including `0.0` to a negative power;
 - `Dec.round` or `Dec.format` with `places` outside `0` through `18`;
 - a shift count outside `0` through `63`;
@@ -2426,8 +2440,8 @@ A runtime failure normally ends the command after cleanup. During an
 running alongside `serve` still stops the command.
 
 `midnite run` reports the source position of a failing `Int` or `Dec`
-operator, bit shift, rounding function or `Dec.format` call. `midnite build`
-keeps the same checks but doesn't embed source paths.
+operator, bit shift, rounding function, `Int.mul_div` or `Dec.format` call.
+`midnite build` keeps the same checks but doesn't embed source paths.
 
 Floating-point arithmetic itself doesn't trap: `1.0f64 / 0` is `Infinity`
 and `0.0f64 / 0` is `NaN`. Request supervision covers only the failures

@@ -436,7 +436,7 @@ An empty project isn't a passing test run. The library is selected alone.
 The examples of the standard library hold.
 
   $ midnite test --library
-  The 558 examples of the standard library are `True`
+  The 566 examples of the standard library are `True`
 
 Every page is written beside the index, so no module can have its name.
 

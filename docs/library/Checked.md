@@ -14,7 +14,7 @@ A failure in an argument is not caught by the call.
  in Checked.add_dec(items, 4.0)) == Ok(63.97)
 ```
 
-**22 stable** · Since 0.1.0
+**23 stable** · Since 0.1.0
 
 - `Error`: Why a checked arithmetic operation failed.
 - `abs_dec`: The magnitude of `n`, or `Err(Overflow)` for the smallest `Dec`.
@@ -26,6 +26,7 @@ A failure in an argument is not caught by the call.
 - `format_dec`: Write `n` with a fixed number of decimal places, as in `Dec.format`.
 - `gcd_int`: The nonnegative greatest common divisor, or `Err(Overflow)`.
 - `lcm_int`: The nonnegative least common multiple, or `Err(Overflow)`.
+- `mul_div_int`: Divide the exact product of `n` and `times` by `over`, as in `Int.mul_div`.
 - `multiply_dec`: Multiply, rounding once to 18 decimal places, nearest with ties to even.
 - `multiply_int`: The integer product, or `Err(Overflow)` if it doesn't fit.
 - `negate_dec`: Reverse the sign of `n`, returning `Err(Overflow)` for the smallest `Dec`.
@@ -227,6 +228,28 @@ A zero on either side gives zero.
 ```midnite
 Checked.lcm_int(9223372036854775807, 2) == Err(Checked.Overflow)
 Checked.lcm_int(-6, 8) == Ok(24)
+```
+
+**Stable** · Since 0.1.0
+
+## `mul_div_int`
+
+```midnite
+fun mul_div_int(n : Int, ~times : Int, ~over : Int, ~mode : Dec.Rounding) : Result<Int, Error>
+```
+
+Divide the exact product of `n` and `times` by `over`, as in `Int.mul_div`.
+
+A zero divisor gives `Err(DivisionByZero)`. Only the quotient rounded
+using `mode` needs to fit in an `Int`. Otherwise return `Err(Overflow)`.
+
+**Example**
+
+```midnite
+Checked.mul_div_int(9223372036854775807, ~times = 2, ~over = 2, ~mode = Dec.Floor)
+  == Ok(9223372036854775807)
+Checked.mul_div_int(10, ~times = 3, ~over = 0, ~mode = Dec.Ceiling)
+  == Err(Checked.DivisionByZero)
 ```
 
 **Stable** · Since 0.1.0

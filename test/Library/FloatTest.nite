@@ -7,6 +7,8 @@ module Library.FloatTest exposing
     , magnitudes
     , powers
     , roots_and_logs
+    , rounded_int
+    , rounding_limits
     )
 
 import Support.Table as Table
@@ -138,6 +140,52 @@ fun exact_int() =
         , Pair(Float.nan, None)
         ],
         Float.to_int
+    )
+
+
+rounding_modes =
+    [Dec.TiesToEven, Dec.TiesAwayFromZero, Dec.Floor, Dec.Ceiling, Dec.Truncate]
+
+
+fun rounded(x) =
+    List.map(rounding_modes, fn (mode) -> Float.round_to_int(x, ~mode))
+
+
+fun rounded_int() =
+    let
+        n = 2 ^ 52
+    in
+    Table.examples(
+        [ Pair(2.5f64, List.map([2, 3, 2, 3, 2], Some))
+        , Pair(-2.5f64, List.map([-2, -3, -3, -2, -2], Some))
+        , Pair(-3.5f64, List.map([-4, -4, -4, -3, -3], Some))
+        , Pair(0.49999999999999994f64, List.map([0, 0, 0, 1, 0], Some))
+        , Pair(-0.5000000000000001f64, List.map([-1, -1, -1, 0, 0], Some))
+        , Pair(-5.0e-324f64, List.map([0, 0, -1, 0, 0], Some))
+        , Pair(Int.to_float(n) - 0.5f64, List.map([n, n, n - 1, n, n - 1], Some))
+        ],
+        rounded
+    )
+
+
+fun rounding_limits() =
+    let
+        limit = 2f64 ^ 63
+
+        fun every_mode(answer) =
+            List.map(rounding_modes, fn (_) -> answer)
+    in
+    Table.examples(
+        [ Pair(-0f64, every_mode(Some(0)))
+        , Pair(-limit, every_mode(Some(-9223372036854775808)))
+        , Pair(-limit - 2048, every_mode(None))
+        , Pair(limit - 1024, every_mode(Some(9223372036854774784)))
+        , Pair(limit, every_mode(None))
+        , Pair(Float.infinity, every_mode(None))
+        , Pair(-Float.infinity, every_mode(None))
+        , Pair(Float.nan, every_mode(None))
+        ],
+        rounded
     )
 
 

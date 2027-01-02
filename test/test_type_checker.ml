@@ -1158,8 +1158,8 @@ let test_what_a_file_imports () =
     "the modules of the standard library"
     [
       Some "Option";
-      Some "Int";
       Some "Dec";
+      Some "Int";
       Some "Float";
       Some "Char";
       Some "Function";

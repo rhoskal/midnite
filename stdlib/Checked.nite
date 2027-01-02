@@ -22,6 +22,7 @@ module Checked exposing
     , format_dec
     , gcd_int
     , lcm_int
+    , mul_div_int
     , multiply_dec
     , multiply_int
     , negate_dec
@@ -301,6 +302,28 @@ fun abs_int(n : Int) : Result<Int, Error> =
 ## @stability stable
 ## @since 0.1.0
 foreign fun multiply_int(left : Int, right : Int) : Result<Int, Error>
+
+
+## Divide the exact product of `n` and `times` by `over`, as in `Int.mul_div`.
+##
+## A zero divisor gives `Err(DivisionByZero)`. Only the quotient rounded
+## using `mode` needs to fit in an `Int`. Otherwise return `Err(Overflow)`.
+##
+## ```
+## Checked.mul_div_int(9223372036854775807, ~times = 2, ~over = 2, ~mode = Dec.Floor)
+##   == Ok(9223372036854775807)
+## Checked.mul_div_int(10, ~times = 3, ~over = 0, ~mode = Dec.Ceiling)
+##   == Err(Checked.DivisionByZero)
+## ```
+##
+## @stability stable
+## @since 0.1.0
+foreign fun mul_div_int(
+    n : Int,
+    ~times : Int,
+    ~over : Int,
+    ~mode : Dec.Rounding
+) : Result<Int, Error>
 
 
 ## Divide `left` by `right`, rounding down as with `div`.
