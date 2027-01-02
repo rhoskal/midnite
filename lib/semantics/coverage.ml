@@ -111,26 +111,61 @@ let constructors ~(siblings : siblings) rows =
       let all = siblings one in
       Some (all, List.find_opt (fun (name, _) -> not (List.mem name used)) all)
 
+module Columns = Map.Make (Int)
+module Names = Set.Make (String)
+
+(* Flags(_, ..., On) covers the entire On case, independently of the
+   preceding flags. Before branching, check whether rows like this already
+   cover the query on a later argument. Scan only arguments [opened] since
+   the last split. An empty query stands for all wildcards. *)
+let covered_argument ~siblings ~opened rows query =
+  let rec add i columns = function
+    | Anything :: rest when i + 1 < opened -> add (i + 1) columns rest
+    | [ Constructed (name, fields) ]
+      when i > 0 && List.for_all (( = ) Anything) fields ->
+        Columns.update i
+          (function
+            | None -> Some (Names.singleton name)
+            | Some names -> Some (Names.add name names))
+          columns
+    | _ -> columns
+  in
+  let covered i names =
+    match List.nth_opt query i with
+    | Some (Constructed (name, _)) -> Names.mem name names
+    | _ ->
+        List.for_all
+          (fun (name, _) -> Names.mem name names)
+          (siblings (Names.choose names))
+  in
+  Columns.exists covered (List.fold_left (add 0) Columns.empty rows)
+
 (* Whether some list of values is matched by [row] and by none of [rows]. *)
-let rec useful ~siblings rows row =
+let rec useful ~siblings ?(opened = 0) rows row =
+  let remaining = max 0 (opened - 1) in
   match row with
   | [] -> rows = []
   | _ when List.exists List.is_empty rows -> false
   | Constructed (name, arguments) :: rest ->
-      useful ~siblings
-        (specialize name (List.length arguments) rows)
+      let arity = List.length arguments in
+      useful ~siblings ~opened:(arity + remaining)
+        (specialize name arity rows)
         (arguments @ rest)
   | ((Number _ | Text _ | Character _) as literal) :: rest ->
-      useful ~siblings (specialize_literal literal rows) rest
-  | Prefix start :: rest -> useful ~siblings (specialize_prefix start rows) rest
+      useful ~siblings ~opened:remaining (specialize_literal literal rows) rest
+  | Prefix start :: rest ->
+      useful ~siblings ~opened:remaining (specialize_prefix start rows) rest
   | Anything :: rest -> (
       match constructors ~siblings rows with
+      | Some (_ :: _ :: _, None)
+        when opened > 1 && covered_argument ~siblings ~opened rows row ->
+          false
       | Some (all, None) ->
           (* Every constructor is named, so a value that gets through has to
              get through for one of them. *)
           List.exists
             (fun (name, arity) ->
-              useful ~siblings
+              useful ~siblings ~opened:arity
                 (specialize name arity rows)
                 (anything arity @ rest))
             all
@@ -140,7 +175,7 @@ let rec useful ~siblings rows row =
              number, another string or another character. A string can start
              with none of what the rows say one starts with, too. Only the
              rows that take anything can stop it. *)
-          useful ~siblings (default rows) rest)
+          useful ~siblings ~opened:remaining (default rows) rest)
 
 (* A dense run of literals can rule out one candidate per branch. Don't
    search the whole column again for each candidate. *)
@@ -154,11 +189,15 @@ let unused literals make next first =
   find first
 
 (* A list of [width] values that no row matches, as patterns. *)
-let rec uncovered ~siblings rows width =
+let rec uncovered ~siblings ?(opened = 0) rows width =
+  let remaining = max 0 (opened - 1) in
   if List.exists List.is_empty rows then None
   else if width = 0 then Some []
   else
     match constructors ~siblings rows with
+    | Some (_ :: _ :: _, None)
+      when opened > 1 && covered_argument ~siblings ~opened rows [] ->
+        None
     | Some (all, None) ->
         List.find_map
           (fun (name, arity) ->
@@ -169,14 +208,14 @@ let rec uncovered ~siblings rows width =
                 in
                 let rest = List.filteri (fun index _ -> index >= arity) found in
                 Constructed (name, arguments) :: rest)
-              (uncovered ~siblings
+              (uncovered ~siblings ~opened:arity
                  (specialize name arity rows)
                  (arity + width - 1)))
           all
     | Some (_, Some (name, arity)) ->
         Option.map
           (fun rest -> Constructed (name, anything arity) :: rest)
-          (uncovered ~siblings (default rows) (width - 1))
+          (uncovered ~siblings ~opened:remaining (default rows) (width - 1))
     | None ->
         let first =
           match snd (named rows) with
@@ -209,7 +248,7 @@ let rec uncovered ~siblings rows width =
         in
         Option.map
           (fun rest -> first :: rest)
-          (uncovered ~siblings (default rows) (width - 1))
+          (uncovered ~siblings ~opened:remaining (default rows) (width - 1))
 
 let missing ~siblings patterns =
   match uncovered ~siblings (List.map row patterns) 1 with

@@ -1766,37 +1766,140 @@ let inferred_names () =
   check bool "skip unavailable letters once" true
     (!probes < 2 * List.length variables)
 
-(* Each pair of branches tests a different flag for a different integer
-   tag. The catch-all must cover all remaining tags without enumerating
-   every combination of flags, for both coverage and reachability. *)
-let covered_flags () =
+(* Check every subset of the patterns on Both<Bool, Option<Bool>> against
+   the six values, independently of how the checker chooses columns. *)
+let coverage_by_enumeration () =
   let open Coverage in
-  let width = 12 in
+  let siblings = function
+    | "Both" -> [ ("Both", 2) ]
+    | "True" | "False" -> [ ("True", 0); ("False", 0) ]
+    | "Some" | "None" -> [ ("Some", 1); ("None", 0) ]
+    | name -> fail name
+  in
+  let bools = [ Constructed ("True", []); Constructed ("False", []) ] in
+  let options items =
+    Constructed ("None", [])
+    :: List.map (fun p -> Constructed ("Some", [ p ])) items
+  in
+  let pairs left right =
+    List.concat_map
+      (fun x -> List.map (fun y -> Constructed ("Both", [ x; y ])) right)
+      left
+  in
+  let values = pairs bools (options bools) in
+  let fields = Anything :: bools in
+  let patterns = Anything :: pairs fields (Anything :: options fields) in
+  let rec matches pattern value =
+    match (pattern, value) with
+    | Anything, _ -> true
+    | Constructed (a, ps), Constructed (b, vs) ->
+        a = b && List.for_all2 matches ps vs
+    | _ -> false
+  in
+  let test earlier =
+    let show () = String.concat " | " (List.map to_string earlier) in
+    let covered, left =
+      List.partition
+        (fun v -> List.exists (fun p -> matches p v) earlier)
+        values
+    in
+    (match missing ~siblings earlier with
+    | None -> if left <> [] then failf "missed a gap after %s" (show ())
+    | Some example ->
+        if
+          (not (List.exists (matches example) left))
+          || List.exists (matches example) covered
+        then failf "bad example %s after %s" (to_string example) (show ()));
+    List.iter
+      (fun pattern ->
+        let hidden = not (List.exists (matches pattern) left) in
+        if unreachable ~siblings ~earlier pattern <> hidden then
+          failf "wrong reachability for %s after %s" (to_string pattern)
+            (show ()))
+      patterns
+  in
+  let rec subsets earlier = function
+    | [] -> test earlier
+    | p :: rest ->
+        subsets earlier rest;
+        subsets (p :: earlier) rest
+  in
+  subsets [] patterns
+
+let count_flag_visits arity =
   let visits = ref 0 in
   let siblings = function
-    | "Flags" -> [ ("Flags", width + 1) ]
-    | _ ->
+    | "Flags" -> [ ("Flags", arity) ]
+    | "On" | "Off" -> [ ("On", 0); ("Off", 0) ]
+    | "True" | "False" ->
         incr visits;
         [ ("True", 0); ("False", 0) ]
+    | name -> fail name
   in
-  let flags fields = Constructed ("Flags", fields) in
+  (siblings, visits)
+
+(* Each pair of branches tests a different flag for a different integer
+   tag. Cover all remaining tags, either outright or one mode at a time,
+   without enumerating every combination of flags. *)
+let covered_flags prefix () =
+  let open Coverage in
+  let width = 12 in
+  let siblings, visits = count_flag_visits (List.length prefix + width + 2) in
+  let flags fields = Constructed ("Flags", prefix @ fields) in
   let branches i =
     let branch name =
       let flag j = if i = j then Constructed (name, []) else Anything in
-      flags (List.init width flag @ [ Number (Int64.of_int i) ])
+      flags (List.init width flag @ [ Number (Int64.of_int i); Anything ])
     in
     [ branch "True"; branch "False" ]
   in
   let earlier = List.concat (List.init width branches) in
-  let all = flags (List.init (width + 1) (fun _ -> Anything)) in
+  let all mode = flags (List.init (width + 1) (fun _ -> Anything) @ [ mode ]) in
   check bool "other tags still get through" false
-    (unreachable ~siblings ~earlier all);
-  let earlier = earlier @ [ all ] in
-  check bool "every tag covered" true
+    (unreachable ~siblings ~earlier (all Anything));
+  let covered modes =
+    let earlier = earlier @ List.map all modes in
+    check bool "every tag covered" true
+      (Option.is_none (missing ~siblings earlier));
+    check bool "no later branch reachable" true
+      (unreachable ~siblings ~earlier Anything);
+    check bool "no enumeration of flags" true (!visits < 4 * width)
+  in
+  covered [ Anything ];
+  let on = Constructed ("On", []) and off = Constructed ("Off", []) in
+  let with_on = earlier @ [ all on ] in
+  check bool "the named mode is covered" true
+    (unreachable ~siblings ~earlier:with_on (all on));
+  check bool "the other mode is still reachable" false
+    (unreachable ~siblings ~earlier:with_on (all off));
+  covered [ on; off ]
+
+(* In the other direction, the last eight branches decide everything on
+   the first three flags. Splitting on the shortest rows first would try
+   both ways for each of the independent pairs to differ. *)
+let leading_flags () =
+  let open Coverage in
+  let pairs = 10 in
+  let width = 3 + (2 * pairs) in
+  let siblings, visits = count_flag_visits width in
+  let flag b = Constructed ((if b then "True" else "False"), []) in
+  let flags f = Constructed ("Flags", List.init width f) in
+  let equal_pair i b =
+    flags (fun j -> if j >= 3 && (j - 3) / 2 = i then flag b else Anything)
+  in
+  let prefix mask =
+    flags (fun j -> if j < 3 then flag (mask land (1 lsl j) <> 0) else Anything)
+  in
+  let earlier =
+    List.concat
+      (List.init pairs (fun i -> [ equal_pair i true; equal_pair i false ]))
+    @ List.init 8 prefix
+  in
+  check bool "every prefix covered" true
     (Option.is_none (missing ~siblings earlier));
   check bool "no later branch reachable" true
     (unreachable ~siblings ~earlier Anything);
-  check bool "no enumeration of flags" true (!visits < 4 * width)
+  check bool "no enumeration of pairs" true (!visits < 4 * width)
 
 let many_declarations =
   String.concat ""
@@ -9422,7 +9525,14 @@ main = 0|});
         ] );
       ( "coverage",
         [
-          test_case "catch-all after independent flags" `Quick covered_flags;
+          test_case "agreement with all six values of Both<Bool, Option<Bool>>"
+            `Quick coverage_by_enumeration;
+          test_case "catch-all or split last field after independent flags"
+            `Quick (covered_flags []);
+          test_case "a field nobody tests before the independent flags" `Quick
+            (covered_flags [ Coverage.Anything ]);
+          test_case "leading fields decide before independent pairs" `Quick
+            leading_flags;
           test_case "many literal branches" `Quick
             (check_allocation_growth (literal_branches string_of_int));
           test_case "a constructor that no branch matches" `Quick
@@ -9477,6 +9587,18 @@ main = 0|});
                (pair_type
               ^ "fun f(p) = match p with | Both(True, _) -> 1 | Both(_, False) \
                  -> 2 end\n\
+                 main = 1"));
+          test_case "a missing example still considers the first field first"
+            `Quick
+            (rejects
+               "3:12: this `match` does not cover every case: nothing matches \
+                `Both(True, Blue)`"
+               (pair_type
+              ^ "type Colour = Red | Green | Blue\n\
+                 fun f(p) = match p with\n\
+                 | Both(True, Red) -> 1\n\
+                 | Both(False, Blue) -> 2\n\
+                 | Both(_, Green) -> 3 end\n\
                  main = 1"));
           test_case "False" `Quick
             (rejects
