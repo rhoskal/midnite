@@ -99,6 +99,41 @@ function mulDiv(a, times, over, places) {
   });
 }
 
+const bytes = Buffer.alloc(8);
+function fromFloat(x, places) {
+  bytes.writeDoubleBE(x);
+  const bits = bytes.readBigUInt64BE();
+  function test(mode, ticks) {
+    const fits = typeof ticks === "bigint" && low <= ticks && ticks <= high;
+    const expected = fits ? { $: "Some", $0: ticks } : { $: "None" };
+    assert.deepEqual(dec.from_float(x, places, { $: modes[mode] }), expected,
+                     `from_float ${x} ${places} ${mode}`);
+    inputs.push(`from_float ${bits} ${places} ${mode}`);
+    answers.push(fits ? String(ticks) : "None");
+  }
+  if (!Number.isFinite(x)) {
+    for (const mode of Object.keys(modes)) test(mode);
+    return;
+  }
+  // Recover an exact fraction independently of the binary64 layout. Doubling
+  // is exact and stops as soon as the last fractional bit reaches the units.
+  let n = x, d = 1n;
+  while (!Number.isInteger(n)) { n *= 2; d *= 2n; }
+  roundings(BigInt(n) * unit, d, places, test);
+}
+
+for (let places = 0n; places <= 18n; places++) {
+  // Multiplication by 10^places would give exactly 5^places / 2 at the tie.
+  const tie = 2 ** (-Number(places) - 1);
+  for (const x of [0, Number.MIN_VALUE, 2 ** -61, 5e-19, 0.005, 0.1, 2.675,
+                   tie * (1 - 2 ** -53), tie, tie * (1 + 2 ** -52), 3 * tie,
+                   2 ** 52 - 0.5, 2 ** 52, 1.701411834604692e20, 1.7014118346046924e20,
+                   Number.MAX_VALUE, Infinity, NaN]) {
+    fromFloat(x, places);
+    fromFloat(-x, places);
+  }
+}
+
 const values = [low, low + 1n, -2n * unit, -unit, -unit / 2n, -3n, -1n, 0n,
   1n, 3n, unit / 2n, unit, unit + 1n, 2n * unit, 100n * unit, high - 1n, high];
 for (const a of values) {
@@ -116,6 +151,7 @@ for (const a of values) {
 
 for (const places of [-(2n ** 63n), -1n, 19n, 2n ** 63n - 1n]) {
   rounding(unit, places);
+  fromFloat(0, places);
   mulDiv(high, low, 0n, places); // Invalid places take precedence.
 }
 
@@ -149,6 +185,11 @@ for (let i = 0; i < 1024; i++) {
 }
 for (let i = 0; i < 1024; i++) {
   mulDiv(ticks(), ticks(), ticks(), BigInt(word() % 19));
+}
+for (let i = 0; i < 1024; i++) {
+  bytes.writeUInt32BE(word());
+  bytes.writeUInt32BE(word(), 4);
+  fromFloat(bytes.readDoubleBE(), BigInt(word() % 19));
 }
 
 // Golden results from exact fractions rounded at each step, not from the

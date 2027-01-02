@@ -500,6 +500,13 @@ with the same modes as `Dec.round`. For example,
 `Float.round_to_int(-2.5f64, ~mode = Dec.TiesToEven)` gives `Some(-2)`.
 `NaN`, infinities and out-of-range results give `None`.
 
+[`Float.round_to_dec`](library/Float.md#round_to_dec) rounds the stored
+binary value once, directly to the requested decimal places. For example,
+`Float.round_to_dec(2.675f64, ~places = 2, ~mode = Dec.TiesToEven)` gives
+`Some(2.67)`: the `Float` is just below the halfway point, even though
+`Float.to_string` writes `"2.675"`. A non-finite input, a result outside
+the `Dec` range or a count outside `0` through `18` gives `None`.
+
 `Float.to_string` keeps the sign of zero: `Float.to_string(-0f64)` gives
 `"-0.0"`.
 

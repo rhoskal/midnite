@@ -16,6 +16,9 @@ write = Dec.to_string
 from_int = Int.to_dec
 
 
+from_float = Float.round_to_dec
+
+
 abs = Dec.abs
 
 

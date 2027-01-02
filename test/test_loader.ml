@@ -348,6 +348,7 @@ let test_library_declares_foreign_functions () =
       "atan2";
       "whole";
       "decimal";
+      "rounded_decimal";
       "round";
       "floor";
       "ceiling";

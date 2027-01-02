@@ -2180,9 +2180,9 @@ let conversion_hint (expr : Ast.expr) ~expected ~actual =
           Some "write a decimal point without `f64` for a Dec, as in `1.25`"
       | _ ->
           Some
-            "use `Float.to_dec(…)` and handle `None` if the binary value \
-             doesn't fit exactly, or read the original digits with \
-             `String.to_dec(…)`")
+            "use `Float.to_dec(…)` for an exact conversion or \
+             `Float.round_to_dec(…, ~places = …, ~mode = …)` to round, and \
+             handle `None`")
   | Float, Int -> Some "convert this Int with `Int.to_float(…)`"
   | Float, Dec ->
       first_hint
