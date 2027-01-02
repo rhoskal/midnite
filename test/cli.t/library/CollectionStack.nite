@@ -30,4 +30,5 @@ fun large?() =
         and List.sort(backwards) == numbers
         and List.filter_map(List.map(numbers, Some), identity) == numbers
         and total == Ok(-1_250_025_000)
+        and List.try_fold(numbers, Checked.subtract_int, ~initial = 0) == total
         and Checked.sum_dec(List.map(numbers, Int.to_dec)) == Ok(1_250_025_000.0)

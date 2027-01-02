@@ -252,7 +252,7 @@ The library reference as HTML, too.
   $ midnite docs --library -o reference/library
   Documented the standard library in reference/library
   $ grep -c '<section' reference/library/List.html
-  32
+  33
 
 A script exposes nothing, so it has no reference. The command wants a file or
 the library, and a place to write to.
@@ -436,7 +436,7 @@ An empty project isn't a passing test run. The library is selected alone.
 The examples of the standard library hold.
 
   $ midnite test --library
-  The 566 examples of the standard library are `True`
+  The 568 examples of the standard library are `True`
 
 Every page is written beside the index, so no module can have its name.
 

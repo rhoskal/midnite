@@ -9,9 +9,10 @@ list doesn't require a deeper call stack.
 
 A function applied to the elements is called once per visited element,
 from first to last. `List.find` and `List.any?` stop at the first `True`,
-`List.all?` at the first `False`, and `List.try_map` at the first `Err`.
+`List.all?` at the first `False`, and `List.try_map` and `List.try_fold`
+at the first `Err`.
 
-**32 stable** · Since 0.1.0
+**33 stable** · Since 0.1.0
 
 - `Multiplicative`: A type whose values can be multiplied together.
 - `product`: The product of the elements.
@@ -42,6 +43,7 @@ from first to last. `List.find` and `List.any?` stop at the first `True`,
 - `sort_by`: Sort the elements by the keys returned by `f`, in ascending order.
 - `take`: Take up to `count` elements from the start of the list.
 - `to_string`: Build a string from the characters in order.
+- `try_fold`: Like `List.fold`, but stop at the first `Err` and return it unchanged.
 - `try_map`: Apply `f` from first to last, stopping at the first `Err`.
 - `unzip`: Split a list of pairs into two lists, preserving the order of each side.
 - `zip`: Pair corresponding elements, stopping at the end of the shorter list.
@@ -593,6 +595,28 @@ Build a string from the characters in order.
 ```midnite
 List.to_string(['h', 'i']) == "hi"
 List.to_string([]) == ""
+```
+
+**Stable** · Since 0.1.0
+
+## `try_fold`
+
+```midnite
+fun try_fold(list : List<a>, f : (b, a) uses e -> Result<b, error>, ~initial : b) uses e : Result<b, error>
+```
+
+Like `List.fold`, but stop at the first `Err` and return it unchanged.
+
+Call `f` with the accumulated value first and the next element second.
+Each `Ok` supplies the new value. Return `Ok` with the final value,
+or `Ok(initial)` for an empty list.
+
+**Example**
+
+```midnite
+List.try_fold([2, 3, 4], Checked.multiply_int, ~initial = 1) == Ok(24)
+List.try_fold([9223372036854775807, 2, 0], Checked.multiply_int, ~initial = 1)
+  == Err(Checked.Overflow)
 ```
 
 **Stable** · Since 0.1.0

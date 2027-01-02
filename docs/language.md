@@ -617,6 +617,11 @@ all the results or [`List.try_map`](library/List.md#try_map) to stop at the
 first `Err`. If every call succeeds, `List.try_map` gives `Ok` with the
 values in input order.
 
+For a running value, use [`List.try_fold`](library/List.md#try_fold).
+`List.try_fold([25, 30], Checked.subtract_int, ~initial = 100)` gives
+`Ok(45)`. Each step takes the value so far and the next element, in that
+order. An empty list gives `Ok(initial)`. The first `Err` stops the fold.
+
 `List.sort` puts elements in ascending order and `List.sort_by` sorts by
 a key computed once per element, from first to last. Both keep
 input order on ties and put any `NaN`s last. `List.minimum` and `List.maximum`

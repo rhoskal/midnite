@@ -5275,7 +5275,7 @@ import * as $Result from "./Result.mjs";
                       $generic$product, empty$q, length, first, last, at, \
                       contains$q as $generic$contains$q, find, any$q, all$q, \
                       map, try_map, filter, filter_map, partition, fold, \
-                      minimum as $generic$minimum, maximum as \
+                      try_fold, minimum as $generic$minimum, maximum as \
                       $generic$maximum, sort as $generic$sort, sort_by as \
                       $generic$sort_by, reverse, take, drop, flatten, zip, \
                       unzip, range, join, to_string, $impl$1, $impl$2, \
