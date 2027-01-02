@@ -224,14 +224,15 @@ fun seconds(~date : Date, ~time : Time) : Int =
         + Time.to_nanoseconds(time) div nanoseconds_per_second
 
 
-fun fields(value : Int, ~fraction : Int) : Result<Pair<Date, Time>, Error> =
+fun fields(~whole_seconds : Int, ~nanoseconds : Int) : Result<Pair<Date, Time>, Error> =
     let
         Ok(date) <-
-            Date.from_epoch_day(value div seconds_per_day)
+            Date.from_epoch_day(whole_seconds div seconds_per_day)
             |> Result.map_error(fn (_) -> InvalidRules)
-        nanos = value mod seconds_per_day * nanoseconds_per_second + fraction
+        since_midnight =
+            whole_seconds mod seconds_per_day * nanoseconds_per_second + nanoseconds
         Ok(time) <-
-            Time.from_nanoseconds(nanos)
+            Time.from_nanoseconds(since_midnight)
             |> Result.map_error(fn (_) -> InvalidRules)
     in
     Ok(Pair(date, time))
@@ -265,8 +266,9 @@ fun to_local(instant : Timestamp, ~zone : TimeZone) : Result<Local, Error> =
     | None -> Err(OutsideCoverage)
     | Some(offset_seconds) ->
         let
-            fraction = Time.to_nanoseconds(utc) mod nanoseconds_per_second
-            Ok(Pair(date, time)) <- fields(at + offset_seconds, ~fraction)
+            nanoseconds = Time.to_nanoseconds(utc) mod nanoseconds_per_second
+            Ok(Pair(date, time)) <-
+                fields(~whole_seconds = at + offset_seconds, ~nanoseconds)
         in
         Ok(Local(date, time, offset_seconds))
     end
@@ -305,8 +307,9 @@ fun resolve(~date : Date, ~time : Time, ~zone : TimeZone) : Result<Resolution, E
 
         fun instant(offset) =
             let
-                fraction = Time.to_nanoseconds(time) mod nanoseconds_per_second
-                Ok(Pair(day, clock)) <- fields(reading - offset, ~fraction)
+                nanoseconds = Time.to_nanoseconds(time) mod nanoseconds_per_second
+                Ok(Pair(day, clock)) <-
+                    fields(~whole_seconds = reading - offset, ~nanoseconds)
             in
             Ok(Timestamp.from_utc(~date = day, ~time = clock))
     in

@@ -28,37 +28,37 @@ module Bitwise exposing
     )
 
 
-## The bits set in both `n` and `mask` (bitwise AND).
+## The bits set in both inputs (bitwise AND).
 ##
 ## ```
-## Bitwise.band(0b1100, ~mask = 0b1010) == 0b1000
-## ```
-##
-## @stability stable
-## @since 0.1.0
-foreign fun band(n : Int, ~mask : Int) : Int
-
-
-## The bits set in `n`, in `mask` or in both (bitwise OR).
-##
-## ```
-## Bitwise.bor(0b1100, ~mask = 0b1010) == 0b1110
+## Bitwise.band(0b1100, 0b1010) == 0b1000
 ## ```
 ##
 ## @stability stable
 ## @since 0.1.0
-foreign fun bor(n : Int, ~mask : Int) : Int
+foreign fun band(left : Int, right : Int) : Int
 
 
-## The bits set in exactly one of `n` and `mask` (bitwise exclusive OR).
+## The bits set in either input or both (bitwise OR).
 ##
 ## ```
-## Bitwise.bxor(0b1100, ~mask = 0b1010) == 0b0110
+## Bitwise.bor(0b1100, 0b1010) == 0b1110
 ## ```
 ##
 ## @stability stable
 ## @since 0.1.0
-foreign fun bxor(n : Int, ~mask : Int) : Int
+foreign fun bor(left : Int, right : Int) : Int
+
+
+## The bits set in exactly one input (bitwise exclusive OR).
+##
+## ```
+## Bitwise.bxor(0b1100, 0b1010) == 0b0110
+## ```
+##
+## @stability stable
+## @since 0.1.0
+foreign fun bxor(left : Int, right : Int) : Int
 
 
 ## Every bit of `n` inverted, including the sign bit (bitwise NOT).
@@ -138,7 +138,7 @@ fun rotate_left(n : Int, ~by : Int) : Int =
             shifted = shift_left(n, ~by)
             wrapped = shift_right_logical(n, ~by = 64 - by)
         in
-        bor(shifted, ~mask = wrapped)
+        bor(shifted, wrapped)
 
 
 ## Rotate `n` right, wrapping the rightmost bits around to the left.
@@ -161,7 +161,7 @@ fun rotate_right(n : Int, ~by : Int) : Int =
             shifted = shift_right_logical(n, ~by)
             wrapped = shift_left(n, ~by = 64 - by)
         in
-        bor(shifted, ~mask = wrapped)
+        bor(shifted, wrapped)
 
 
 ## The number of bits set in `n`, including the sign bit (Hamming weight).
@@ -183,7 +183,7 @@ fun count_ones_from(n : Int, ~count : Int) : Int =
         count
     else
         let
-            low_bit = band(n, ~mask = 1)
+            low_bit = band(n, 1)
         in
         n
         |> shift_right_logical(~by = 1)
@@ -252,7 +252,7 @@ fun trailing_zeros(n : Int) : Int =
 
 
 fun trailing_zeros_from(n : Int, ~count : Int) : Int =
-    if band(n, ~mask = 1) == 1 then
+    if band(n, 1) == 1 then
         count
     else
         n
@@ -272,5 +272,5 @@ fun trailing_zeros_from(n : Int, ~count : Int) : Int =
 ## @since 0.1.0
 fun hamming_distance(left : Int, right : Int) : Int =
     left
-    |> bxor(~mask = right)
+    |> bxor(right)
     |> count_ones()

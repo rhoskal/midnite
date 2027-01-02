@@ -1841,9 +1841,9 @@ export { set$q, main };
                {|import Bitwise as B exposing (bnot)
 fun set?(n, mask) =
   n
-  |> B.bor(~mask = 1)
+  |> B.bor(1)
   |> bnot()
-  |> B.band(~mask = B.bxor(mask, ~mask = 2))
+  |> B.band(B.bxor(mask, 2))
   /= 0
 main = set?(3, 2)|});
           test_case "shifts check the count, arithmetic checks the answer"
@@ -1865,7 +1865,7 @@ export { extract, top, main };
 |}
                )
                {|import Bitwise as B
-fun extract(n, by) = B.shift_right(B.band(n, ~mask = 0xF0), ~by) + 1
+fun extract(n, by) = B.shift_right(B.band(n, 0xF0), ~by) + 1
 fun top(n) = B.shift_left(n, ~by = 63)
 main = B.shift_right_logical(top(1), ~by = 63)|});
         ] );

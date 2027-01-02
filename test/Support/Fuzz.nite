@@ -20,10 +20,10 @@ end
 # xorshift64 (13, 7, 17). The all-zero state would repeat forever.
 fun advance(state) =
     let
-        a = Bits.bxor(state, ~mask = Bits.shift_left(state, ~by = 13))
-        b = Bits.bxor(a, ~mask = Bits.shift_right_logical(a, ~by = 7))
+        a = Bits.bxor(state, Bits.shift_left(state, ~by = 13))
+        b = Bits.bxor(a, Bits.shift_right_logical(a, ~by = 7))
     in
-    Bits.bxor(b, ~mask = Bits.shift_left(b, ~by = 17))
+    Bits.bxor(b, Bits.shift_left(b, ~by = 17))
 
 
 fun check(

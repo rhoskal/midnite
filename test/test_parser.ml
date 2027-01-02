@@ -3255,10 +3255,11 @@ let () =
           test_case "xor is not an operator" `Quick
             (fails_with "1:13: `xor` is not an operator in Midnite"
                "main = True xor False");
-          test_case "xor between names suggests inequality or a mask" `Quick
+          test_case "xor between names suggests inequality or Bitwise.bxor"
+            `Quick
             (hints
-               "write `a /= b` for two Bools, or `Bitwise.bxor(a, ~mask = b)` \
-                for two Ints after `import Bitwise`"
+               "write `a /= b` for two Bools, or `Bitwise.bxor(a, b)` for two \
+                Ints after `import Bitwise`"
                "main = a xor b");
           test_case "case and of are names" `Quick
             (program_parses_as "(fun f (case, of) = (+ case of))"

@@ -117,7 +117,7 @@ let test_library_argument_roles () =
     | "Http", ("request" | "parse_target")
     | "List", ("range" | "range_onto")
     | "Timestamp", ("from_utc" | "from_counts")
-    | "TimeZone", ("resolve" | "seconds")
+    | "TimeZone", ("resolve" | "seconds" | "fields")
     | "Task", ("sleep" | "delay")
     | "Http.Server", "local" ->
         0
@@ -2608,9 +2608,10 @@ main = 0|});
                  ("trailing_zeros", "(Int) -> Int");
                  ("hamming_distance", "(Int, Int) -> Int");
                ]);
-          test_case "a mask is named" `Quick
-            (hints "write `~mask = …`"
-               "import Bitwise\nmain = Bitwise.band(1, 2)");
+          test_case "bitwise operands are peers, also in a pipe" `Quick
+            (accepts "Int"
+               "import Bitwise as B\n\
+                main = B.band(1, 2) |> B.bor(4) |> B.bxor(8)");
           test_case "a shift count is named in a pipe too" `Quick
             (hints "write `~by = …`"
                "import Bitwise\nmain = 1 |> Bitwise.shift_left(2)");

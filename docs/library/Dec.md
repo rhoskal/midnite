@@ -22,7 +22,7 @@ For errors as values, `import Checked`.
 - `Rounding`: How to choose between neighbouring values when rounding.
 - `abs`: The magnitude of `n`.
 - `format`: Write `n` with exactly `places` digits after the decimal point.
-- `mul_div`: Round `n * times / over` once, directly to `places` decimal places.
+- `mul_div`: Round `left * right / over` once, directly to `places` decimal places.
 - `round`: Round `n` to `places` digits after the decimal point using `mode`.
 - `to_float`: The nearest `Float`, rounding once, with ties to even.
 - `to_int`: The same value as an `Int`, if it fits exactly.
@@ -111,14 +111,14 @@ Dec.format(-2.5, ~places = 0, ~mode = Dec.TiesAwayFromZero) == "-3"
 ## `mul_div`
 
 ```midnite
-fun mul_div(n : Dec, ~times : Dec, ~over : Dec, ~places : Int, ~mode : Rounding) : Dec
+fun mul_div(left : Dec, right : Dec, ~over : Dec, ~places : Int, ~mode : Rounding) : Dec
 ```
 
-Round `n * times / over` once, directly to `places` decimal places.
+Round `left * right / over` once, directly to `places` decimal places.
 
 Keep the exact product and quotient until rounding with `mode`. Only
 the rounded result must fit in a `Dec`. Use `~over = 1` for a product
-or `~times = 1` for a quotient.
+or pass `1` as the second factor for a quotient.
 
 A count outside `0` through `18`, a zero divisor or a result that
 overflows is a runtime failure. Use `Checked.mul_div_dec` to handle
@@ -131,9 +131,9 @@ The `/` operator rounds it to `0.015` before `Dec.round` sees it.
 
 ```midnite
 Dec.round(3.00000001 * 2.99999999 / 600, ~places = 2, ~mode = Dec.TiesToEven) == 0.02
-Dec.mul_div(3.00000001, ~times = 2.99999999, ~over = 600,
+Dec.mul_div(3.00000001, 2.99999999, ~over = 600,
             ~places = 2, ~mode = Dec.TiesToEven) == 0.01
-Dec.mul_div(1.0e20, ~times = 3, ~over = 4, ~places = 18, ~mode = Dec.Floor) == 7.5e19
+Dec.mul_div(1.0e20, 3, ~over = 4, ~places = 18, ~mode = Dec.Floor) == 7.5e19
 ```
 
 **Stable** · Since 0.1.0

@@ -106,7 +106,7 @@ fun lcm(left : Int, right : Int) : Int =
         abs(left div gcd(left, right) * right)
 
 
-## Multiply `n` by `times`, then divide by `over` and round once to an `Int`.
+## Multiply `left` by `right`, then divide by `over` and round once to an `Int`.
 ##
 ## The product is exact even when it doesn't fit in an `Int`. The rounding
 ## modes are the same as for `Dec.round`, but there's no conversion to `Dec`.
@@ -114,15 +114,15 @@ fun lcm(left : Int, right : Int) : Int =
 ## failure. Use `Checked.mul_div_int` to handle either error.
 ##
 ## ```
-## Int.mul_div(125, ~times = 10, ~over = 100, ~mode = Dec.TiesToEven) == 12
-## Int.mul_div(125, ~times = 10, ~over = 100, ~mode = Dec.TiesAwayFromZero) == 13
-## Int.mul_div(9223372036854775807, ~times = 2, ~over = 3, ~mode = Dec.Floor)
+## Int.mul_div(125, 10, ~over = 100, ~mode = Dec.TiesToEven) == 12
+## Int.mul_div(125, 10, ~over = 100, ~mode = Dec.TiesAwayFromZero) == 13
+## Int.mul_div(9223372036854775807, 2, ~over = 3, ~mode = Dec.Floor)
 ##   == 6148914691236517204
 ## ```
 ##
 ## @stability stable
 ## @since 0.1.0
-foreign fun mul_div(n : Int, ~times : Int, ~over : Int, ~mode : Dec.Rounding) : Int
+foreign fun mul_div(left : Int, right : Int, ~over : Int, ~mode : Dec.Rounding) : Int
 
 
 ## Convert `n` to a `Dec` without losing precision.

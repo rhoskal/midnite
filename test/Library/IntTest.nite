@@ -39,7 +39,7 @@ fun proportions() =
             [Dec.TiesToEven, Dec.TiesAwayFromZero, Dec.Floor, Dec.Ceiling, Dec.Truncate]
 
         fun shares(n) =
-            List.map(modes, fn (mode) -> Int.mul_div(n, ~times = 3, ~over = -4, ~mode))
+            List.map(modes, fn (mode) -> Int.mul_div(n, 3, ~over = -4, ~mode))
     in
     Table.examples(
         [ Pair(-6, [4, 5, 4, 5, 4])
@@ -57,7 +57,7 @@ fun proportions() =
 fun single_rounding() =
     let
         fun share(n) =
-            Int.mul_div(n, ~times = 1, ~over = high, ~mode = Dec.TiesToEven)
+            Int.mul_div(n, 1, ~over = high, ~mode = Dec.TiesToEven)
     in
     List.map([high div 2, high div 2 + 1], share)
     |> Test.equal(~expected = [0, 1])

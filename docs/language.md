@@ -406,7 +406,7 @@ follow the same rules as `div` and `mod`.
 
 To take a fraction of an `Int`, use [`Int.mul_div`](library/Int.md#mul_div).
 For example, ten percent of 125 cents rounds to 12 cents with
-`Int.mul_div(125, ~times = 10, ~over = 100, ~mode = Dec.TiesToEven)`.
+`Int.mul_div(125, 10, ~over = 100, ~mode = Dec.TiesToEven)`.
 This is one operation: the product can be wider than an `Int` and the
 quotient rounds just once, without going through `Dec` or `Float`.
 [`Checked.mul_div_int`](library/Checked.md#mul_div_int) returns an `Err`
@@ -452,12 +452,12 @@ towards zero.
 but the multiplication rounds it to `0.005`. Rounding that to cents with
 `Dec.TiesToEven` gives `0.00`, not `0.01`.
 
-To round `n * times / over` just once, use [`Dec.mul_div`](library/Dec.md#mul_div).
+To round `a * b / c` just once, use [`Dec.mul_div`](library/Dec.md#mul_div).
 It rounds the exact quotient directly to the requested number of places.
 Only the final result must fit. For the product above,
-`Dec.mul_div(0.500000000000000001, ~times = 0.01, ~over = 1, ~places = 2,
-~mode = Dec.TiesToEven)` gives `0.01`. Use `~times = 1` for a division
-alone. Any rounding in the arguments has already happened.
+`Dec.mul_div(0.500000000000000001, 0.01, ~over = 1, ~places = 2,
+~mode = Dec.TiesToEven)` gives `0.01`. For division alone, pass `1` as
+the second factor. Any rounding in the arguments has already happened.
 
 For text with a fixed number of places, use [`Dec.format`](library/Dec.md#format).
 It rounds like `Dec.round` but keeps trailing zeros:
@@ -682,8 +682,11 @@ adds only in the `else` branch. `match` and `handle` stop at `end`.
 ### Bitwise
 
 `and`, `or` and `not` work on `Bool`. For the 64 bits of an `Int` in two's
-complement, `import Bitwise`. [Shifts](library/Bitwise.md) discard outgoing
-bits; `Bitwise.shift_left(1, ~by = 63)` sets the sign bit without overflow.
+complement, `import Bitwise` and use `Bitwise.band(a, b)`, `Bitwise.bor(a, b)`,
+`Bitwise.bxor(a, b)` or `Bitwise.bnot(a)`.
+
+[Shifts](library/Bitwise.md) discard outgoing bits. For example,
+`Bitwise.shift_left(1, ~by = 63)` sets the sign bit without overflow.
 `shift_right` fills with the sign bit, `shift_right_logical` with zeros.
 
 `Bitwise.rotate_left` and `Bitwise.rotate_right` wrap outgoing bits around

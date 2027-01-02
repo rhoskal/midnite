@@ -149,15 +149,15 @@ fun mul_div_limits() =
     let
         # (high - 1)^2 / (high - 2) is just above high.
         fun above(mode) =
-            Checked.mul_div_int(high - 1, ~times = high - 1, ~over = high - 2, ~mode)
+            Checked.mul_div_int(high - 1, high - 1, ~over = high - 2, ~mode)
 
         # -high^2 / (high - 1) is just below low.
         fun below(mode) =
-            Checked.mul_div_int(high, ~times = -high, ~over = high - 1, ~mode)
+            Checked.mul_div_int(high, -high, ~over = high - 1, ~mode)
     in
-    [ Checked.mul_div_int(low, ~times = low, ~over = low, ~mode = Dec.Truncate)
-    , Checked.mul_div_int(low, ~times = low, ~over = 0, ~mode = Dec.Floor)
-    , Checked.mul_div_int(low, ~times = -1, ~over = 1, ~mode = Dec.Truncate)
+    [ Checked.mul_div_int(low, low, ~over = low, ~mode = Dec.Truncate)
+    , Checked.mul_div_int(low, low, ~over = 0, ~mode = Dec.Floor)
+    , Checked.mul_div_int(low, -1, ~over = 1, ~mode = Dec.Truncate)
     , above(Dec.TiesToEven)
     , above(Dec.Ceiling)
     , below(Dec.TiesToEven)

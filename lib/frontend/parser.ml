@@ -1023,8 +1023,8 @@ and parse_infix ?piped parser (left : Ast.expr) min_power ~after_comparison =
   | LowerIdent "xor" when not (starts_a_declaration parser "xor") ->
       Diagnostics.fail tok.location
         ~hint:
-          "write `a /= b` for two Bools, or `Bitwise.bxor(a, ~mask = b)` for \
-           two Ints after `import Bitwise`"
+          "write `a /= b` for two Bools, or `Bitwise.bxor(a, b)` for two Ints \
+           after `import Bitwise`"
         "`xor` is not an operator in Midnite"
   | Bar when not parser.bar_is_read ->
       (* [numbers | List.map(f)], as a shell pipes, and [a | b] for [or]. *)

@@ -565,7 +565,7 @@ fun render(value : Value, ~line : String, ~step : String) : String =
             in
             quote(key) <> colon <> child(item)
 
-        fun block(open, parts, close) =
+        fun block(parts, ~open, ~close) =
             if List.empty?(parts) then
                 open <> close
             else
@@ -580,8 +580,14 @@ fun render(value : Value, ~line : String, ~step : String) : String =
     | Boolean(False) -> "false"
     | Number(numeral) -> spelling(numeral)
     | Text(text) -> quote(text)
-    | Array(items) -> block("[", List.map(items, child), "]")
-    | Object(entries) -> block("{", List.map(entries, field), "}")
+    | Array(items) ->
+        items
+        |> List.map(child)
+        |> block(~open = "[", ~close = "]")
+    | Object(entries) ->
+        entries
+        |> List.map(field)
+        |> block(~open = "{", ~close = "}")
     end
 
 
