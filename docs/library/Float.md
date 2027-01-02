@@ -9,8 +9,9 @@ trigonometric functions, `exp` and logarithms can vary by platform.
 `Float.to_int` and `Float.to_dec` return `None` if the value cannot be
 preserved. For `round`, `floor`, `ceiling` and `truncate`, a result
 that isn't a finite number in the `Int` range is a runtime failure.
+Use `Float.round_to_int` to get `None` instead.
 
-**29 stable** · Since 0.1.0
+**30 stable** · Since 0.1.0
 
 - `abs`: The magnitude of `x`.
 - `acos`: The inverse cosine, from zero to pi.
@@ -34,6 +35,7 @@ that isn't a finite number in the `Int` range is a runtime failure.
 - `pi`: The nearest `Float` to the ratio of a circle's circumference to its diameter.
 - `power`: Raise `base` to a `Float` exponent.
 - `round`: Round to the nearest `Int`, with halves away from zero.
+- `round_to_int`: Round `x` to an `Int`, or return `None` if the result doesn't fit.
 - `sin`: The sine of an angle in radians.
 - `sqrt`: The square root, keeping the sign of zero.
 - `tan`: The tangent of an angle in radians.
@@ -444,6 +446,28 @@ Float.round(-2.5f64) == -3
 
 **Stable** · Since 0.1.0
 
+## `round_to_int`
+
+```midnite
+fun round_to_int(x : Float, ~mode : Dec.Rounding) : Option<Int>
+```
+
+Round `x` to an `Int`, or return `None` if the result doesn't fit.
+
+Round the stored binary value using `mode`. `Dec.TiesAwayFromZero`
+gives the same answers as `Float.round`. An infinity or `NaN` gives
+`None` in every mode.
+
+**Example**
+
+```midnite
+Float.round_to_int(-2.5f64, ~mode = Dec.TiesToEven) == Some(-2)
+Float.round_to_int(-2.5f64, ~mode = Dec.Floor) == Some(-3)
+Float.round_to_int(Float.infinity, ~mode = Dec.Truncate) == None
+```
+
+**Stable** · Since 0.1.0
+
 ## `sin`
 
 ```midnite
@@ -526,7 +550,8 @@ fun to_int(x : Float) : Option<Int>
 The same number as an `Int`, if it fits exactly.
 
 A fraction, an infinity, `NaN` or a number outside the `Int` range
-gives `None`. Both zeros give `Some(0)`.
+gives `None`. Both zeros give `Some(0)`. To allow rounding, use
+`Float.round_to_int`.
 
 **Example**
 

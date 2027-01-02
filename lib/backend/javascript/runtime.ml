@@ -17,7 +17,8 @@ type helper =
   | Float_to_string
   | Dec_scale
   | Dec_check
-  | Dec_ratio
+  | Round_ratio
+  | Int_mul_div
   | Dec_multiply
   | Dec_divide
   | Dec_power
@@ -88,7 +89,7 @@ let all =
     In_range; Panic; Arithmetic_value; Int_check; Checked; Div; Mod; Power; Pow;
     Float_power; Shift_count;
     To_int; Round; Float_to_int; Float_to_dec; Float_to_string;
-    Dec_scale; Dec_check; Dec_ratio; Dec_multiply; Dec_divide; Dec_power;
+    Dec_scale; Dec_check; Round_ratio; Int_mul_div; Dec_multiply; Dec_divide; Dec_power;
     Dec_round; Dec_format; Arithmetic_result; Dec_to_int; Dec_to_string; Read_dec;
     Equal_scalar; Equal_bytes; Equal_list; Equal_tail;
     Empty; Cons; List; Append; Bytes;
@@ -122,7 +123,8 @@ let name helper =
   | Float_to_string -> "$float_to_string"
   | Dec_scale -> "$dec_scale"
   | Dec_check -> "$dec_check"
-  | Dec_ratio -> "$dec_ratio"
+  | Round_ratio -> "$round_ratio"
+  | Int_mul_div -> "$int_mul_div"
   | Dec_multiply -> "$dec_multiply"
   | Dec_divide -> "$dec_divide"
   | Dec_power -> "$dec_power"
@@ -197,13 +199,15 @@ let requires helper =
   | Div -> [ Int_check ]
   | Pow -> [ Int_check; Power ]
   | Round -> [ To_int ]
-  | Dec_ratio | Read_dec | Float_to_dec -> [ Dec_check ]
-  | Dec_multiply | Dec_divide -> [ Dec_scale; Dec_ratio ]
+  | Read_dec | Float_to_dec -> [ Dec_check ]
+  | Int_mul_div -> [ Round_ratio; Int_check ]
+  | Dec_multiply | Dec_divide -> [ Dec_scale; Round_ratio; Dec_check ]
   | Dec_power -> [ Dec_scale; Dec_multiply; Dec_divide; Power ]
-  | Dec_round -> [ Dec_ratio; Dec_check ]
+  | Dec_round -> [ Round_ratio; Dec_check ]
   | Dec_format -> [ Dec_round; Dec_to_string ]
   | Dec_to_int -> [ Dec_scale; In_range ]
-  | Dec_scale | Dec_check | Arithmetic_result | Dec_to_string -> []
+  | Dec_scale | Dec_check | Round_ratio | Arithmetic_result | Dec_to_string ->
+      []
   | List -> [ Empty; Cons ]
   | Append -> [ Cons ]
   | Show -> [ Float_to_string; Dec_to_string ]
@@ -496,10 +500,10 @@ function $dec_check(n) {
   return { error: "Overflow", message: "decimal overflow" };
 }
 |}
-  | Dec_ratio ->
-      (* Form the full numerator before rounding. Take magnitudes in the
-         wider representation: even the smallest Dec can be negated here. *)
-      {|function $dec_ratio(n, d, mode = "TiesToEven") {
+  | Round_ratio ->
+      (* Take magnitudes in the wider representation and check the signed
+         result only after rounding, whether it's an Int or a count of ticks. *)
+      {|function $round_ratio(n, d, check, mode = "TiesToEven") {
   if (d === 0n) return { error: "DivisionByZero", message: "division by zero" };
   const negative = (n < 0n) !== (d < 0n);
   if (n < 0n) n = -n;
@@ -514,17 +518,22 @@ function $dec_check(n) {
     const twice = r * 2n;
     if (twice > d || (twice === d && (mode === "TiesAwayFromZero" || q % 2n !== 0n))) q++;
   }
-  return $dec_check(negative ? -q : q);
+  return check(negative ? -q : q);
+}
+|}
+  | Int_mul_div ->
+      {|function $int_mul_div(n, times, over, mode) {
+  return $round_ratio(n * times, over, $int_check, mode.$);
 }
 |}
   | Dec_multiply ->
       {|function $dec_multiply(a, b) {
-  return $dec_ratio(a * b, $dec_scale);
+  return $round_ratio(a * b, $dec_scale, $dec_check);
 }
 |}
   | Dec_divide ->
       {|function $dec_divide(a, b) {
-  return $dec_ratio(a * $dec_scale, b);
+  return $round_ratio(a * $dec_scale, b, $dec_check);
 }
 |}
   | Dec_power ->
@@ -545,7 +554,7 @@ function $dec_check(n) {
     return { error: "InvalidPlaces", message: "decimal places must be between 0 and 18" };
   }
   const step = 10n ** (18n - places);
-  const count = $dec_ratio(n, step, mode.$);
+  const count = $round_ratio(n, step, $dec_check, mode.$);
   return $dec_check(count * step);
 }
 |}

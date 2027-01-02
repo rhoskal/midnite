@@ -58,9 +58,12 @@ type helper =
           point or an exponent. *)
   | Dec_scale  (** Ticks in one whole unit. *)
   | Dec_check  (** A count of ticks if it fits a Dec, otherwise [Overflow]. *)
-  | Dec_ratio
-      (** Round an integer ratio once to whole ticks, then check the range.
+  | Round_ratio
+      (** Round an integer ratio once, then apply the supplied range check.
           Defaults to nearest with ties to even. *)
+  | Int_mul_div
+      (** Divide the full product of two [Int]s, checking only the rounded
+          quotient. *)
   | Dec_multiply  (** Full product rescaled once. *)
   | Dec_divide  (** Scaled quotient, or [DivisionByZero] for a zero divisor. *)
   | Dec_power  (** Checked repeated squaring from the low bit. *)

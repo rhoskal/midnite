@@ -2,6 +2,8 @@ module Library.IntTest exposing
     ( common_factors
     , magnitudes
     , parity
+    , proportions
+    , single_rounding
     )
 
 import Support.Table as Table
@@ -29,6 +31,36 @@ fun parity() =
 fun magnitudes() =
     List.map([low + 1, -42, 0, high], Int.abs)
     |> Test.equal(~expected = [high, 42, 0, high])
+
+
+fun proportions() =
+    let
+        modes =
+            [Dec.TiesToEven, Dec.TiesAwayFromZero, Dec.Floor, Dec.Ceiling, Dec.Truncate]
+
+        fun shares(n) =
+            List.map(modes, fn (mode) -> Int.mul_div(n, ~times = 3, ~over = -4, ~mode))
+    in
+    Table.examples(
+        [ Pair(-6, [4, 5, 4, 5, 4])
+        , Pair(2, [-2, -2, -2, -1, -1])
+        , Pair(6, [-4, -5, -5, -4, -4])
+        , Pair(-1, [1, 1, 0, 1, 0])
+        , Pair(1, [-1, -1, -1, 0, 0])
+        , Pair(4, [-3, -3, -3, -3, -3])
+        ],
+        shares
+    )
+
+
+# The two fractions straddle a half. Both would round to 0.5 as a Dec.
+fun single_rounding() =
+    let
+        fun share(n) =
+            Int.mul_div(n, ~times = 1, ~over = high, ~mode = Dec.TiesToEven)
+    in
+    List.map([high div 2, high div 2 + 1], share)
+    |> Test.equal(~expected = [0, 1])
 
 
 fun common_factors() =

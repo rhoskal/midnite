@@ -102,6 +102,7 @@ let calls : (string * (Runtime.t * Location.t -> Js.expr list -> Js.expr)) list
     ("Bitwise.shift_right", shift (fun n by -> Js.Binary (ShiftRight, n, by)));
     ( "Bitwise.shift_right_logical",
       shift (fun n by -> signed (Js.Binary (ShiftRight, unsigned n, by))) );
+    ("Int.mul_div", value (runtime Int_mul_div));
     ( "Int.to_dec",
       fun context -> function
         | [ n ] -> Js.Binary (Multiply, n, helper context Runtime.Dec_scale)
@@ -127,6 +128,7 @@ let calls : (string * (Runtime.t * Location.t -> Js.expr list -> Js.expr)) list
     ("Checked.subtract_int", result (binary Int_check Subtract));
     ("Checked.negate_int", result (negate Int_check));
     ("Checked.multiply_int", result (binary Int_check Multiply));
+    ("Checked.mul_div_int", result (runtime Int_mul_div));
     ("Checked.divide_int", result (runtime Div));
     ("Checked.remainder_int", result (runtime Mod));
     ("Checked.power_int", result (runtime Pow));

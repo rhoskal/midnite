@@ -140,8 +140,8 @@ let test_library_comes_first () =
   check (list string) "files"
     [
       "midnite/Option.nite=Option";
-      "midnite/Int.nite=Int";
       "midnite/Dec.nite=Dec";
+      "midnite/Int.nite=Int";
       "midnite/Float.nite=Float";
       "midnite/Char.nite=Char";
       "midnite/Function.nite=Function";
@@ -240,8 +240,9 @@ let test_library_files_import_what_they_say () =
                 "Result (Result(..))";
               ]
           | Some "String" -> [ "Char"; "List"; "Option (Option(..))" ]
-          | Some ("Int" | "Dec" | "Float" | "Order" | "Bytes") ->
-              [ "Option (Option(..))" ]
+          | Some "Int" -> [ "Dec"; "Option (Option(..))" ]
+          | Some "Float" -> [ "Dec"; "Int"; "Option (Option(..))" ]
+          | Some ("Dec" | "Order" | "Bytes") -> [ "Option (Option(..))" ]
           | _ -> [])
           (imports_of file.path files))
     files
@@ -322,7 +323,7 @@ let test_library_declares_foreign_functions () =
       file.program.foreign
   in
   check (list string) "Int"
-    [ "to_dec"; "to_float"; "to_string"; "as_char" ]
+    [ "mul_div"; "to_dec"; "to_float"; "to_string"; "as_char" ]
     (foreign "Int");
   check (list string) "Dec"
     [ "round"; "whole"; "to_float"; "to_string"; "format" ]
