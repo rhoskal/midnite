@@ -14,7 +14,7 @@ A failure in an argument is not caught by the call.
  in Checked.add_dec(items, 4.0)) == Ok(63.97)
 ```
 
-**23 stable** · Since 0.1.0
+**24 stable** · Since 0.1.0
 
 - `Error`: Why a checked arithmetic operation failed.
 - `abs_dec`: The magnitude of `n`, or `Err(Overflow)` for the smallest `Dec`.
@@ -26,6 +26,7 @@ A failure in an argument is not caught by the call.
 - `format_dec`: Write `n` with a fixed number of decimal places, as in `Dec.format`.
 - `gcd_int`: The nonnegative greatest common divisor, or `Err(Overflow)`.
 - `lcm_int`: The nonnegative least common multiple, or `Err(Overflow)`.
+- `mul_div_dec`: Round `n * times / over` once, as in `Dec.mul_div`.
 - `mul_div_int`: Divide the exact product of `n` and `times` by `over`, as in `Int.mul_div`.
 - `multiply_dec`: Multiply, rounding once to 18 decimal places, nearest with ties to even.
 - `multiply_int`: The integer product, or `Err(Overflow)` if it doesn't fit.
@@ -228,6 +229,30 @@ A zero on either side gives zero.
 ```midnite
 Checked.lcm_int(9223372036854775807, 2) == Err(Checked.Overflow)
 Checked.lcm_int(-6, 8) == Ok(24)
+```
+
+**Stable** · Since 0.1.0
+
+## `mul_div_dec`
+
+```midnite
+fun mul_div_dec(n : Dec, ~times : Dec, ~over : Dec, ~places : Int, ~mode : Dec.Rounding) : Result<Dec, Error>
+```
+
+Round `n * times / over` once, as in `Dec.mul_div`.
+
+If `places` is outside `0` through `18`, return `Err(InvalidPlaces)`.
+Otherwise a zero divisor gives `Err(DivisionByZero)` and a rounded
+result outside the `Dec` range gives `Err(Overflow)`. The product
+itself need not fit.
+
+**Example**
+
+```midnite
+Checked.mul_div_dec(1.0e20, ~times = 3, ~over = 4, ~places = 2, ~mode = Dec.TiesToEven)
+  == Ok(7.5e19)
+Checked.mul_div_dec(10, ~times = 3, ~over = 0, ~places = 2, ~mode = Dec.TiesToEven)
+  == Err(Checked.DivisionByZero)
 ```
 
 **Stable** · Since 0.1.0

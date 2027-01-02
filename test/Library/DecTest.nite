@@ -11,10 +11,12 @@ module Library.DecTest exposing
     , invoice
     , magnitudes
     , monthly_interest
+    , mul_div_limits
     , overflow_is_local
     , posting
     , power_order
     , rounding_modes
+    , single_rounding
     , thirds
     , to_float
     )
@@ -251,6 +253,55 @@ fun posting() =
         , cents(0.500000000000000001 * 0.01)
         ],
         ~expected = [2.58, 2.57, 0.50, 0.00]
+    )
+
+
+fun single_rounding() =
+    let
+        fun cents(n, times, over) =
+            Pair(
+                Dec.round(n * times / over, ~places = 2, ~mode = Dec.TiesToEven),
+                Dec.mul_div(n, ~times, ~over, ~places = 2, ~mode = Dec.TiesToEven)
+            )
+    in
+    [ cents(3.00000001, 2.99999999, 600)
+    , cents(1.010000000000000001, 1, 2)
+    , cents(0.500000000000000001, 0.01, 1)
+    , cents(1.0e-10, 1.0e-10, 1.0e-18)
+    ]
+    |> Test.equal(
+        ~expected =
+            [Pair(0.02, 0.01), Pair(0.50, 0.51), Pair(0.00, 0.01), Pair(0.00, 0.01)]
+    )
+
+
+fun mul_div_limits() =
+    let
+        smallest = -170141183460469231731.687303715884105728
+        largest = 170141183460469231731.687303715884105727
+        scale = Checked.mul_div_dec
+    in
+    [ scale(smallest, smallest, smallest, 18, Dec.TiesToEven)
+    , scale(1.0e-18, 1, -2, 18, Dec.TiesAwayFromZero)
+    # The exact quotient is one tick too large, but its whole part fits.
+    , scale(smallest, -1, 1, 0, Dec.Truncate)
+    , scale(smallest, -1, 1, 18, Dec.Truncate)
+    , scale(largest, 2, 2, 17, Dec.Ceiling)
+    , scale(largest, largest, 0, 2, Dec.Floor)
+    , scale(1, 1, 0, -1, Dec.Floor)
+    , scale(1, 1, 1, 19, Dec.Floor)
+    ]
+    |> Test.equal(
+        ~expected =
+            [ Ok(smallest)
+            , Ok(-1.0e-18)
+            , Ok(170141183460469231731.0)
+            , Err(Checked.Overflow)
+            , Err(Checked.Overflow)
+            , Err(Checked.DivisionByZero)
+            , Err(Checked.InvalidPlaces)
+            , Err(Checked.InvalidPlaces)
+            ]
     )
 
 

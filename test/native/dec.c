@@ -20,49 +20,64 @@ static magnitude size(dec n) {
     return n < 0 ? -(magnitude)n : (magnitude)n;
 }
 
-// Round a*b/d once. Accumulate the quotient and remainder of the product
+typedef enum { EVEN, AWAY, DOWN, UP, TRUNCATE } rounding;
+
+// Round a*b/d to a multiple of step. Accumulate the quotient and remainder
 // one bit of b at a time. Two remainders fit in 128 unsigned bits, even
-// with the most negative Dec as divisor. A prefix quotient already too
-// large cannot get smaller by appending more bits.
-static result ratio(dec a, dec b, dec d, bool ties_away) {
+// with the most negative Dec as divisor.
+static result ratio(dec a, dec b, dec d, magnitude step, rounding mode) {
     if (!d) return zero_divisor;
-    int negative = (a < 0) ^ (b < 0) ^ (d < 0);
+    bool negative = (a < 0) ^ (b < 0) ^ (d < 0);
     magnitude limit = negative ? sign_bit : sign_bit - 1;
+    // The unrounded quotient can exceed the limit by less than a step.
+    // A larger prefix cannot get back in range by appending more bits.
+    magnitude bound = limit + step - 1;
     magnitude x = size(a), y = size(b), z = size(d);
     magnitude whole = x / z, part = x % z;
     magnitude q = 0, r = 0;
     for (magnitude bit = sign_bit; bit; bit >>= 1) {
-        if (q > limit / 2) return overflow;
+        if (q > bound / 2) return overflow;
         q *= 2;
         r *= 2;
         if (r >= z) { q++; r -= z; }
         if (y & bit) {
-            if (whole > limit || q > limit - whole) return overflow;
+            if (whole > bound || q > bound - whole) return overflow;
             q += whole;
             r += part;
             if (r >= z) { q++; r -= z; }
         }
     }
-    if (r > z - r || (r == z - r && (ties_away || (q & 1)))) q++;
-    if (q > limit) return overflow;
+    // Discarded ticks are tail + r/z. Every step above one is even, so
+    // the sub-tick remainder can break a tie but cannot cross a whole tick.
+    magnitude tail = q % step;
+    q /= step;
+    if (mode == EVEN || mode == AWAY) {
+        magnitude twice = step == 1 ? 2 * r : 2 * tail + (r != 0);
+        magnitude full = step == 1 ? z : step;
+        if (twice > full || (twice == full && (mode == AWAY || (q & 1)))) q++;
+    } else if ((tail || r) && (negative ? mode == DOWN : mode == UP)) {
+        q++;
+    }
+    if (q > limit / step) return overflow;
+    q *= step;
     if (q == sign_bit) return ok(-(dec)(sign_bit - 1) - 1);
     return ok(negative ? -(dec)q : (dec)q);
 }
 
 static result power(dec base, dec exponent) {
     if (exponent < 0) {
-        result inverse = ratio(unit, unit, base, false);
+        result inverse = ratio(unit, unit, base, 1, EVEN);
         if (inverse.error) return inverse;
         base = inverse.value;
     }
     result answer = ok(unit);
     for (magnitude e = size(exponent); e; e >>= 1) {
         if (e & 1) {
-            answer = ratio(answer.value, base, unit, false);
+            answer = ratio(answer.value, base, unit, 1, EVEN);
             if (answer.error) return answer;
         }
         if (e > 1) {
-            result square = ratio(base, base, unit, false);
+            result square = ratio(base, base, unit, 1, EVEN);
             if (square.error) return square;
             base = square.value;
         }
@@ -70,31 +85,28 @@ static result power(dec base, dec exponent) {
     return answer;
 }
 
+static result at_places(const char *op, dec a, dec b, dec d, dec places) {
+    if (places < 0 || places > 18) return (result){0, "InvalidPlaces"};
+    magnitude step = unit;
+    while (places-- > 0) step /= 10;
+    rounding mode;
+    if (!strcmp(op, "floor")) mode = DOWN;
+    else if (!strcmp(op, "ceiling")) mode = UP;
+    else if (!strcmp(op, "truncate")) mode = TRUNCATE;
+    else if (!strcmp(op, "round_away")) mode = AWAY;
+    else { assert(!strcmp(op, "round")); mode = EVEN; }
+    return ratio(a, b, d, step, mode);
+}
+
 static result calculate(const char *op, dec a, dec b) {
     dec n;
     if (!strcmp(op, "add")) return __builtin_add_overflow(a, b, &n) ? overflow : ok(n);
     if (!strcmp(op, "subtract")) return __builtin_sub_overflow(a, b, &n) ? overflow : ok(n);
     if (!strcmp(op, "negate")) return __builtin_sub_overflow(0, a, &n) ? overflow : ok(n);
-    if (!strcmp(op, "multiply")) return ratio(a, b, unit, false);
-    if (!strcmp(op, "divide")) return ratio(a, unit, b, false);
+    if (!strcmp(op, "multiply")) return ratio(a, b, unit, 1, EVEN);
+    if (!strcmp(op, "divide")) return ratio(a, unit, b, 1, EVEN);
     if (!strcmp(op, "power")) return power(a, b);
-    if (b < 0 || b > 18) return (result){0, "InvalidPlaces"};
-    dec step = unit;
-    while (b-- > 0) step /= 10;
-    dec remainder = a % step, truncated = a - remainder;
-    if (!strcmp(op, "truncate")) return ok(truncated);
-    if (!strcmp(op, "floor")) {
-        if (remainder >= 0) return ok(truncated);
-        return __builtin_sub_overflow(truncated, step, &n) ? overflow : ok(n);
-    }
-    if (!strcmp(op, "ceiling")) {
-        if (remainder <= 0) return ok(truncated);
-        return __builtin_add_overflow(truncated, step, &n) ? overflow : ok(n);
-    }
-    bool ties_away = !strcmp(op, "round_away");
-    assert(ties_away || !strcmp(op, "round"));
-    result rounded = ratio(a, 1, step, ties_away);
-    return __builtin_mul_overflow(rounded.value, step, &n) ? overflow : ok(n);
+    return at_places(op, a, 1, 1, b);
 }
 
 // All operands supplied by the test driver are in range. Accumulate with
@@ -113,7 +125,15 @@ static dec read_ticks(const char *s) {
 int main(void) {
     char op[16], a[41], b[41];
     while (scanf("%15s %40s %40s", op, a, b) == 3) {
-        result answer = calculate(op, read_ticks(a), read_ticks(b));
+        result answer;
+        if (!strcmp(op, "mul_div")) {
+            char over[41], places[41], mode[16];
+            if (scanf("%40s %40s %15s", over, places, mode) != 3) return 1;
+            answer = at_places(mode, read_ticks(a), read_ticks(b),
+                               read_ticks(over), read_ticks(places));
+        } else {
+            answer = calculate(op, read_ticks(a), read_ticks(b));
+        }
         if (answer.error) {
             puts(answer.error);
         } else {

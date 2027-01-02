@@ -22,6 +22,7 @@ module Checked exposing
     , format_dec
     , gcd_int
     , lcm_int
+    , mul_div_dec
     , mul_div_int
     , multiply_dec
     , multiply_int
@@ -171,6 +172,31 @@ foreign fun multiply_dec(left : Dec, right : Dec) : Result<Dec, Error>
 ## @stability stable
 ## @since 0.1.0
 foreign fun divide_dec(left : Dec, right : Dec) : Result<Dec, Error>
+
+
+## Round `n * times / over` once, as in `Dec.mul_div`.
+##
+## If `places` is outside `0` through `18`, return `Err(InvalidPlaces)`.
+## Otherwise a zero divisor gives `Err(DivisionByZero)` and a rounded
+## result outside the `Dec` range gives `Err(Overflow)`. The product
+## itself need not fit.
+##
+## ```
+## Checked.mul_div_dec(1.0e20, ~times = 3, ~over = 4, ~places = 2, ~mode = Dec.TiesToEven)
+##   == Ok(7.5e19)
+## Checked.mul_div_dec(10, ~times = 3, ~over = 0, ~places = 2, ~mode = Dec.TiesToEven)
+##   == Err(Checked.DivisionByZero)
+## ```
+##
+## @stability stable
+## @since 0.1.0
+foreign fun mul_div_dec(
+    n : Dec,
+    ~times : Dec,
+    ~over : Dec,
+    ~places : Int,
+    ~mode : Dec.Rounding
+) : Result<Dec, Error>
 
 
 ## Raise a decimal `base` to an integer power.

@@ -452,15 +452,24 @@ towards zero.
 but the multiplication rounds it to `0.005`. Rounding that to cents with
 `Dec.TiesToEven` gives `0.00`, not `0.01`.
 
+To round `n * times / over` just once, use [`Dec.mul_div`](library/Dec.md#mul_div).
+It rounds the exact quotient directly to the requested number of places.
+Only the final result must fit. For the product above,
+`Dec.mul_div(0.500000000000000001, ~times = 0.01, ~over = 1, ~places = 2,
+~mode = Dec.TiesToEven)` gives `0.01`. Use `~times = 1` for a division
+alone. Any rounding in the arguments has already happened.
+
 For text with a fixed number of places, use [`Dec.format`](library/Dec.md#format).
 It rounds like `Dec.round` but keeps trailing zeros:
 `Dec.format(19.9, ~places = 2, ~mode = Dec.TiesToEven)` gives `"19.90"`.
-With zero places it omits the point. Both functions accept `0` through `18`
-places and require the rounded value to fit in a `Dec`.
+With zero places it omits the point. All three functions accept `0` through
+`18` places and require the rounded value to fit in a `Dec`.
 
 To handle failures as a `Result`, `import Checked`.
 [`Checked.format_dec`](library/Checked.md#format_dec) and `Checked.round_dec`
 can give `Err(Checked.InvalidPlaces)` or `Err(Checked.Overflow)`.
+[`Checked.mul_div_dec`](library/Checked.md#mul_div_dec) checks the number of
+places first, then the divisor, then the range of the rounded result.
 For overflow or division by zero, use [`Checked.multiply_dec`](library/Checked.md),
 `Checked.divide_dec` and the other `_dec` functions. The suffix chooses
 the type even with whole literals: `Checked.add_dec(1, 2)` gives `Ok(3.0)` and
@@ -2428,8 +2437,10 @@ can't catch them:
 - `Int` or `Dec` overflow, including negating the smallest value;
 - a zero divisor in `div`, `mod` or `Int.mul_div`, or an `Int` base with
   a negative exponent;
-- decimal division by zero, including `0.0` to a negative power;
-- `Dec.round` or `Dec.format` with `places` outside `0` through `18`;
+- decimal division by zero, including `Dec.mul_div` with a zero divisor
+  and `0.0` to a negative power;
+- `Dec.round`, `Dec.mul_div` or `Dec.format` with `places` outside
+  `0` through `18`;
 - a shift count outside `0` through `63`;
 - rounding a non-finite `Float` or rounding a `Float` outside the `Int` range
   with `Float.round`, `Float.floor`, `Float.ceiling` or `Float.truncate`.
@@ -2445,8 +2456,9 @@ A runtime failure normally ends the command after cleanup. During an
 running alongside `serve` still stops the command.
 
 `midnite run` reports the source position of a failing `Int` or `Dec`
-operator, bit shift, rounding function, `Int.mul_div` or `Dec.format` call.
-`midnite build` keeps the same checks but doesn't embed source paths.
+operator, bit shift, rounding function, `Int.mul_div`, `Dec.mul_div` or
+`Dec.format` call. `midnite build` keeps the same checks but doesn't embed
+source paths.
 
 Floating-point arithmetic itself doesn't trap: `1.0f64 / 0` is `Infinity`
 and `0.0f64 / 0` is `NaN`. Request supervision covers only the failures

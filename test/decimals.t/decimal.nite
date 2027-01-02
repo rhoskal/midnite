@@ -38,6 +38,9 @@ multiply = Checked.multiply_dec
 divide = Checked.divide_dec
 
 
+mul_div = Checked.mul_div_dec
+
+
 power = Checked.power_dec
 
 
@@ -79,6 +82,9 @@ fun op_multiply(a : Dec, b) =
 
 fun op_divide(a : Dec, b) =
     a / b
+
+
+op_mul_div = Dec.mul_div
 
 
 fun op_power(a : Dec, b) =
