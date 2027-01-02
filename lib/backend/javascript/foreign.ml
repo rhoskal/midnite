@@ -115,12 +115,14 @@ let calls : (string * (Runtime.t * Location.t -> Js.expr list -> Js.expr)) list
         convert "Number" context [ runtime Dec_to_string context arguments ] );
     ("Dec.to_string", runtime Dec_to_string);
     ("Dec.round", value (runtime Dec_round));
+    ("Dec.mul_div", value (runtime Dec_mul_div));
     ("Dec.format", value (runtime Dec_format));
     ("Checked.add_dec", result (binary Dec_check Add));
     ("Checked.subtract_dec", result (binary Dec_check Subtract));
     ("Checked.negate_dec", result (negate Dec_check));
     ("Checked.multiply_dec", result (runtime Dec_multiply));
     ("Checked.divide_dec", result (runtime Dec_divide));
+    ("Checked.mul_div_dec", result (runtime Dec_mul_div));
     ("Checked.power_dec", result (runtime Dec_power));
     ("Checked.round_dec", result (runtime Dec_round));
     ("Checked.format_dec", result (runtime Dec_format));

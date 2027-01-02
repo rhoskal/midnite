@@ -5,8 +5,9 @@ Fixed-point decimal numbers with 18 places after the point.
 A `Dec` is a signed 128-bit count of steps of 0.000000000000000001.
 A point gives an exact decimal literal. Use `Int.to_dec` for an `Int`
 and `String.to_dec` to read digits without passing through a `Float`.
-Multiplication and division round to the nearest step, ties to even.
-Each result must fit. For errors as values, `import Checked`.
+`*` and `/` each round to the nearest step, ties to even. To round
+`a * b / c` just once, use `Dec.mul_div`. Each result must fit.
+For errors as values, `import Checked`.
 
 **Example**
 
@@ -16,11 +17,12 @@ Each result must fit. For errors as values, `import Checked`.
 1.0 / 3 * 3 == 0.999999999999999999
 ```
 
-**7 stable** · Since 0.1.0
+**8 stable** · Since 0.1.0
 
 - `Rounding`: How to choose between neighbouring values when rounding.
 - `abs`: The magnitude of `n`.
 - `format`: Write `n` with exactly `places` digits after the decimal point.
+- `mul_div`: Round `n * times / over` once, directly to `places` decimal places.
 - `round`: Round `n` to `places` digits after the decimal point using `mode`.
 - `to_float`: The nearest `Float`, rounding once, with ties to even.
 - `to_int`: The same value as an `Int`, if it fits exactly.
@@ -40,8 +42,8 @@ type Rounding =
 
 How to choose between neighbouring values when rounding.
 
-`Dec.round`, `Dec.format`, `Int.mul_div` and `Float.round_to_int` use
-the same rules.
+`Dec.round`, `Dec.format`, `Dec.mul_div`, `Int.mul_div` and
+`Float.round_to_int` use the same rules.
 
 `TiesToEven` and `TiesAwayFromZero` choose the nearest value. When
 exactly halfway, choose the neighbour with an even last digit or the
@@ -106,6 +108,36 @@ Dec.format(-2.5, ~places = 0, ~mode = Dec.TiesAwayFromZero) == "-3"
 
 **Stable** · Since 0.1.0
 
+## `mul_div`
+
+```midnite
+fun mul_div(n : Dec, ~times : Dec, ~over : Dec, ~places : Int, ~mode : Rounding) : Dec
+```
+
+Round `n * times / over` once, directly to `places` decimal places.
+
+Keep the exact product and quotient until rounding with `mode`. Only
+the rounded result must fit in a `Dec`. Use `~over = 1` for a product
+or `~times = 1` for a quotient.
+
+A count outside `0` through `18`, a zero divisor or a result that
+overflows is a runtime failure. Use `Checked.mul_div_dec` to handle
+these errors as values.
+
+In the first two examples the exact quotient is just below `0.015`.
+The `/` operator rounds it to `0.015` before `Dec.round` sees it.
+
+**Example**
+
+```midnite
+Dec.round(3.00000001 * 2.99999999 / 600, ~places = 2, ~mode = Dec.TiesToEven) == 0.02
+Dec.mul_div(3.00000001, ~times = 2.99999999, ~over = 600,
+            ~places = 2, ~mode = Dec.TiesToEven) == 0.01
+Dec.mul_div(1.0e20, ~times = 3, ~over = 4, ~places = 18, ~mode = Dec.Floor) == 7.5e19
+```
+
+**Stable** · Since 0.1.0
+
 ## `round`
 
 ```midnite
@@ -115,6 +147,7 @@ fun round(n : Dec, ~places : Int, ~mode : Rounding) : Dec
 Round `n` to `places` digits after the decimal point using `mode`.
 
 This rounds the value you pass in, not the calculation that produced it.
+Use `Dec.mul_div` to round a product or quotient directly to `places`.
 A count outside `0` through `18` or a result that overflows is a
 runtime failure. Use `Checked.round_dec` to handle either error.
 

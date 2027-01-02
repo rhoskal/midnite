@@ -39,13 +39,16 @@ function nearest(n, d, tiesAway = false) {
 
 const inputs = [], answers = [];
 function check(op, a, b, expected) {
+  checkCall(op, [a, b], `${op} ${a} ${b}`, expected);
+}
+
+function checkCall(op, args, input, expected) {
   if (typeof expected === "bigint" && (expected < low || expected > high)) expected = "Overflow";
-  const input = `${op} ${a} ${b}`;
   const result = typeof expected === "bigint"
     ? { $: "Ok", $0: expected }
     : { $: "Err", $0: { $: expected } };
-  assert.deepEqual(dec[op](a, b), result, input);
-  const run = () => dec[`op_${op}`](a, b);
+  assert.deepEqual(dec[op](...args), result, input);
+  const run = () => dec[`op_${op}`](...args);
   if (expected === "Overflow") assert.throws(run, /decimal overflow/, input);
   else if (expected === "DivisionByZero") assert.throws(run, /division by zero/, input);
   else if (expected === "InvalidPlaces") assert.throws(run, /decimal places/, input);
@@ -61,15 +64,39 @@ function arithmetic(a, b) {
   check("divide", a, b, nearest(a * unit, b));
 }
 
+const modes = {
+  round: "TiesToEven", round_away: "TiesAwayFromZero",
+  floor: "Floor", ceiling: "Ceiling", truncate: "Truncate",
+};
+
+// Compare distances to multiples of step, without first rounding n/d to ticks.
+function roundings(n, d, places, test) {
+  const invalidPlaces = places < 0n || places > 18n;
+  if (invalidPlaces || d === 0n) {
+    const error = invalidPlaces ? "InvalidPlaces" : "DivisionByZero";
+    for (const mode of Object.keys(modes)) test(mode, error);
+    return;
+  }
+  if (d < 0n) return roundings(-n, -d, places, test);
+  const step = 10n ** (18n - places), width = d * step;
+  const below = (n >= 0n ? n : n - width + 1n) / width * step;
+  const above = below * d === n ? below : below + step;
+  test("round", nearest(n, width) * step);
+  test("round_away", nearest(n, width, true) * step);
+  test("floor", below);
+  test("ceiling", above);
+  test("truncate", n < 0n ? above : below);
+}
+
 function rounding(a, places) {
-  const step = 10n ** (18n - places);
-  const below = (a >= 0n ? a : a - step + 1n) / step * step;
-  const above = below === a ? a : below + step;
-  check("round", a, places, nearest(a, step) * step);
-  check("round_away", a, places, nearest(a, step, true) * step);
-  check("floor", a, places, below);
-  check("ceiling", a, places, above);
-  check("truncate", a, places, a < 0n ? above : below);
+  roundings(a, 1n, places, (op, expected) => check(op, a, places, expected));
+}
+
+function mulDiv(a, times, over, places) {
+  roundings(a * times, over, places, (mode, expected) => {
+    const input = `mul_div ${a} ${times} ${over} ${places} ${mode}`;
+    checkCall("mul_div", [a, times, over, places, { $: modes[mode] }], input, expected);
+  });
 }
 
 const values = [low, low + 1n, -2n * unit, -unit, -unit / 2n, -3n, -1n, 0n,
@@ -78,16 +105,26 @@ for (const a of values) {
   assert.deepEqual(dec.read(dec.write(a)), { $: "Some", $0: a });
   check("negate", a, 0n, -a);
   for (const b of values) arithmetic(a, b);
-  for (let places = 0n; places <= 18n; places++) rounding(a, places);
+  for (let places = 0n; places <= 18n; places++) {
+    rounding(a, places);
+    mulDiv(a, low, low, places); // Same value, with a full-width product and divisor.
+  }
   check("power", a, 0n, unit);
   check("power", a, 1n, a); // No unused final square.
   check("power", a, -1n, nearest(unit * unit, a));
 }
 
 for (const places of [-(2n ** 63n), -1n, 19n, 2n ** 63n - 1n]) {
-  for (const mode of ["round", "round_away", "floor", "ceiling", "truncate"]) {
-    check(mode, unit, places, "InvalidPlaces");
-  }
+  rounding(unit, places);
+  mulDiv(high, low, 0n, places); // Invalid places take precedence.
+}
+
+mulDiv(3000000010000000000n, 2999999990000000000n, 600n * unit, 2n);
+mulDiv(low, low, 0n, 18n);
+mulDiv(low, -unit, unit, 0n); // Truncation brings an oversized quotient back into range.
+mulDiv(high - 1n, high - 1n, high - 2n, 18n); // Just above the largest Dec.
+for (const offset of [-1n, 0n, 1n]) {
+  mulDiv(1010000000000000000n + offset, unit, -2n * unit, 2n);
 }
 
 // Reproducible operands across the full range. Vary their widths too:
@@ -109,6 +146,9 @@ for (let i = 0; i < 1024; i++) {
   assert.deepEqual(dec.read(dec.write(a)), { $: "Some", $0: a });
   arithmetic(a, b);
   rounding(a, BigInt(word() % 19));
+}
+for (let i = 0; i < 1024; i++) {
+  mulDiv(ticks(), ticks(), ticks(), BigInt(word() % 19));
 }
 
 // Golden results from exact fractions rounded at each step, not from the

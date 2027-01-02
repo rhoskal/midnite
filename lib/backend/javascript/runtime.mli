@@ -67,7 +67,11 @@ type helper =
   | Dec_multiply  (** Full product rescaled once. *)
   | Dec_divide  (** Scaled quotient, or [DivisionByZero] for a zero divisor. *)
   | Dec_power  (** Checked repeated squaring from the low bit. *)
-  | Dec_round  (** Round to the given number of decimal places and mode. *)
+  | Dec_round
+      (** Round a count or ratio of ticks to the requested number of places,
+          then check the range. *)
+  | Dec_mul_div
+      (** Divide the full product and round once at the requested precision. *)
   | Dec_format
       (** Round as in [Dec_round] and write exactly that many places. *)
   | Arithmetic_result

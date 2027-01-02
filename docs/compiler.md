@@ -351,6 +351,12 @@ changes. The same applies to generated provider names.
   `Int.mul_div` is one operation: keep the full signed 128-bit product
   and check only the rounded quotient.
   See [integer limits](../test/cli.t/integer_limits.mjs).
+- For [`Dec.mul_div`](library/Dec.md#mul_div), let `a`, `b` and `d` be the
+  three signed tick counts and `s = 10^(18 - places)` the rounding step.
+  Round `a * b / (d * s)` to a whole number of steps `k`, then check that
+  `k * s` fits in a `Dec`. The [fixed-width reference](../test/native/dec.c)
+  keeps the remainder of `a * b / d` to distinguish exact ties from
+  near misses without forming `d * s`.
 - Use binary64 for `Float`. That alone doesn't specify how to round a
   [power](#rounding-a-power) or print a number. An ordering tie doesn't
   imply [structural equality](language.md#comparing), even for two

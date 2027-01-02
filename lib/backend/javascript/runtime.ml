@@ -23,6 +23,7 @@ type helper =
   | Dec_divide
   | Dec_power
   | Dec_round
+  | Dec_mul_div
   | Dec_format
   | Arithmetic_result
   | Dec_to_int
@@ -90,7 +91,7 @@ let all =
     Float_power; Shift_count;
     To_int; Round; Float_to_int; Float_to_dec; Float_to_string;
     Dec_scale; Dec_check; Round_ratio; Int_mul_div; Dec_multiply; Dec_divide; Dec_power;
-    Dec_round; Dec_format; Arithmetic_result; Dec_to_int; Dec_to_string; Read_dec;
+    Dec_round; Dec_mul_div; Dec_format; Arithmetic_result; Dec_to_int; Dec_to_string; Read_dec;
     Equal_scalar; Equal_bytes; Equal_list; Equal_tail;
     Empty; Cons; List; Append; Bytes;
     Length; Offset; Show; Difference; Take; Drop; Split; Unescape; Space; Trim_start; Trim_end;
@@ -129,6 +130,7 @@ let name helper =
   | Dec_divide -> "$dec_divide"
   | Dec_power -> "$dec_power"
   | Dec_round -> "$dec_round"
+  | Dec_mul_div -> "$dec_mul_div"
   | Dec_format -> "$dec_format"
   | Arithmetic_result -> "$arithmetic_result"
   | Dec_to_int -> "$dec_to_int"
@@ -204,6 +206,7 @@ let requires helper =
   | Dec_multiply | Dec_divide -> [ Dec_scale; Round_ratio; Dec_check ]
   | Dec_power -> [ Dec_scale; Dec_multiply; Dec_divide; Power ]
   | Dec_round -> [ Round_ratio; Dec_check ]
+  | Dec_mul_div -> [ Dec_round ]
   | Dec_format -> [ Dec_round; Dec_to_string ]
   | Dec_to_int -> [ Dec_scale; In_range ]
   | Dec_scale | Dec_check | Round_ratio | Arithmetic_result | Dec_to_string ->
@@ -547,15 +550,21 @@ function $dec_check(n) {
 }
 |}
   | Dec_round ->
-      (* The number of steps always fits. Rounding outwards to a multiple
-         of the step can cross either endpoint. *)
-      {|function $dec_round(n, places, mode) {
+      (* Round n/d ticks directly to a multiple of step. Checking the range
+         before rescaling would miss overflow from rounding outwards. *)
+      {|function $dec_round(n, places, mode, d = 1n) {
   if (places < 0n || places > 18n) {
     return { error: "InvalidPlaces", message: "decimal places must be between 0 and 18" };
   }
   const step = 10n ** (18n - places);
-  const count = $round_ratio(n, step, $dec_check, mode.$);
-  return $dec_check(count * step);
+  return $round_ratio(n, d * step, count => $dec_check(count * step), mode.$);
+}
+|}
+  | Dec_mul_div ->
+      (* All three arguments have the same scale: the exact answer in ticks
+         is n * times / over, with no intermediate division by the scale. *)
+      {|function $dec_mul_div(n, times, over, places, mode) {
+  return $dec_round(n * times, places, mode, over);
 }
 |}
   | Dec_format ->
