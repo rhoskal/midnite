@@ -1766,32 +1766,21 @@ let inferred_names () =
   check bool "skip unavailable letters once" true
     (!probes < 2 * List.length variables)
 
-(* Check every subset of the patterns on Both<Bool, Option<Bool>> against
-   the six values, independently of how the checker chooses columns. *)
-let coverage_by_enumeration () =
+(* Check every subset of the patterns against representative values,
+   independently of how the checker chooses columns. *)
+let check_coverage_subsets ~values ~patterns =
   let open Coverage in
   let siblings = function
     | "Both" -> [ ("Both", 2) ]
+    | "T" -> [ ("T", 3) ]
     | "True" | "False" -> [ ("True", 0); ("False", 0) ]
     | "Some" | "None" -> [ ("Some", 1); ("None", 0) ]
     | name -> fail name
   in
-  let bools = [ Constructed ("True", []); Constructed ("False", []) ] in
-  let options items =
-    Constructed ("None", [])
-    :: List.map (fun p -> Constructed ("Some", [ p ])) items
-  in
-  let pairs left right =
-    List.concat_map
-      (fun x -> List.map (fun y -> Constructed ("Both", [ x; y ])) right)
-      left
-  in
-  let values = pairs bools (options bools) in
-  let fields = Anything :: bools in
-  let patterns = Anything :: pairs fields (Anything :: options fields) in
   let rec matches pattern value =
     match (pattern, value) with
     | Anything, _ -> true
+    | Number n, Number m -> n = m
     | Constructed (a, ps), Constructed (b, vs) ->
         a = b && List.for_all2 matches ps vs
     | _ -> false
@@ -1825,6 +1814,46 @@ let coverage_by_enumeration () =
         subsets (p :: earlier) rest
   in
   subsets [] patterns
+
+let bool_cases =
+  Coverage.[ Constructed ("True", []); Constructed ("False", []) ]
+
+let coverage_by_enumeration () =
+  let open Coverage in
+  let options items =
+    Constructed ("None", [])
+    :: List.map (fun p -> Constructed ("Some", [ p ])) items
+  in
+  let pairs left right =
+    List.concat_map
+      (fun x -> List.map (fun y -> Constructed ("Both", [ x; y ])) right)
+      left
+  in
+  let fields = Anything :: bool_cases in
+  check_coverage_subsets
+    ~values:(pairs bool_cases (options bool_cases))
+    ~patterns:(Anything :: pairs fields (Anything :: options fields))
+
+(* Each branch tests one flag, with or without a specific integer tag.
+   Since the only named tags are 0 and 1, 2 represents all other tags. *)
+let tagged_coverage_by_enumeration () =
+  let open Coverage in
+  let t x tag y = Constructed ("T", [ x; tag; y ]) in
+  let values =
+    List.concat_map
+      (fun tag ->
+        List.concat_map (fun x -> List.map (t x tag) bool_cases) bool_cases)
+      [ Number 0L; Number 1L; Number 2L ]
+  in
+  let patterns =
+    List.concat_map
+      (fun tag ->
+        List.concat_map
+          (fun b -> [ t b tag Anything; t Anything tag b ])
+          bool_cases)
+      [ Number 0L; Number 1L; Anything ]
+  in
+  check_coverage_subsets ~values ~patterns
 
 let count_flag_visits arity =
   let visits = ref 0 in
@@ -9527,6 +9556,8 @@ main = 0|});
         [
           test_case "agreement with all six values of Both<Bool, Option<Bool>>"
             `Quick coverage_by_enumeration;
+          test_case "agreement with both flags and all classes of integer tags"
+            `Quick tagged_coverage_by_enumeration;
           test_case "catch-all or split last field after independent flags"
             `Quick (covered_flags []);
           test_case "a field nobody tests before the independent flags" `Quick
@@ -9588,6 +9619,19 @@ main = 0|});
               ^ "fun f(p) = match p with | Both(True, _) -> 1 | Both(_, False) \
                  -> 2 end\n\
                  main = 1"));
+          test_case
+            "a literal before the last flag restricts which tags are covered"
+            `Quick
+            (rejects
+               "2:12: this `match` does not cover every case: nothing matches \
+                `T(True, 2, _)`"
+               "type T = T(Bool, Int, Bool)\n\
+                fun f(t) = match t with\n\
+                | T(True, 0, _) -> 1\n\
+                | T(False, 0, _) -> 2\n\
+                | T(_, 1, True) -> 3\n\
+                | T(_, 1, False) -> 4 end\n\
+                main = 1");
           test_case "a missing example still considers the first field first"
             `Quick
             (rejects
