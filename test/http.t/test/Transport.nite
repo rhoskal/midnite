@@ -4,9 +4,11 @@ module Transport exposing
     ( main
     )
 
+import Bitwise
 import Cli
 import Http
 import Http.Server as Server
+import Task
 
 
 fun cookies() =
@@ -19,6 +21,11 @@ fun cookies() =
 fun respond(request : Http.Request) =
     match request.path with
     | ["echo"] -> Http.ok(request.body)
+    | ["overflow"] -> Http.ok(Int.to_string(9223372036854775807 + 1))
+    | ["power"] -> Http.ok(Int.to_string(Task.simulate(fn () -> 2 ^ -1)))
+    | ["shift"] -> Http.ok(Int.to_string(Bitwise.rotate_left(1, ~by = 64)))
+    | ["float"] -> Http.ok(Int.to_string(Float.round(Float.nan)))
+    | ["places"] -> Http.ok(Dec.format(7, ~places = 19, ~mode = Dec.TiesToEven))
     | ["headers"] ->
         Http.values(request.headers, ~name = "X-Note")
             ++ Http.values(request.headers, ~name = "Cookie")

@@ -7,8 +7,8 @@ comparing approximations. Angles are in radians. The last digits of
 trigonometric functions, `exp` and logarithms can vary by platform.
 
 `Float.to_int` and `Float.to_dec` return `None` if the value cannot be
-preserved. `round`, `floor`, `ceiling` and `truncate` stop the program
-if the result is not a finite number in the `Int` range.
+preserved. For `round`, `floor`, `ceiling` and `truncate`, a result
+that isn't a finite number in the `Int` range is a runtime failure.
 
 **29 stable** · Since 0.1.0
 
@@ -139,7 +139,7 @@ fun ceiling(x : Float) : Int
 
 The nearest `Int` at or above `x`.
 
-The program stops for `NaN`, an infinity or a result outside the `Int` range.
+This fails at run time for `NaN`, an infinity or a result outside the `Int` range.
 
 **Example**
 
@@ -230,7 +230,7 @@ fun floor(x : Float) : Int
 
 The nearest `Int` at or below `x`.
 
-The program stops for `NaN`, an infinity or a result outside the `Int` range.
+This fails at run time for `NaN`, an infinity or a result outside the `Int` range.
 
 **Example**
 
@@ -431,7 +431,7 @@ fun round(x : Float) : Int
 
 Round to the nearest `Int`, with halves away from zero.
 
-The program stops for `NaN`, an infinity or a result outside the
+This fails at run time for `NaN`, an infinity or a result outside the
 `Int` range. For an exact conversion without rounding, use `Float.to_int`.
 
 **Example**
@@ -568,7 +568,7 @@ fun truncate(x : Float) : Int
 
 Drop the fractional part of `x`, rounding towards zero.
 
-The program stops for `NaN`, an infinity or a result outside the `Int` range.
+This fails at run time for `NaN`, an infinity or a result outside the `Int` range.
 
 **Example**
 

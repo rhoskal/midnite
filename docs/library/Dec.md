@@ -67,7 +67,7 @@ fun abs(n : Dec) : Dec
 The magnitude of `n`.
 
 Only the smallest `Dec` overflows. Use `Checked.abs_dec` to handle
-that case without stopping the program.
+that case as a value.
 
 **Example**
 
@@ -89,9 +89,9 @@ Write `n` with exactly `places` digits after the decimal point.
 Round as in `Dec.round`, keeping trailing zeros. With zero places
 there's no decimal point. A value rounded to zero has no minus sign.
 
-The program stops if `places` is outside `0` through `18` or if the
-rounded value doesn't fit in a `Dec`. Use `Checked.format_dec` to
-handle either error.
+A count outside `0` through `18` or a rounded value that doesn't fit
+in a `Dec` is a runtime failure. Use `Checked.format_dec` to handle
+either error.
 
 **Example**
 
@@ -112,8 +112,8 @@ fun round(n : Dec, ~places : Int, ~mode : Rounding) : Dec
 Round `n` to `places` digits after the decimal point using `mode`.
 
 This rounds the value you pass in, not the calculation that produced it.
-The program stops if `places` is less than 0 or greater than 18, or if
-the result overflows. Use `Checked.round_dec` to handle either error.
+A count outside `0` through `18` or a result that overflows is a
+runtime failure. Use `Checked.round_dec` to handle either error.
 
 **Example**
 

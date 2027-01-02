@@ -36,7 +36,7 @@ export async function run(file, args, check, { status = 0, signal = null, error,
   }
   try {
     const port = await check({
-      child, ready, out,
+      child, ready, out, err,
       expect: async line => assert.equal(await out(), line),
       resume: () => child.stdin.write("go\n"),
       stop: (signal = "SIGTERM") => child.kill(signal),
@@ -119,6 +119,13 @@ export function response(text) {
   assert.match(headers, /^HTTP\/1\.1 \d{3} /);
   assert.match(headers, /\r\nConnection: close/i);
   return { status: Number(headers.slice(9, 12)), headers, body };
+}
+
+export function failedRequest(reply) {
+  assert.equal(reply.status, 500);
+  assert.equal(reply.body, "");
+  assert.match(reply.headers, /content-length: 0/i);
+  assert.doesNotMatch(reply.headers, /overflow|zero|exponent|shift|\.nite/i);
 }
 
 export async function send(port, bytes) {

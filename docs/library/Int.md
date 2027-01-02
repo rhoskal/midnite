@@ -4,7 +4,7 @@ Signed 64-bit integers, common factors and conversions.
 
 Use `+`, `-`, `*`, `div`, `mod` and `^` for arithmetic. Every result
 must fit between `-9223372036854775808` and `9223372036854775807`,
-inclusive. Overflow stops the program. For errors as values, write
+inclusive. Overflow is a runtime failure. For errors as values, write
 `import Checked`. For operations on bits, write `import Bitwise`.
 
 **9 stable** · Since 0.1.0
@@ -28,7 +28,7 @@ fun abs(n : Int) : Int
 The magnitude of `n`.
 
 Only the smallest `Int` overflows. Use `Checked.abs_int` to handle
-that case without stopping the program.
+that case as a value.
 
 **Example**
 

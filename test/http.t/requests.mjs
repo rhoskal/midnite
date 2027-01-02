@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { once } from "node:events";
 import { createConnection } from "node:net";
 import { setTimeout as backoff } from "node:timers/promises";
-import { get, grant, head, host, peer, post, response, run, send, server, withPort } from "./client.mjs";
+import { failedRequest, get, grant, head, host, peer, post, response, run, send, server, withPort } from "./client.mjs";
 
 const app = "src/Main.nite", pure = "test/Transport.nite";
 const failure = error => ({ status: 1, error });
@@ -84,13 +84,28 @@ async function rejectedUpload(port) {
   return sender;
 }
 
-await server(pure, [], async (port, { stop }) => {
+await server(pure, [], async (port, { err, stop }) => {
   const echo = fields => head("POST", "/echo", fields);
   const chunked = echo("Transfer-Encoding: chunked\r\n");
   // Writing the rest of the upload after FIN must not hit a reset.
   const sender = await rejectedUpload(port);
   sender.end(Buffer.alloc(1048576));
   await once(sender, "close");
+
+  // Only one worker. A panic in a pure call, another module or a nested
+  // scheduler must not lose it. Only the server gets the source location.
+  for (const [path, reason] of [
+    ["/overflow", "integer overflow"],
+    ["/power", "negative exponent"],
+    ["/shift", "shift count must be between 0 and 63"],
+    ["/float", "cannot convert NaN to an Int"],
+    ["/places", "decimal places must be between 0 and 18"],
+  ]) {
+    failedRequest(await get(port, path));
+    const diagnostic = await err();
+    assert.match(diagnostic, / at (test\/Transport|midnite\/Bitwise)\.nite:\d+:\d+$/);
+    assert.equal(diagnostic.split(" at ")[0], "HTTP request failed: " + reason);
+  }
 
   const inspect = "http://other.test:8080/inspect/%E2%98%83?x&x=&x=a+b";
   const read = await send(port, head("GET", inspect, "X-Note: first\r\nx-note: second\r\n"));
