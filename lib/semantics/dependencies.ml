@@ -62,27 +62,46 @@ let initialization_order places mentions values =
   let value_names =
     Name_set.of_list (List.map (fun decl -> (Ast.decl_name decl).node) values)
   in
+  (* A finished value has been placed. A finished function reaches only
+     values that have been placed, so later initializers can skip its body. *)
+  let finished = ref Name_set.empty in
   let needs name =
-    let rec visit (values, seen_functions) name =
-      if Name_set.mem name value_names then
+    let rec visit name ((values, seen_functions) as found) =
+      if Name_set.mem name !finished || Name_set.mem name seen_functions then
+        found
+      else if Name_set.mem name value_names then
         (Name_set.add name values, seen_functions)
-      else if Name_set.mem name seen_functions then (values, seen_functions)
       else
-        Name_set.fold
-          (fun mentioned state -> visit state mentioned)
-          (Names.find name mentions)
+        Name_set.fold visit (Names.find name mentions)
           (values, Name_set.add name seen_functions)
     in
-    let values, _ =
-      Name_set.fold
-        (fun mentioned state -> visit state mentioned)
+    let direct, functions =
+      Name_set.partition
+        (fun n -> Name_set.mem n value_names)
         (Names.find name mentions)
-        (Name_set.empty, Name_set.empty)
     in
-    values
+    let indirect, seen =
+      Name_set.fold visit functions (Name_set.empty, Name_set.empty)
+    in
+    if Name_set.is_empty indirect then begin
+      (* The functions are settled even if a direct dependency isn't. *)
+      finished := Name_set.union seen !finished;
+      (direct, Name_set.empty)
+    end
+    else (Name_set.union direct indirect, functions)
+  in
+  (* Keep only directly mentioned functions across recursive placements.
+     Keeping [seen] would retain a copy of a shared chain for every pending
+     initializer. Once all reached values are placed, mark each function once. *)
+  let rec finish_function name =
+    if not (Name_set.mem name !finished) then begin
+      if Name_set.mem name value_names then
+        invalid_arg "Dependencies: a function still needs an unplaced value";
+      finished := Name_set.add name !finished;
+      Name_set.iter finish_function (Names.find name mentions)
+    end
   in
   let ordered = ref [] in
-  let finished = ref Name_set.empty in
   let on_the_path = Hashtbl.create 16 in
   (* [path] holds the values currently being placed, innermost first. *)
   let rec place path (decl : Ast.decl) =
@@ -123,8 +142,10 @@ let initialization_order places mentions values =
       let path = name.node :: path in
       Hashtbl.replace on_the_path name.node ();
       (* Visit dependencies in source order to keep the result stable. *)
-      List.iter (place path) (in_source_order places (needs name.node));
+      let dependencies, functions = needs name.node in
+      List.iter (place path) (in_source_order places dependencies);
       Hashtbl.remove on_the_path name.node;
+      Name_set.iter finish_function functions;
       finished := Name_set.add name.node !finished;
       ordered := decl :: !ordered
     end

@@ -7588,13 +7588,9 @@ let check_instance (env : env) (program : Ast.program)
 
 (* Check every declaration of [program]. The result is the top-level scope,
    with the type of each declaration, and the top-level values in the order
-   they are computed. [interfaces] is what the modules checked before this
-   file offer. *)
-let check_declarations ?example_of ?(progress = fun _ _ -> ()) ~variables
-    ~occurrences ~standard ~interfaces (program : Ast.program) =
-  let opened =
-    open_imports ?example_of ~occurrences ~standard ~interfaces program
-  in
+   they are computed. [opened] is the scope its imports bring in. *)
+let check_declarations ?(progress = fun _ _ -> ()) ~variables ~(opened : opened)
+    (program : Ast.program) =
   (* Bring every top-level name into scope first, so declarations can refer to
      each other in any order. Only a [fun] whose signature says everything has
      a type at this point. *)
@@ -8180,9 +8176,11 @@ let check_file ?(runs = false) ?progress ~occurrences ~library
     * interface option
     * (unit -> action option * printed_type list * test list) =
   let standard = file.origin = Standard and program = file.program in
+  let opened =
+    open_imports ~occurrences ~standard:library ~interfaces program
+  in
   let env, values, evidence, local, equalities =
-    check_declarations ?progress ~variables:(Types.supply ()) ~occurrences
-      ~standard:library ~interfaces program
+    check_declarations ?progress ~variables:(Types.supply ()) ~opened program
   in
   let functions =
     List.filter (fun decl -> not (Ast.is_value decl)) program.declarations
@@ -8715,7 +8713,7 @@ let check_examples ?(occurrences = false) { program; library; interfaces }
               Option.map (fun syntax -> (file.name, syntax)) file.syntax)
             (Checked.files program)))
   in
-  let client =
+  let client_modules =
     if List.mem_assoc module_name library then List.map fst library
     else [ module_name ]
   in
@@ -8741,11 +8739,9 @@ let check_examples ?(occurrences = false) { program; library; interfaces }
     Buffer.contents buffer
   in
   let variables = Types.supply () in
-  let check (example : Ast.expr) =
-    let nowhere = { example.location with span = { start = 0; stop = 0 } } in
-    let by_default =
-      Loader.default_imports ~library example.location.filename
-    in
+  let client_at (location : Location.t) =
+    let nowhere = { location with span = { start = 0; stop = 0 } } in
+    let by_default = Loader.default_imports ~library location.filename in
     let plain module_name =
       if List.mem_assoc module_name Loader.defaults then None
       else
@@ -8758,16 +8754,22 @@ let check_examples ?(occurrences = false) { program; library; interfaces }
             location = nowhere;
           }
     in
-    let imports = by_default @ List.filter_map plain client in
+    {
+      Ast.header = None;
+      imports = by_default @ List.filter_map plain client_modules;
+      types = [];
+      effects = [];
+      capabilities = [];
+      implementations = [];
+      foreign = [];
+      declarations = [];
+      eof = location;
+    }
+  in
+  let check (client : Ast.program) (opened : opened) (example : Ast.expr) =
     let syntax =
       {
-        Ast.header = None;
-        imports;
-        types = [];
-        effects = [];
-        capabilities = [];
-        implementations = [];
-        foreign = [];
+        client with
         declarations =
           [
             Ast.mk example.location
@@ -8782,15 +8784,14 @@ let check_examples ?(occurrences = false) { program; library; interfaces }
         eof = example.location;
       }
     in
-    let occurrences =
-      if occurrences then Occurrences.create (Lazy.force sources) None syntax
-      else Occurrences.disabled
+    (* Each example has its own declarations, inference state and uses. *)
+    let opened =
+      if not occurrences then opened
+      else
+        let occurrences = Occurrences.create (Lazy.force sources) None syntax in
+        { opened with modules = { opened.modules with occurrences } }
     in
-    let env, _, evidence, _, _ =
-      check_declarations ~variables ~example_of:module_name ~occurrences
-        ~standard:(Name_set.of_list (List.map fst library))
-        ~interfaces syntax
-    in
+    let env, _, evidence, _, _ = check_declarations ~variables ~opened syntax in
     (match Names.find_opt name env.names with
     | Some { binding = Value scheme; _ } -> (
         let ty = Effects.typ scheme in
@@ -8808,7 +8809,7 @@ let check_examples ?(occurrences = false) { program; library; interfaces }
                  ((describing [ ty ]) ty)))
     | Some _ | None ->
         invalid_arg "Type_checker: an example that was not given a type");
-    (example, imports, env, evidence)
+    (example, env, evidence)
   in
   (* The function that the file of the examples has for an expression. It is
      never checked: its body has been, as an example or as a part of one. *)
@@ -8840,10 +8841,10 @@ let check_examples ?(occurrences = false) { program; library; interfaces }
     in
     (decl, (name.node, value))
   in
-  let file checked =
+  let file imports checked =
     let each =
       List.mapi
-        (fun index ((example : Ast.expr), _, (env : env), _) ->
+        (fun index ((example : Ast.expr), (env : env), _) ->
           let numbered word = Printf.sprintf "%s$%d" word (index + 1) in
           let written_at = example.location in
           match example.node with
@@ -8881,7 +8882,7 @@ let check_examples ?(occurrences = false) { program; library; interfaces }
         checked
     in
     let functions = List.concat_map snd each in
-    let envs = List.map (fun (_, _, env, _) -> env) checked in
+    let envs = List.map (fun (_, env, _) -> env) checked in
     let pure_locals =
       List.concat_map (fun (env : env) -> Effects.pure_locals env.effects) envs
     in
@@ -8894,16 +8895,14 @@ let check_examples ?(occurrences = false) { program; library; interfaces }
     let core =
       Core.finish ~owner:None ~known_as ~pure:(pure @ pure_locals)
         (List.map
-           (fun (_, _, (env : env), evidence) ->
+           (fun (_, (env : env), evidence) ->
              (env.core, evidence, fst (Effects.observed env.effects)))
            checked)
     in
     let imports, printed =
-      (* Every example of a module has the same imports. *)
-      match checked with
+      match envs with
       | [] -> ([], [])
-      | (_, imports, env, _) :: _ ->
-          (imported_by env imports, printed_types ~interfaces env [])
+      | env :: _ -> (imported_by env imports, printed_types ~interfaces env [])
     in
     {
       of_module = module_name;
@@ -8934,6 +8933,19 @@ let check_examples ?(occurrences = false) { program; library; interfaces }
       printed;
     }
   in
+  let check_all () =
+    match examples with
+    | [] -> file [] []
+    | first :: _ ->
+        (* All examples of this module see the same public interface. *)
+        let client = client_at first.location in
+        let opened =
+          open_imports ~example_of:module_name ~occurrences:Occurrences.disabled
+            ~standard:(Name_set.of_list (List.map fst library))
+            ~interfaces client
+        in
+        file client.imports (List.map (check client opened) examples)
+  in
   Result.map_error
     (Diagnostics.map_messages in_words)
-    (Diagnostics.catch (fun () -> file (List.map check examples)))
+    (Diagnostics.catch check_all)

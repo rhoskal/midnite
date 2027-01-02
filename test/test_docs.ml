@@ -966,6 +966,47 @@ let test_examples_come_back () =
                examples.file.imports)
            examples)
 
+(* Grow both the public API and its examples. Reopening every import for
+   every example makes checking the page quadratic. The occurrence index,
+   on the other hand, must collect each example's uses just once. *)
+let test_example_imports () =
+  let allocated count =
+    let names = List.init count (Printf.sprintf "value%d") in
+    let lines f = String.concat "\n" (List.map f names) in
+    let source =
+      "## ```\n"
+      ^ lines (fun name -> "## T." ^ name)
+      ^ "\n## ```\nmodule T exposing (" ^ String.concat ", " names ^ ")\n"
+      ^ lines (fun name -> name ^ " = True")
+    in
+    let context = checked_context ~library:[] [ ("T.nite", source) ] in
+    let page = List.hd (Reference.of_program context.program) in
+    let expressions =
+      List.map
+        (fun example -> get (Example.parse example))
+        (get (Reference.examples page))
+    in
+    let before = Gc.allocated_bytes () in
+    let checked =
+      get
+        (Type_checker.check_examples ~occurrences:true context ~module_name:"T"
+           expressions)
+    in
+    let bytes = Gc.allocated_bytes () -. before in
+    let uses =
+      List.filter_map
+        (fun (use : Checked.occurrence) ->
+          if use.name.node = "T" then None else Some use.name.node)
+        checked.file.occurrences
+    in
+    check (list string) "one use in each example, in page order" names uses;
+    bytes
+  in
+  let small = allocated 64 and large = allocated 256 in
+  check bool "four times the API and examples, under eight times the allocation"
+    true
+    (large < 8. *. small)
+
 (* A script exposes nothing, so an example in one of its doc comments is one
    that nothing could run. *)
 let test_examples_in_a_script () =
@@ -1128,6 +1169,8 @@ let () =
             (examples_pass [ clock ]);
           test_case "come back as a file that can be compiled" `Quick
             test_examples_come_back;
+          test_case "share imports, not editor occurrences" `Quick
+            test_example_imports;
           test_case "a script has none" `Quick test_examples_in_a_script;
           test_case "the ones of the standard library" `Quick
             test_library_examples;
