@@ -25,14 +25,14 @@ for (const [kind, support, marker] of [
     const body = ["Double a number.", "", "```", ...examples, "", ...display, "", "  ~~~", ...indented];
     const lines = [
       "## Measurements.", "## @since 1.0.0", "## @deprecated 1.3.0 Use `Scale` instead.",
-      "module Measure exposing (double, twice, triple)",
+      "module Measure exposing (double, twice, triple)", "import Arithmetic",
       "## Multiply by three.", "## @stability experimental", "fun triple(x : Int) = x * 3",
       "## Multiply by two.", "## @stability stable", "## @since 1.0.0",
       "## @deprecated 1.2.0 Use `Measure.double` instead.",
       "fun twice(x : Int) = double(x)", "six = twice(3)",
       ...body.map(line => line ? `## ${line}` : "##"), "##", "## @since 1.2.0",
       "fun double(x : Int) = x + x", "four = double(2)",
-      "price = Dec.round(1.25, ~places = 1, ~mode = Dec.TiesToEven)",
+      "price = Dec.round(1.25, ~places = 1, ~mode = Arithmetic.TiesToEven)",
     ];
     notify("textDocument/didOpen", { textDocument: {
       ...textDocument, languageId: "midnite", version: 1, text: lines.join("\r\n"),
@@ -93,7 +93,7 @@ for (const [kind, support, marker] of [
     const [dec] = await query("completion", price, qualifier);
     assert.equal(dec.label, "Dec");
     const overview = markdown ? dec.documentation.value : dec.documentation;
-    assert.match(overview, markdown ? /\*\*8 stable\*\* · Since [\d.]+$/ : /8 stable · Since [\d.]+$/);
+    assert.match(overview, markdown ? /\*\*18 stable\*\* · Since [\d.]+$/ : /18 stable · Since [\d.]+$/);
     const decHover = await query("hover", price, qualifier);
     assert.ok(decHover.contents.value.endsWith("\n\n" + overview));
 
@@ -105,6 +105,7 @@ for (const [kind, support, marker] of [
     const decimal = await query("hover", price, position);
     assert.ok(decimal.contents.value.endsWith("\n\n" + text));
     const call = await query("signatureHelp", price, lines[price].indexOf("1.25"));
+    assert.match(call.signatures[0].label, /~mode : Arithmetic\.Rounding/);
     assert.deepEqual(call.signatures[0].documentation, round.documentation);
     await request("shutdown", "shutdown");
     notify("exit");

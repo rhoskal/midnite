@@ -1,4 +1,4 @@
-import Checked
+import Arithmetic
 import Cli
 import Console
 import File
@@ -6,9 +6,9 @@ import File
 
 fun total(price) =
     let
-        Ok(amount) <- Checked.multiply_dec(price, 3)
+        Ok(amount) <- Dec.try_multiply(price, 3)
     in
-    Checked.format_dec(amount, ~places = 2, ~mode = Dec.TiesToEven)
+    Dec.try_format(amount, ~places = 2, ~mode = Arithmetic.TiesToEven)
 
 
 fun row(text) =

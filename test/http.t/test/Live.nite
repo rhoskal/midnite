@@ -4,7 +4,6 @@ module Live exposing
     ( main
     )
 
-import Checked
 import Cli
 import Console
 import Env
@@ -169,7 +168,7 @@ fun respond(request : Http.Request) =
         match String.to_dec(raw) with
         | None -> Http.Response(..Http.ok("invalid"), status = Http.BadRequest)
         | Some(price) ->
-            match Checked.multiply_dec(price, 3) with
+            match Dec.try_multiply(price, 3) with
             | Ok(total) -> Http.ok(Dec.to_string(total))
             | Err(_) ->
                 Http.Response(..Http.ok("overflow"), status = Http.UnprocessableContent)

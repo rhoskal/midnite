@@ -399,17 +399,26 @@ An `Int` is a signed 64-bit integer from `-9223372036854775808` to
 `9223372036854775807`. **Every intermediate answer must fit.**
 `9223372036854775807 + 1 - 1` [stops](#failures-at-run-time) at the addition.
 Integers never wrap or silently lose precision: `2 ^ 53 + 1 == 2 ^ 53` is
-`False`. To handle failures as values, `import Checked` and use the functions
-ending in `_int`: [`Checked.add_int(9223372036854775807, 1)`](library/Checked.md)
-gives `Err(Checked.Overflow)`. `Checked.divide_int` and `Checked.remainder_int`
-follow the same rules as `div` and `mod`.
+`False`.
+
+To handle failures as values, use the `try_` functions in `Int` and `Dec`.
+For example, [`Int.try_add(9223372036854775807, 1)`](library/Int.md#try_add)
+gives `Err(Arithmetic.Overflow)`. `Int.try_divide` and `Int.try_remainder`
+follow the same rules as `div` and `mod`. These calls need no import.
+
+Write `import Arithmetic` to name the shared error type
+[`Arithmetic.Error`](library/Arithmetic.md#error), match a particular error
+or choose a rounding mode. The `~mode` argument has type
+[`Arithmetic.Rounding`](library/Arithmetic.md#rounding) for `Int`, `Dec`
+and `Float`. With `import Arithmetic exposing (Rounding(..))` you can
+write `TiesToEven` instead of `Arithmetic.TiesToEven`.
 
 To take a fraction of an `Int`, use [`Int.mul_div`](library/Int.md#mul_div).
 For example, ten percent of 125 cents rounds to 12 cents with
-`Int.mul_div(125, 10, ~over = 100, ~mode = Dec.TiesToEven)`.
+`Int.mul_div(125, 10, ~over = 100, ~mode = Arithmetic.TiesToEven)`.
 This is one operation: the product can be wider than an `Int` and the
 quotient rounds just once, without going through `Dec` or `Float`.
-[`Checked.mul_div_int`](library/Checked.md#mul_div_int) returns an `Err`
+[`Int.try_mul_div`](library/Int.md#try_mul_div) returns an `Err`
 for a zero divisor or a rounded result that doesn't fit.
 
 - The prefixes `0b`, `0o` and `0x` are lowercase. Hexadecimal digits can
@@ -441,39 +450,51 @@ division round once to 18 places, nearest with ties to even. `1.0 / 3 * 3`
 is `0.999999999999999999`. A tiny product can round to zero. Each rounded
 result must fit, even if the next operation would bring it back in range.
 
-To round to cents, use [`Dec.round`](library/Dec.md). For example,
-`Dec.round(3.09 / 1.20, ~places = 2, ~mode = Dec.TiesToEven)` gives `2.58`.
-`Dec.TiesAwayFromZero` also rounds to the nearest value but breaks ties
-away from zero. `Dec.Floor` rounds down, `Dec.Ceiling` up and `Dec.Truncate`
-towards zero.
+To round to cents, use [`Dec.round`](library/Dec.md#round). For example,
+`Dec.round(3.09 / 1.20, ~places = 2, ~mode = Arithmetic.TiesToEven)` gives
+`2.58`. `Arithmetic.TiesAwayFromZero` also rounds to the nearest value but
+breaks ties away from zero. `Arithmetic.Floor` rounds down,
+`Arithmetic.Ceiling` up and `Arithmetic.Truncate` towards zero.
 
 `Dec.round` rounds the value it receives. For example,
 `0.500000000000000001 * 0.01` is just over half a cent in exact arithmetic,
 but the multiplication rounds it to `0.005`. Rounding that to cents with
-`Dec.TiesToEven` gives `0.00`, not `0.01`.
+`Arithmetic.TiesToEven` gives `0.00`, not `0.01`.
 
 To round `a * b / c` just once, use [`Dec.mul_div`](library/Dec.md#mul_div).
 It rounds the exact quotient directly to the requested number of places.
 Only the final result must fit. For the product above,
 `Dec.mul_div(0.500000000000000001, 0.01, ~over = 1, ~places = 2,
-~mode = Dec.TiesToEven)` gives `0.01`. For division alone, pass `1` as
+~mode = Arithmetic.TiesToEven)` gives `0.01`. For division alone, pass `1` as
 the second factor. Any rounding in the arguments has already happened.
 
 For text with a fixed number of places, use [`Dec.format`](library/Dec.md#format).
 It rounds like `Dec.round` but keeps trailing zeros:
-`Dec.format(19.9, ~places = 2, ~mode = Dec.TiesToEven)` gives `"19.90"`.
+`Dec.format(19.9, ~places = 2, ~mode = Arithmetic.TiesToEven)` gives `"19.90"`.
 With zero places it omits the point. All three functions accept `0` through
 `18` places and require the rounded value to fit in a `Dec`.
 
-To handle failures as a `Result`, `import Checked`.
-[`Checked.format_dec`](library/Checked.md#format_dec) and `Checked.round_dec`
-can give `Err(Checked.InvalidPlaces)` or `Err(Checked.Overflow)`.
-[`Checked.mul_div_dec`](library/Checked.md#mul_div_dec) checks the number of
-places first, then the divisor, then the range of the rounded result.
-For overflow or division by zero, use [`Checked.multiply_dec`](library/Checked.md),
-`Checked.divide_dec` and the other `_dec` functions. The suffix chooses
-the type even with whole literals: `Checked.add_dec(1, 2)` gives `Ok(3.0)` and
-`Checked.add_int(1, 2)` gives `Ok(3)`. Neither catches a failure in an argument.
+[`Dec.try_format`](library/Dec.md#try_format) and `Dec.try_round` can give
+`Err(Arithmetic.InvalidPlaces)` or `Err(Arithmetic.Overflow)`.
+[`Dec.try_mul_div`](library/Dec.md#try_mul_div) checks the number of places
+first, then the divisor, then the range of the rounded result.
+
+The module chooses the arithmetic even with whole literals:
+`Dec.try_add(1, 2)` gives `Ok(3.0)` and `Int.try_add(1, 2)` gives `Ok(3)`.
+A `try_` function doesn't catch a failure in an argument. For example,
+`Dec.try_add(price * 3, fee)` still stops if the product overflows.
+Use [fallible bindings](#fallible-bindings) to handle each step:
+
+```midnite
+fun total(price, fee) =
+    let
+        Ok(items) <- Dec.try_multiply(price, 3)
+    in
+    Dec.try_add(items, fee)
+
+
+main = total(19.99, 4.0) == Ok(63.97)
+```
 
 `Dec.to_int` accepts only whole results in the `Int` range, without
 rounding: `Dec.to_int(19.90 * 100)` gives `Some(1990)`.
@@ -496,13 +517,13 @@ convert back either.
 To round a `Float` to an `Int`, choose `Float.round` (halves away from
 zero), `floor`, `ceiling` or `truncate`. The rounded result must fit.
 For an `Option` instead, use [`Float.round_to_int`](library/Float.md#round_to_int)
-with the same modes as `Dec.round`. For example,
-`Float.round_to_int(-2.5f64, ~mode = Dec.TiesToEven)` gives `Some(-2)`.
+with a [rounding mode](library/Arithmetic.md#rounding). For example,
+`Float.round_to_int(-2.5f64, ~mode = Arithmetic.TiesToEven)` gives `Some(-2)`.
 `NaN`, infinities and out-of-range results give `None`.
 
 [`Float.round_to_dec`](library/Float.md#round_to_dec) rounds the stored
 binary value once, directly to the requested decimal places. For example,
-`Float.round_to_dec(2.675f64, ~places = 2, ~mode = Dec.TiesToEven)` gives
+`Float.round_to_dec(2.675f64, ~places = 2, ~mode = Arithmetic.TiesToEven)` gives
 `Some(2.67)`: the `Float` is just below the halfway point, even though
 `Float.to_string` writes `"2.675"`. A non-finite input, a result outside
 the `Dec` range or a count outside `0` through `18` gives `None`.
@@ -623,9 +644,10 @@ list alone doesn't say which zero or one to use. Give the result a type,
 as in `total : Dec = List.sum([])`. Implementing `List.Summable` for your
 own type gives it `List.sum`, not `+` or `List.product`.
 
-To handle overflow, `import Checked` and use `Checked.sum_int` or
-`Checked.sum_dec`. Both stop at the first overflowing addition. For example,
-`Checked.sum_int([9223372036854775807, 1, -1])` gives `Err(Checked.Overflow)`.
+To handle overflow, use [`Int.try_sum`](library/Int.md#try_sum) or
+[`Dec.try_sum`](library/Dec.md#try_sum). Both stop at the first overflowing
+addition. For example, `Int.try_sum([9223372036854775807, 1, -1])` gives
+`Err(Arithmetic.Overflow)`.
 
 `List.filter_map(["2", "?", "1"], String.to_int)` gives `[2, 1]`, skipping
 `None`s. For a function that returns a `Result`, use `List.map` to keep
@@ -634,7 +656,7 @@ first `Err`. If every call succeeds, `List.try_map` gives `Ok` with the
 values in input order.
 
 For a running value, use [`List.try_fold`](library/List.md#try_fold).
-`List.try_fold([25, 30], Checked.subtract_int, ~initial = 100)` gives
+`List.try_fold([25, 30], Int.try_subtract, ~initial = 100)` gives
 `Ok(45)`. Each step takes the value so far and the next element, in that
 order. An empty list gives `Ok(initial)`. The first `Err` stops the fold.
 
@@ -1576,6 +1598,12 @@ main = first_number(["17", "23"])
 The callback is skipped on failure. The fallback, like any argument, is
 evaluated even on success. Use `match` to compute it only when needed.
 
+The prefix `try_` marks the `Result` variant of an operation. For example,
+`Int.try_abs` returns a `Result` instead of an `Int`. `List.map(ns, Int.try_abs)`
+keeps one result per element, while `List.try_map(ns, Int.try_abs)` returns
+the first `Err` or `Ok` with all the magnitudes. When the `Result` is
+the only form, as with `File.read`, there's no prefix.
+
 ## Invocation requirements
 
 An `effect` names a group of operations. A signature says what a call needs
@@ -2017,9 +2045,10 @@ is needed.
   bodies before dispatch. It sends 413 and discards a bounded amount of
   incoming data to give the client a chance to read the reply.
 - **Return expected errors as responses.** For example, if a price is too
-  large, turn `Err(Checked.Overflow)` from [`Checked.multiply_dec`](library/Checked.md)
-  into a response with status `Http.UnprocessableContent` (422). An invalid
-  or oversized response gets an empty 500 and a diagnostic on standard error.
+  large, turn `Err(Arithmetic.Overflow)` from
+  [`Dec.try_multiply`](library/Dec.md#try_multiply) into a response with
+  status `Http.UnprocessableContent` (422). An invalid or oversized response
+  gets an empty 500 and a diagnostic on standard error.
 - **Requests fail independently.** A [runtime failure](#failures-at-run-time)
   such as division by zero in `respond`, its child jobs or their cleanup
   stops just that request. The server cancels the request's remaining jobs,

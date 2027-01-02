@@ -21,7 +21,7 @@ module Library.DecTest exposing
     , to_float
     )
 
-import Checked
+import Arithmetic exposing (Rounding(..))
 import Json
 import Json.Decode as Decode
 import Map
@@ -53,7 +53,7 @@ fun exact_text() =
 fun fixed_places() =
     let
         fun cents(n) =
-            Dec.format(n, ~places = 2, ~mode = Dec.TiesToEven)
+            Dec.format(n, ~places = 2, ~mode = TiesToEven)
     in
     Table.examples(
         [ Pair(7, "7.00")
@@ -71,18 +71,18 @@ fun format_limits() =
     let
         smallest = -170141183460469231731.687303715884105728
         largest = 170141183460469231731.687303715884105727
-        format = Checked.format_dec
+        format = Dec.try_format
     in
-    [ format(smallest, 18, Dec.Truncate)
-    , format(1.0e-18, 18, Dec.TiesToEven)
-    , format(-1.9999, 3, Dec.Truncate)
-    , format(-0.5, 0, Dec.TiesAwayFromZero)
-    , format(-0.5, 0, Dec.Ceiling)
-    , format(largest, 0, Dec.Floor)
-    , format(largest, 0, Dec.Ceiling)
-    , format(smallest, 0, Dec.Floor)
-    , format(0, -1, Dec.Truncate)
-    , format(0, 19, Dec.Truncate)
+    [ format(smallest, 18, Truncate)
+    , format(1.0e-18, 18, TiesToEven)
+    , format(-1.9999, 3, Truncate)
+    , format(-0.5, 0, TiesAwayFromZero)
+    , format(-0.5, 0, Ceiling)
+    , format(largest, 0, Floor)
+    , format(largest, 0, Ceiling)
+    , format(smallest, 0, Floor)
+    , format(0, -1, Truncate)
+    , format(0, 19, Truncate)
     ]
     |> Test.equal(
         ~expected =
@@ -92,10 +92,10 @@ fun format_limits() =
             , Ok("-1")
             , Ok("0")
             , Ok("170141183460469231731")
-            , Err(Checked.Overflow)
-            , Err(Checked.Overflow)
-            , Err(Checked.InvalidPlaces)
-            , Err(Checked.InvalidPlaces)
+            , Err(Arithmetic.Overflow)
+            , Err(Arithmetic.Overflow)
+            , Err(Arithmetic.InvalidPlaces)
+            , Err(Arithmetic.InvalidPlaces)
             ]
     )
 
@@ -207,9 +207,9 @@ fun thirds() =
     let
         fun calculate() =
             let
-                Ok(third) <- Checked.divide_dec(Int.to_dec(1), Int.to_dec(3))
+                Ok(third) <- Dec.try_divide(1, 3)
             in
-            Checked.multiply_dec(third, Int.to_dec(3000000000))
+            Dec.try_multiply(third, 3_000_000_000)
     in
     calculate()
     |> Result.map(Dec.to_string)
@@ -225,11 +225,11 @@ fun power_order() =
                         Ok(amount)
                     else
                         let
-                            Ok(next) <- Checked.multiply_dec(amount, rate)
+                            Ok(next) <- Dec.try_multiply(amount, rate)
                         in
                         daily(remaining - 1, next)
 
-                Ok(power) <- Checked.power_dec(rate, ~exponent = 10950)
+                Ok(power) <- Dec.try_power(rate, ~exponent = 10950)
                 Ok(repeated) <- daily(10950, Int.to_dec(1))
             in
             Ok(Pair(Dec.to_string(power), Dec.to_string(repeated)))
@@ -244,7 +244,7 @@ fun power_order() =
 fun posting() =
     let
         fun cents(n) =
-            Dec.round(n, ~places = 2, ~mode = Dec.TiesToEven)
+            Dec.round(n, ~places = 2, ~mode = TiesToEven)
     in
     Test.equal(
         [ cents(3.09 / 1.20)
@@ -260,8 +260,8 @@ fun single_rounding() =
     let
         fun cents(left, right, over) =
             Pair(
-                Dec.round(left * right / over, ~places = 2, ~mode = Dec.TiesToEven),
-                Dec.mul_div(left, right, ~over, ~places = 2, ~mode = Dec.TiesToEven)
+                Dec.round(left * right / over, ~places = 2, ~mode = TiesToEven),
+                Dec.mul_div(left, right, ~over, ~places = 2, ~mode = TiesToEven)
             )
     in
     [ cents(3.00000001, 2.99999999, 600)
@@ -279,19 +279,19 @@ fun mul_div_limits() =
     let
         smallest = -170141183460469231731.687303715884105728
         largest = 170141183460469231731.687303715884105727
-        scale = Checked.mul_div_dec
+        scale = Dec.try_mul_div
     in
     [ largest
-      |> Checked.mul_div_dec(2, ~over = 2, ~places = 18, ~mode = Dec.TiesToEven)
-    , scale(smallest, smallest, smallest, 18, Dec.TiesToEven)
-    , scale(1.0e-18, 1, -2, 18, Dec.TiesAwayFromZero)
+      |> Dec.try_mul_div(2, ~over = 2, ~places = 18, ~mode = TiesToEven)
+    , scale(smallest, smallest, smallest, 18, TiesToEven)
+    , scale(1.0e-18, 1, -2, 18, TiesAwayFromZero)
     # The exact quotient is one tick too large, but its whole part fits.
-    , scale(smallest, -1, 1, 0, Dec.Truncate)
-    , scale(smallest, -1, 1, 18, Dec.Truncate)
-    , scale(largest, 2, 2, 17, Dec.Ceiling)
-    , scale(largest, largest, 0, 2, Dec.Floor)
-    , scale(1, 1, 0, -1, Dec.Floor)
-    , scale(1, 1, 1, 19, Dec.Floor)
+    , scale(smallest, -1, 1, 0, Truncate)
+    , scale(smallest, -1, 1, 18, Truncate)
+    , scale(largest, 2, 2, 17, Ceiling)
+    , scale(largest, largest, 0, 2, Floor)
+    , scale(1, 1, 0, -1, Floor)
+    , scale(1, 1, 1, 19, Floor)
     ]
     |> Test.equal(
         ~expected =
@@ -299,11 +299,11 @@ fun mul_div_limits() =
             , Ok(smallest)
             , Ok(-1.0e-18)
             , Ok(170141183460469231731.0)
-            , Err(Checked.Overflow)
-            , Err(Checked.Overflow)
-            , Err(Checked.DivisionByZero)
-            , Err(Checked.InvalidPlaces)
-            , Err(Checked.InvalidPlaces)
+            , Err(Arithmetic.Overflow)
+            , Err(Arithmetic.Overflow)
+            , Err(Arithmetic.DivisionByZero)
+            , Err(Arithmetic.InvalidPlaces)
+            , Err(Arithmetic.InvalidPlaces)
             ]
     )
 
@@ -311,7 +311,7 @@ fun mul_div_limits() =
 fun monthly_interest() =
     let
         fun cents(n) =
-            Dec.round(n, ~places = 2, ~mode = Dec.TiesToEven)
+            Dec.round(n, ~places = 2, ~mode = TiesToEven)
 
         fun year(post) =
             let
@@ -326,8 +326,7 @@ fun monthly_interest() =
 
 fun rounding_modes() =
     let
-        modes =
-            [Dec.TiesToEven, Dec.TiesAwayFromZero, Dec.Floor, Dec.Ceiling, Dec.Truncate]
+        modes = [TiesToEven, TiesAwayFromZero, Floor, Ceiling, Truncate]
 
         fun cents(n) =
             List.map(modes, fn (mode) -> Dec.round(n, ~places = 2, ~mode))
@@ -347,27 +346,27 @@ fun overflow_is_local() =
     let
         fun row(price) =
             let
-                Ok(items) <- Checked.multiply_dec(price, Int.to_dec(2))
+                Ok(items) <- Dec.try_multiply(price, 2)
             in
-            Checked.subtract_dec(items, price)
+            Dec.try_subtract(items, price)
 
         fun import_rows(large) =
             List.map([large, Int.to_dec(7)], row)
     in
     String.to_dec("100000000000000000000")
     |> Option.map(import_rows)
-    |> Test.equal(~expected = Some([Err(Checked.Overflow), Ok(Int.to_dec(7))]))
+    |> Test.equal(~expected = Some([Err(Arithmetic.Overflow), Ok(7.0)]))
 
 
 fun invoice() =
     let
         fun total(price, after_discount, with_tax) =
             let
-                Ok(items) <- Checked.multiply_dec(price, Int.to_dec(3))
-                Ok(discounted) <- Checked.multiply_dec(items, after_discount)
-                Ok(gross) <- Checked.multiply_dec(discounted, with_tax)
+                Ok(items) <- Dec.try_multiply(price, 3)
+                Ok(discounted) <- Dec.try_multiply(items, after_discount)
+                Ok(gross) <- Dec.try_multiply(discounted, with_tax)
             in
-            Checked.round_dec(gross, ~places = 2, ~mode = Dec.TiesToEven)
+            Dec.try_round(gross, ~places = 2, ~mode = TiesToEven)
 
         fun split(amount) =
             let

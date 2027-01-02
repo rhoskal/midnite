@@ -6,10 +6,10 @@ module Language.NumbersTest exposing
     , floats
     , measurements
     , suspended
-    , suspended_checked
+    , suspended_overflow
     )
 
-import Checked
+import Arithmetic
 import Function
 import Task
 import Test
@@ -130,13 +130,13 @@ fun suspended() =
     Test.equal(Task.simulate(run), ~expected = Pair(1.5, 4.0))
 
 
-fun suspended_checked() =
+fun suspended_overflow() =
     let
         fun total() =
             let
-                Ok(product) <- Checked.multiply_dec(take(), take())
+                Ok(product) <- Dec.try_multiply(take(), take())
             in
-            Checked.add_dec(product, take())
+            Dec.try_add(product, take())
 
         fun run() =
             handle total() with count = 0
@@ -152,4 +152,4 @@ fun suspended_checked() =
                 Pair(n, count + 1)
             end
     in
-    Test.equal(Task.simulate(run), ~expected = Pair(Err(Checked.Overflow), 2))
+    Test.equal(Task.simulate(run), ~expected = Pair(Err(Arithmetic.Overflow), 2))

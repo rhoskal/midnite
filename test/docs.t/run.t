@@ -122,10 +122,10 @@ The reference of the standard library comes out of the compiler.
   $ midnite docs --library -o reference/library --format markdown
   Documented the standard library in reference/library
   $ ls reference/library | LC_ALL=C sort
+  Arithmetic.md
   Bitwise.md
   Bytes.md
   Char.md
-  Checked.md
   Cli.md
   Clock.md
   Console.md
@@ -436,7 +436,7 @@ An empty project isn't a passing test run. The library is selected alone.
 The examples of the standard library hold.
 
   $ midnite test --library
-  The 576 examples of the standard library are `True`
+  The 577 examples of the standard library are `True`
 
 Every page is written beside the index, so no module can have its name.
 

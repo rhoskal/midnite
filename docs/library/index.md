@@ -1,9 +1,9 @@
 # The standard library
 
+- [Arithmetic](Arithmetic.md): Shared rounding modes and arithmetic errors.
 - [Bitwise](Bitwise.md): Operations on the 64 bits of an `Int`.
 - [Bytes](Bytes.md): Immutable byte sequences and UTF-8 conversions.
 - [Char](Char.md): Convert and classify individual Unicode characters.
-- [Checked](Checked.md): Decimal and integer arithmetic with failures as values.
 - [Cli](Cli.md): Define a command-line program, read its arguments and report its exit status.
 - [Clock](Clock.md): Read the wall clock.
 - [Console](Console.md): Read and write lines of UTF-8 text on the console.

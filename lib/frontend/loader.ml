@@ -45,8 +45,8 @@ let reserved =
     "Result";
     "Pair";
     "Unit";
+    "Arithmetic";
     "Bitwise";
-    "Checked";
     "Cli";
     "Clock";
     "Console";

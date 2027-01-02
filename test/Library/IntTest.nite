@@ -6,6 +6,7 @@ module Library.IntTest exposing
     , single_rounding
     )
 
+import Arithmetic exposing (Rounding(..))
 import Support.Table as Table
 import Test
 
@@ -35,8 +36,7 @@ fun magnitudes() =
 
 fun proportions() =
     let
-        modes =
-            [Dec.TiesToEven, Dec.TiesAwayFromZero, Dec.Floor, Dec.Ceiling, Dec.Truncate]
+        modes = [TiesToEven, TiesAwayFromZero, Floor, Ceiling, Truncate]
 
         fun shares(n) =
             List.map(modes, fn (mode) -> Int.mul_div(n, 3, ~over = -4, ~mode))
@@ -57,7 +57,7 @@ fun proportions() =
 fun single_rounding() =
     let
         fun share(n) =
-            Int.mul_div(n, 1, ~over = high, ~mode = Dec.TiesToEven)
+            Int.mul_div(n, 1, ~over = high, ~mode = TiesToEven)
     in
     List.map([high div 2, high div 2 + 1], share)
     |> Test.equal(~expected = [0, 1])

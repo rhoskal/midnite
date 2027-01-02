@@ -90,7 +90,7 @@ await server(live, [], async (port, { expect, resume, stop }) => {
   assert.equal(response(await second.read()).body, "two");
   stop();
   await expect("joined");
-}, { error: "HTTP request failed: decimal overflow at test/Live.nite:166:48" });
+}, { error: "HTTP request failed: decimal overflow at test/Live.nite:165:48" });
 
 // Timeout sends a fixed answer but the *job* retains the only slot while
 // its cleanup is suspended. An ungranted file write remains denied.
@@ -214,11 +214,11 @@ await server(live, [], async (port, { expect, resume, stop, err }) => {
   }
   await expect("joined");
 }, { error: [
-  "HTTP request failed: division by zero at test/Live.nite:160:44",
-  "HTTP request failed: mod by zero at test/Live.nite:50:62",
-  "HTTP request failed: job 1: mod by zero at test/Live.nite:102:32; job 2: division by zero at test/Live.nite:108:34",
-  "HTTP request failed: mod by zero at test/Live.nite:145:24",
-  "HTTP request failed: division by zero at test/Live.nite:156:52; during cleanup: mod by zero at test/Live.nite:145:24",
+  "HTTP request failed: division by zero at test/Live.nite:159:44",
+  "HTTP request failed: mod by zero at test/Live.nite:49:62",
+  "HTTP request failed: job 1: mod by zero at test/Live.nite:101:32; job 2: division by zero at test/Live.nite:107:34",
+  "HTTP request failed: mod by zero at test/Live.nite:144:24",
+  "HTTP request failed: division by zero at test/Live.nite:155:52; during cleanup: mod by zero at test/Live.nite:144:24",
 ].join("\n") }, ["--allow-write=receipt"]);
 
 // Cancellation isn't a panic. A panic in protected cleanup is still
@@ -236,7 +236,7 @@ for (const timeout of [false, true]) {
     resume();
     stop();
     await expect("joined");
-  }, { error: "HTTP request failed: mod by zero at test/Live.nite:145:24" });
+  }, { error: "HTTP request failed: mod by zero at test/Live.nite:144:24" });
 }
 
 // A panic in a job alongside serve still stops the whole command.
@@ -247,7 +247,7 @@ await server(live, ["outside"], async (port, { expect, resume }) => {
   resume();
   assert.equal(await slow.read(), "");
   await expect("released peer");
-}, { status: 123, error: "runtime error: division by zero at test/Live.nite:209:44\nmidnite: the program exited with code 1" });
+}, { status: 123, error: "runtime error: division by zero at test/Live.nite:208:44\nmidnite: the program exited with code 1" });
 
 // Cancel with authorization in flight. No late bind or readiness message.
 await run("test/Starts.nite", [grant, "--", "cancel"], () => {});

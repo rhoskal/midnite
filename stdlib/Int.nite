@@ -2,8 +2,13 @@
 ##
 ## Use `+`, `-`, `*`, `div`, `mod` and `^` for arithmetic. Every result
 ## must fit between `-9223372036854775808` and `9223372036854775807`,
-## inclusive. Overflow is a runtime failure. For errors as values, write
-## `import Checked`. For operations on bits, write `import Bitwise`.
+## inclusive. Overflow is a runtime failure. For operations on bits,
+## write `import Bitwise`.
+##
+## To handle errors as values, use the `try_` functions, such as
+## `Int.try_add` instead of `+`. They return a `Result` for that step,
+## not for the evaluation of its arguments. Write `import Arithmetic`
+## to match an `Arithmetic.Error` or choose a rounding mode for `Int.mul_div`.
 ##
 ## @since 0.1.0
 module Int exposing
@@ -17,15 +22,91 @@ module Int exposing
     , to_dec
     , to_float
     , to_string
+    , try_abs
+    , try_add
+    , try_divide
+    , try_gcd
+    , try_lcm
+    , try_mul_div
+    , try_multiply
+    , try_negate
+    , try_power
+    , try_remainder
+    , try_subtract
+    , try_sum
     )
 
-import Dec
+import Arithmetic
 import Option exposing (Option(..))
+import Result exposing (Result(..))
+
+
+## The sum `left + right`, or `Err(Arithmetic.Overflow)` if it doesn't fit.
+##
+## ```
+## Int.try_add(9223372036854775807, 1) == Err(Arithmetic.Overflow)
+## ```
+##
+## @stability stable
+## @since 0.1.0
+foreign fun try_add(left : Int, right : Int) : Result<Int, Arithmetic.Error>
+
+
+## Add integers from left to right, starting at `0`.
+##
+## Return `Err(Arithmetic.Overflow)` at the first running total that
+## doesn't fit, even if the final sum would fit.
+##
+## ```
+## Int.try_sum([]) == Ok(0)
+## Int.try_sum([45, 30, 15]) == Ok(90)
+## Int.try_sum([9223372036854775807, 1, -1]) == Err(Arithmetic.Overflow)
+## ```
+##
+## @stability stable
+## @since 0.1.0
+fun try_sum(list : List<Int>) : Result<Int, Arithmetic.Error> =
+    sum_from(list, ~total = 0)
+
+
+fun sum_from(list : List<Int>, ~total : Int) : Result<Int, Arithmetic.Error> =
+    match list with
+    | [] -> Ok(total)
+    | head :: tail ->
+        let
+            Ok(next) <- try_add(total, head)
+        in
+        sum_from(tail, ~total = next)
+    end
+
+
+## The difference `left - right`, or `Err(Arithmetic.Overflow)`.
+##
+## Only the difference must fit, not `-right`.
+##
+## ```
+## Int.try_subtract(-1, -9223372036854775808) == Ok(9223372036854775807)
+## ```
+##
+## @stability stable
+## @since 0.1.0
+foreign fun try_subtract(left : Int, right : Int) : Result<Int, Arithmetic.Error>
+
+
+## Negate `n`, or return `Err(Arithmetic.Overflow)` for the smallest `Int`.
+##
+## ```
+## Int.try_negate(-9223372036854775808) == Err(Arithmetic.Overflow)
+## ```
+##
+## @stability stable
+## @since 0.1.0
+foreign fun try_negate(n : Int) : Result<Int, Arithmetic.Error>
 
 
 ## The magnitude of `n`.
 ##
-## Only the smallest `Int` overflows. Use `Checked.abs_int` to handle
+## Only the smallest `Int` overflows. Use `Int.try_abs` to handle
 ## that case as a value.
 ##
 ## ```
@@ -39,6 +120,77 @@ fun abs(n : Int) : Int =
         -n
     else
         n
+
+
+## The magnitude of `n`, or `Err(Arithmetic.Overflow)` for the smallest `Int`.
+##
+## ```
+## Int.try_abs(-9223372036854775808) == Err(Arithmetic.Overflow)
+## ```
+##
+## @stability stable
+## @since 0.1.0
+fun try_abs(n : Int) : Result<Int, Arithmetic.Error> =
+    if n < 0 then
+        try_negate(n)
+    else
+        Ok(n)
+
+
+## The product `left * right`, or `Err(Arithmetic.Overflow)` if it doesn't fit.
+##
+## ```
+## Int.try_multiply(-9223372036854775808, -1) == Err(Arithmetic.Overflow)
+## ```
+##
+## @stability stable
+## @since 0.1.0
+foreign fun try_multiply(left : Int, right : Int) : Result<Int, Arithmetic.Error>
+
+
+## Divide `left` by `right`, rounding down as with `div`.
+##
+## A zero divisor gives `Err(Arithmetic.DivisionByZero)`. Dividing the
+## smallest `Int` by `-1` gives `Err(Arithmetic.Overflow)`.
+##
+## ```
+## Int.try_divide(-7, 2) == Ok(-4)
+## Int.try_divide(1, 0) == Err(Arithmetic.DivisionByZero)
+## ```
+##
+## @stability stable
+## @since 0.1.0
+foreign fun try_divide(left : Int, right : Int) : Result<Int, Arithmetic.Error>
+
+
+## The remainder of `left mod right`, or `Err(Arithmetic.DivisionByZero)`.
+##
+## A nonzero remainder has the divisor's sign. The quotient need not fit.
+##
+## ```
+## Int.try_remainder(-7, 2) == Ok(1)
+## Int.try_remainder(-9223372036854775808, -1) == Ok(0)
+## ```
+##
+## @stability stable
+## @since 0.1.0
+foreign fun try_remainder(left : Int, right : Int) : Result<Int, Arithmetic.Error>
+
+
+## Raise `base` to a nonnegative integer power.
+##
+## A zero exponent gives one. A negative exponent gives
+## `Err(Arithmetic.NegativeExponent)`. If the power doesn't fit,
+## the result is `Err(Arithmetic.Overflow)`.
+##
+## ```
+## Int.try_power(-2, ~exponent = 63) == Ok(-9223372036854775808)
+## Int.try_power(2, ~exponent = -1) == Err(Arithmetic.NegativeExponent)
+## ```
+##
+## @stability stable
+## @since 0.1.0
+foreign fun try_power(base : Int, ~exponent : Int) : Result<Int, Arithmetic.Error>
 
 
 ## Whether the number is divisible by two.
@@ -70,7 +222,7 @@ fun odd?(n : Int) : Bool =
 ## The nonnegative greatest common divisor of `left` and `right`.
 ##
 ## Two zeros give zero. A result of `2 ^ 63` overflows. Use
-## `Checked.gcd_int` to handle that case as a value.
+## `Int.try_gcd` to handle that case as a value.
 ##
 ## ```
 ## Int.gcd(-18, 24) == 6
@@ -81,16 +233,38 @@ fun odd?(n : Int) : Bool =
 ## @stability stable
 ## @since 0.1.0
 fun gcd(left : Int, right : Int) : Int =
+    signed_gcd(left, right)
+    |> abs()
+
+
+# Only taking the magnitude can overflow. Leave that step to the caller.
+fun signed_gcd(left : Int, right : Int) : Int =
     if right == 0 then
-        abs(left)
+        left
     else
-        gcd(right, left mod right)
+        signed_gcd(right, left mod right)
+
+
+## The nonnegative greatest common divisor, or `Err(Arithmetic.Overflow)`.
+##
+## Two zeros give zero. Only a result of `2 ^ 63` overflows.
+##
+## ```
+## Int.try_gcd(-9223372036854775808, 0) == Err(Arithmetic.Overflow)
+## Int.try_gcd(-9223372036854775808, -1) == Ok(1)
+## ```
+##
+## @stability stable
+## @since 0.1.0
+fun try_gcd(left : Int, right : Int) : Result<Int, Arithmetic.Error> =
+    signed_gcd(left, right)
+    |> try_abs()
 
 
 ## The nonnegative least common multiple of `left` and `right`.
 ##
 ## A zero on either side gives zero. The common factor is divided out
-## before multiplying. If the result might overflow, use `Checked.lcm_int`.
+## before multiplying. If the result might overflow, use `Int.try_lcm`.
 ##
 ## ```
 ## Int.lcm(6, -8) == 24
@@ -106,23 +280,73 @@ fun lcm(left : Int, right : Int) : Int =
         abs(left div gcd(left, right) * right)
 
 
-## Multiply `left` by `right`, then divide by `over` and round once to an `Int`.
+## The nonnegative least common multiple, or `Err(Arithmetic.Overflow)`.
 ##
-## The product is exact even when it doesn't fit in an `Int`. The rounding
-## modes are the same as for `Dec.round`, but there's no conversion to `Dec`.
-## A zero divisor or a rounded quotient outside the `Int` range is a runtime
-## failure. Use `Checked.mul_div_int` to handle either error.
+## A zero on either side gives zero.
 ##
 ## ```
-## Int.mul_div(125, 10, ~over = 100, ~mode = Dec.TiesToEven) == 12
-## Int.mul_div(125, 10, ~over = 100, ~mode = Dec.TiesAwayFromZero) == 13
-## Int.mul_div(9223372036854775807, 2, ~over = 3, ~mode = Dec.Floor)
+## Int.try_lcm(9223372036854775807, 2) == Err(Arithmetic.Overflow)
+## Int.try_lcm(-6, 8) == Ok(24)
+## ```
+##
+## @stability stable
+## @since 0.1.0
+fun try_lcm(left : Int, right : Int) : Result<Int, Arithmetic.Error> =
+    if left == 0 or right == 0 then
+        Ok(0)
+    else
+        let
+            Ok(factor) <- try_gcd(left, right)
+            Ok(product) <- try_multiply(left div factor, right)
+        in
+        try_abs(product)
+
+
+## Multiply `left` by `right`, then divide by `over` and round once to an `Int`.
+##
+## The product is exact even when it doesn't fit in an `Int`. Choose an
+## `Arithmetic.Rounding` mode for the quotient. There's no conversion to
+## `Dec` or `Float`. A zero divisor or a rounded quotient outside the `Int`
+## range is a runtime failure. Use `Int.try_mul_div` to handle either error.
+##
+## ```
+## Int.mul_div(125, 10, ~over = 100, ~mode = Arithmetic.TiesToEven) == 12
+## Int.mul_div(125, 10, ~over = 100, ~mode = Arithmetic.TiesAwayFromZero) == 13
+## Int.mul_div(9223372036854775807, 2, ~over = 3, ~mode = Arithmetic.Floor)
 ##   == 6148914691236517204
 ## ```
 ##
 ## @stability stable
 ## @since 0.1.0
-foreign fun mul_div(left : Int, right : Int, ~over : Int, ~mode : Dec.Rounding) : Int
+foreign fun mul_div(
+    left : Int,
+    right : Int,
+    ~over : Int,
+    ~mode : Arithmetic.Rounding
+) : Int
+
+
+## Divide the exact product of `left` and `right` by `over`, as in `Int.mul_div`.
+##
+## A zero divisor gives `Err(Arithmetic.DivisionByZero)`. Only the quotient
+## rounded using `mode` needs to fit in an `Int`. Otherwise return
+## `Err(Arithmetic.Overflow)`.
+##
+## ```
+## Int.try_mul_div(9223372036854775807, 2, ~over = 2, ~mode = Arithmetic.Floor)
+##   == Ok(9223372036854775807)
+## Int.try_mul_div(10, 3, ~over = 0, ~mode = Arithmetic.Ceiling)
+##   == Err(Arithmetic.DivisionByZero)
+## ```
+##
+## @stability stable
+## @since 0.1.0
+foreign fun try_mul_div(
+    left : Int,
+    right : Int,
+    ~over : Int,
+    ~mode : Arithmetic.Rounding
+) : Result<Int, Arithmetic.Error>
 
 
 ## Convert `n` to a `Dec` without losing precision.

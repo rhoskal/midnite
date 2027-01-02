@@ -1,4 +1,4 @@
-import Checked
+import Arithmetic exposing (Rounding(..))
 
 
 rate = 1.25
@@ -26,45 +26,45 @@ fun product(n : Dec) =
     List.product([n, 2, 0])
 
 
-add = Checked.add_dec
+add = Dec.try_add
 
 
-subtract = Checked.subtract_dec
+subtract = Dec.try_subtract
 
 
-negate = Checked.negate_dec
+negate = Dec.try_negate
 
 
-multiply = Checked.multiply_dec
+multiply = Dec.try_multiply
 
 
-divide = Checked.divide_dec
+divide = Dec.try_divide
 
 
-mul_div = Checked.mul_div_dec
+mul_div = Dec.try_mul_div
 
 
-power = Checked.power_dec
+power = Dec.try_power
 
 
 fun round(n, places) =
-    Checked.round_dec(n, ~places, ~mode = Dec.TiesToEven)
+    Dec.try_round(n, ~places, ~mode = TiesToEven)
 
 
 fun round_away(n, places) =
-    Checked.round_dec(n, ~places, ~mode = Dec.TiesAwayFromZero)
+    Dec.try_round(n, ~places, ~mode = TiesAwayFromZero)
 
 
 fun floor(n, places) =
-    Checked.round_dec(n, ~places, ~mode = Dec.Floor)
+    Dec.try_round(n, ~places, ~mode = Floor)
 
 
 fun ceiling(n, places) =
-    Checked.round_dec(n, ~places, ~mode = Dec.Ceiling)
+    Dec.try_round(n, ~places, ~mode = Ceiling)
 
 
 fun truncate(n, places) =
-    Checked.round_dec(n, ~places, ~mode = Dec.Truncate)
+    Dec.try_round(n, ~places, ~mode = Truncate)
 
 
 fun op_add(a : Dec, b) =
@@ -95,23 +95,23 @@ fun op_power(a : Dec, b) =
 
 
 fun op_round(n, places) =
-    Dec.round(n, ~places, ~mode = Dec.TiesToEven)
+    Dec.round(n, ~places, ~mode = TiesToEven)
 
 
 fun op_round_away(n, places) =
-    Dec.round(n, ~places, ~mode = Dec.TiesAwayFromZero)
+    Dec.round(n, ~places, ~mode = TiesAwayFromZero)
 
 
 fun op_floor(n, places) =
-    Dec.round(n, ~places, ~mode = Dec.Floor)
+    Dec.round(n, ~places, ~mode = Floor)
 
 
 fun op_ceiling(n, places) =
-    Dec.round(n, ~places, ~mode = Dec.Ceiling)
+    Dec.round(n, ~places, ~mode = Ceiling)
 
 
 fun op_truncate(n, places) =
-    Dec.round(n, ~places, ~mode = Dec.Truncate)
+    Dec.round(n, ~places, ~mode = Truncate)
 
 
 fun intermediate(a : Dec) =
@@ -119,7 +119,7 @@ fun intermediate(a : Dec) =
 
 
 fun argument(a : Dec) =
-    Checked.subtract_dec(a + 1, 1)
+    Dec.try_subtract(a + 1, 1)
 
 
 main = Pair(read("-170141183460469231731.687303715884105728"), read("19.90"))

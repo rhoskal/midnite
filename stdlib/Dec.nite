@@ -5,7 +5,11 @@
 ## and `String.to_dec` to read digits without passing through a `Float`.
 ## `*` and `/` each round to the nearest step, ties to even. To round
 ## `a * b / c` just once, use `Dec.mul_div`. Each result must fit.
-## For errors as values, `import Checked`.
+##
+## To handle errors as values, use the `try_` functions, such as
+## `Dec.try_multiply` instead of `*`. They return a `Result` for that step,
+## not for the evaluation of its arguments. Write `import Arithmetic`
+## to match an `Arithmetic.Error` or choose an `Arithmetic.Rounding` mode.
 ##
 ## ```
 ## 0.1 + 0.2 == 0.3
@@ -15,22 +19,95 @@
 ##
 ## @since 0.1.0
 module Dec exposing
-    ( Rounding(..)
-    , abs
+    ( abs
     , format
     , mul_div
     , round
     , to_float
     , to_int
     , to_string
+    , try_abs
+    , try_add
+    , try_divide
+    , try_format
+    , try_mul_div
+    , try_multiply
+    , try_negate
+    , try_power
+    , try_round
+    , try_subtract
+    , try_sum
     )
 
+import Arithmetic
 import Option exposing (Option(..))
+import Result exposing (Result(..))
+
+
+## The exact sum `left + right`, or `Err(Arithmetic.Overflow)` if it doesn't fit.
+##
+## ```
+## Dec.try_add(0.1, 0.2) == Ok(0.3)
+## ```
+##
+## @stability stable
+## @since 0.1.0
+foreign fun try_add(left : Dec, right : Dec) : Result<Dec, Arithmetic.Error>
+
+
+## Add decimals from left to right, starting at `0.0`.
+##
+## Return `Err(Arithmetic.Overflow)` at the first running total that
+## doesn't fit, even if a later amount would bring it back in range.
+##
+## ```
+## Dec.try_sum([]) == Ok(0.0)
+## Dec.try_sum([19.90, 2.50, -1]) == Ok(21.40)
+## Dec.try_sum([1.0e20, 1.0e20, -1.0e20]) == Err(Arithmetic.Overflow)
+## ```
+##
+## @stability stable
+## @since 0.1.0
+fun try_sum(list : List<Dec>) : Result<Dec, Arithmetic.Error> =
+    sum_from(list, ~total = 0.0)
+
+
+fun sum_from(list : List<Dec>, ~total : Dec) : Result<Dec, Arithmetic.Error> =
+    match list with
+    | [] -> Ok(total)
+    | head :: tail ->
+        let
+            Ok(next) <- try_add(total, head)
+        in
+        sum_from(tail, ~total = next)
+    end
+
+
+## The exact difference `left - right`, or `Err(Arithmetic.Overflow)`.
+##
+## ```
+## Dec.try_subtract(2.0, 7.0) == Ok(-5.0)
+## ```
+##
+## @stability stable
+## @since 0.1.0
+foreign fun try_subtract(left : Dec, right : Dec) : Result<Dec, Arithmetic.Error>
+
+
+## Negate `n`, or return `Err(Arithmetic.Overflow)` for the smallest `Dec`.
+##
+## ```
+## Dec.try_negate(-7.0) == Ok(7.0)
+## ```
+##
+## @stability stable
+## @since 0.1.0
+foreign fun try_negate(n : Dec) : Result<Dec, Arithmetic.Error>
 
 
 ## The magnitude of `n`.
 ##
-## Only the smallest `Dec` overflows. Use `Checked.abs_dec` to handle
+## Only the smallest `Dec` overflows. Use `Dec.try_abs` to handle
 ## that case as a value.
 ##
 ## ```
@@ -47,33 +124,67 @@ fun abs(n : Dec) : Dec =
         n
 
 
-## How to choose between neighbouring values when rounding.
-##
-## `Dec.round`, `Dec.format`, `Dec.mul_div`, `Int.mul_div`,
-## `Float.round_to_int` and `Float.round_to_dec` use the same rules.
-##
-## `TiesToEven` and `TiesAwayFromZero` choose the nearest value. When
-## exactly halfway, choose the neighbour with an even last digit or the
-## one farther from zero, respectively.
-##
-## `Floor` rounds towards negative infinity, `Ceiling` towards positive
-## infinity and `Truncate` towards zero. Exact values stay unchanged.
+## The magnitude of `n`, or `Err(Arithmetic.Overflow)` for the smallest `Dec`.
 ##
 ## ```
-## Dec.round(-2.5, ~places = 0, ~mode = Dec.TiesAwayFromZero) == -3.0
-## Dec.round(-1.21, ~places = 1, ~mode = Dec.Floor) == -1.3
-## Dec.round(1.21, ~places = 1, ~mode = Dec.Ceiling) == 1.3
-## Dec.round(-1.29, ~places = 1, ~mode = Dec.Truncate) == -1.2
+## Dec.try_abs(-170141183460469231731.687303715884105728) == Err(Arithmetic.Overflow)
 ## ```
 ##
 ## @stability stable
 ## @since 0.1.0
-type Rounding =
-    | TiesToEven
-    | TiesAwayFromZero
-    | Floor
-    | Ceiling
-    | Truncate
+fun try_abs(n : Dec) : Result<Dec, Arithmetic.Error> =
+    if n < 0.0 then
+        try_negate(n)
+    else
+        Ok(n)
+
+
+## Multiply, rounding once to 18 decimal places, nearest with ties to even.
+##
+## Only the rounded product needs to fit. Otherwise return
+## `Err(Arithmetic.Overflow)`.
+##
+## ```
+## Dec.try_multiply(100.0, 2) == Ok(200.0)
+## Dec.try_multiply(4_000_000_000, 4_000_000_000) == Ok(16000000000000000000.0)
+## Int.try_multiply(4_000_000_000, 4_000_000_000) == Err(Arithmetic.Overflow)
+## ```
+##
+## @stability stable
+## @since 0.1.0
+foreign fun try_multiply(left : Dec, right : Dec) : Result<Dec, Arithmetic.Error>
+
+
+## Divide, rounding once to 18 decimal places, nearest with ties to even.
+##
+## Return `Err(Arithmetic.DivisionByZero)` for a zero divisor, or
+## `Err(Arithmetic.Overflow)` if the rounded quotient doesn't fit.
+##
+## ```
+## Dec.try_divide(1.0, 3) == Ok(0.333333333333333333)
+## Dec.try_divide(1.0, 0) == Err(Arithmetic.DivisionByZero)
+## ```
+##
+## @stability stable
+## @since 0.1.0
+foreign fun try_divide(left : Dec, right : Dec) : Result<Dec, Arithmetic.Error>
+
+
+## Raise a decimal `base` to an integer power.
+##
+## A zero exponent gives one. A negative exponent first takes the rounded
+## reciprocal, returning `Err(Arithmetic.DivisionByZero)` if `base` is zero.
+## As with `^`, repeated squaring starts at the lowest bit of the exponent's
+## magnitude. Each multiplication rounds and can return `Err(Arithmetic.Overflow)`.
+##
+## ```
+## Dec.try_power(2.0, ~exponent = -3) == Ok(0.125)
+## Dec.try_power(10.0, ~exponent = 21) == Err(Arithmetic.Overflow)
+## ```
+##
+## @stability stable
+## @since 0.1.0
+foreign fun try_power(base : Dec, ~exponent : Int) : Result<Dec, Arithmetic.Error>
 
 
 ## Round `n` to `places` digits after the decimal point using `mode`.
@@ -81,16 +192,35 @@ type Rounding =
 ## This rounds the value you pass in, not the calculation that produced it.
 ## Use `Dec.mul_div` to round a product or quotient directly to `places`.
 ## A count outside `0` through `18` or a result that overflows is a
-## runtime failure. Use `Checked.round_dec` to handle either error.
+## runtime failure. Use `Dec.try_round` to handle either error.
 ##
 ## ```
-## Dec.round(-2.5, ~places = 0, ~mode = Dec.TiesToEven) == -2.0
-## Dec.round(3.09 / 1.20, ~places = 2, ~mode = Dec.TiesToEven) == 2.58
+## Dec.round(-2.5, ~places = 0, ~mode = Arithmetic.TiesToEven) == -2.0
+## Dec.round(3.09 / 1.20, ~places = 2, ~mode = Arithmetic.TiesToEven) == 2.58
 ## ```
 ##
 ## @stability stable
 ## @since 0.1.0
-foreign fun round(n : Dec, ~places : Int, ~mode : Rounding) : Dec
+foreign fun round(n : Dec, ~places : Int, ~mode : Arithmetic.Rounding) : Dec
+
+
+## Round `n` to `places` decimal places using `mode`, as in `Dec.round`.
+##
+## Return `Err(Arithmetic.InvalidPlaces)` for a count outside `0` through
+## `18`, or `Err(Arithmetic.Overflow)` if the rounded result doesn't fit.
+##
+## ```
+## Dec.try_round(1.0, ~places = 19, ~mode = Arithmetic.TiesToEven)
+##   == Err(Arithmetic.InvalidPlaces)
+## ```
+##
+## @stability stable
+## @since 0.1.0
+foreign fun try_round(
+    n : Dec,
+    ~places : Int,
+    ~mode : Arithmetic.Rounding
+) : Result<Dec, Arithmetic.Error>
 
 
 ## Round `left * right / over` once, directly to `places` decimal places.
@@ -100,17 +230,19 @@ foreign fun round(n : Dec, ~places : Int, ~mode : Rounding) : Dec
 ## or pass `1` as the second factor for a quotient.
 ##
 ## A count outside `0` through `18`, a zero divisor or a result that
-## overflows is a runtime failure. Use `Checked.mul_div_dec` to handle
+## overflows is a runtime failure. Use `Dec.try_mul_div` to handle
 ## these errors as values.
 ##
 ## In the first two examples the exact quotient is just below `0.015`.
 ## The `/` operator rounds it to `0.015` before `Dec.round` sees it.
 ##
 ## ```
-## Dec.round(3.00000001 * 2.99999999 / 600, ~places = 2, ~mode = Dec.TiesToEven) == 0.02
+## Dec.round(3.00000001 * 2.99999999 / 600,
+##           ~places = 2, ~mode = Arithmetic.TiesToEven) == 0.02
 ## Dec.mul_div(3.00000001, 2.99999999, ~over = 600,
-##             ~places = 2, ~mode = Dec.TiesToEven) == 0.01
-## Dec.mul_div(1.0e20, 3, ~over = 4, ~places = 18, ~mode = Dec.Floor) == 7.5e19
+##             ~places = 2, ~mode = Arithmetic.TiesToEven) == 0.01
+## Dec.mul_div(1.0e20, 3, ~over = 4, ~places = 18, ~mode = Arithmetic.Floor)
+##   == 7.5e19
 ## ```
 ##
 ## @stability stable
@@ -120,8 +252,33 @@ foreign fun mul_div(
     right : Dec,
     ~over : Dec,
     ~places : Int,
-    ~mode : Rounding
+    ~mode : Arithmetic.Rounding
 ) : Dec
+
+
+## Round `left * right / over` once, as in `Dec.mul_div`.
+##
+## If `places` is outside `0` through `18`, return `Err(Arithmetic.InvalidPlaces)`.
+## Otherwise a zero divisor gives `Err(Arithmetic.DivisionByZero)` and a rounded
+## result outside the `Dec` range gives `Err(Arithmetic.Overflow)`. The product
+## itself need not fit.
+##
+## ```
+## Dec.try_mul_div(1.0e20, 3, ~over = 4, ~places = 2, ~mode = Arithmetic.TiesToEven)
+##   == Ok(7.5e19)
+## Dec.try_mul_div(10, 3, ~over = 0, ~places = 2, ~mode = Arithmetic.TiesToEven)
+##   == Err(Arithmetic.DivisionByZero)
+## ```
+##
+## @stability stable
+## @since 0.1.0
+foreign fun try_mul_div(
+    left : Dec,
+    right : Dec,
+    ~over : Dec,
+    ~places : Int,
+    ~mode : Arithmetic.Rounding
+) : Result<Dec, Arithmetic.Error>
 
 
 ## The same value as an `Int`, if it fits exactly.
@@ -179,15 +336,36 @@ foreign fun to_string(n : Dec) : String
 ## there's no decimal point. A value rounded to zero has no minus sign.
 ##
 ## A count outside `0` through `18` or a rounded value that doesn't fit
-## in a `Dec` is a runtime failure. Use `Checked.format_dec` to handle
+## in a `Dec` is a runtime failure. Use `Dec.try_format` to handle
 ## either error.
 ##
 ## ```
-## Dec.format(19.9, ~places = 2, ~mode = Dec.TiesToEven) == "19.90"
-## Dec.format(19.995, ~places = 2, ~mode = Dec.TiesToEven) == "20.00"
-## Dec.format(-2.5, ~places = 0, ~mode = Dec.TiesAwayFromZero) == "-3"
+## Dec.format(19.9, ~places = 2, ~mode = Arithmetic.TiesToEven) == "19.90"
+## Dec.format(19.995, ~places = 2, ~mode = Arithmetic.TiesToEven) == "20.00"
+## Dec.format(-2.5, ~places = 0, ~mode = Arithmetic.TiesAwayFromZero) == "-3"
 ## ```
 ##
 ## @stability stable
 ## @since 0.1.0
-foreign fun format(n : Dec, ~places : Int, ~mode : Rounding) : String
+foreign fun format(n : Dec, ~places : Int, ~mode : Arithmetic.Rounding) : String
+
+
+## Write `n` with a fixed number of decimal places, as in `Dec.format`.
+##
+## As with `Dec.try_round`, return `Err(Arithmetic.InvalidPlaces)` for a
+## count outside `0` through `18`, or `Err(Arithmetic.Overflow)` if the
+## rounded value doesn't fit in a `Dec`.
+##
+## ```
+## Dec.try_format(7, ~places = 2, ~mode = Arithmetic.TiesToEven) == Ok("7.00")
+## Dec.try_format(170141183460469231731.5, ~places = 0, ~mode = Arithmetic.Ceiling)
+##   == Err(Arithmetic.Overflow)
+## ```
+##
+## @stability stable
+## @since 0.1.0
+foreign fun try_format(
+    n : Dec,
+    ~places : Int,
+    ~mode : Arithmetic.Rounding
+) : Result<String, Arithmetic.Error>

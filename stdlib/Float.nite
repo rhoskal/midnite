@@ -5,9 +5,10 @@
 ## trigonometric functions, `exp` and logarithms can vary by platform.
 ##
 ## `Float.to_int` and `Float.to_dec` require an exact conversion. To allow
-## rounding, use `Float.round_to_int` or `Float.round_to_dec`. All four
-## give `None` if the result doesn't fit. With `round`, `floor`, `ceiling`
-## and `truncate` an out-of-range or non-finite result is a runtime failure.
+## rounding, use `Float.round_to_int` or `Float.round_to_dec` and write
+## `import Arithmetic` to choose a rounding mode. All four give `None` if
+## the result doesn't fit. With `round`, `floor`, `ceiling` and `truncate`
+## an out-of-range or non-finite result is a runtime failure.
 ##
 ## @since 0.1.0
 module Float exposing
@@ -44,7 +45,7 @@ module Float exposing
     , truncate
     )
 
-import Dec
+import Arithmetic
 import Int
 import Option exposing (Option(..))
 
@@ -390,14 +391,16 @@ foreign fun decimal(x : Float, exact : (Dec) -> a, ~invalid : a) : a
 ## outside the `Dec` range gives `None`.
 ##
 ## ```
-## Float.round_to_dec(0.1f64, ~places = 2, ~mode = Dec.TiesToEven) == Some(0.1)
-## Float.round_to_dec(2.675f64, ~places = 2, ~mode = Dec.TiesToEven) == Some(2.67)
-## Dec.round(2.675, ~places = 2, ~mode = Dec.TiesToEven) == 2.68
+## Float.round_to_dec(0.1f64, ~places = 2, ~mode = Arithmetic.TiesToEven)
+##   == Some(0.1)
+## Float.round_to_dec(2.675f64, ~places = 2, ~mode = Arithmetic.TiesToEven)
+##   == Some(2.67)
+## Dec.round(2.675, ~places = 2, ~mode = Arithmetic.TiesToEven) == 2.68
 ## ```
 ##
 ## @stability stable
 ## @since 0.1.0
-fun round_to_dec(x : Float, ~places : Int, ~mode : Dec.Rounding) : Option<Dec> =
+fun round_to_dec(x : Float, ~places : Int, ~mode : Arithmetic.Rounding) : Option<Dec> =
     rounded_decimal(x, Some, ~places, ~mode, ~invalid = None)
 
 
@@ -405,36 +408,36 @@ foreign fun rounded_decimal(
     x : Float,
     rounded : (Dec) -> a,
     ~places : Int,
-    ~mode : Dec.Rounding,
+    ~mode : Arithmetic.Rounding,
     ~invalid : a
 ) : a
 
 
 ## Round `x` to an `Int`, or return `None` if the result doesn't fit.
 ##
-## Round the stored binary value using `mode`. `Dec.TiesAwayFromZero`
+## Round the stored binary value using `mode`. `Arithmetic.TiesAwayFromZero`
 ## gives the same answers as `Float.round`. An infinity or `NaN` gives
 ## `None` in every mode.
 ##
 ## ```
-## Float.round_to_int(-2.5f64, ~mode = Dec.TiesToEven) == Some(-2)
-## Float.round_to_int(-2.5f64, ~mode = Dec.Floor) == Some(-3)
-## Float.round_to_int(Float.infinity, ~mode = Dec.Truncate) == None
+## Float.round_to_int(-2.5f64, ~mode = Arithmetic.TiesToEven) == Some(-2)
+## Float.round_to_int(-2.5f64, ~mode = Arithmetic.Floor) == Some(-3)
+## Float.round_to_int(Float.infinity, ~mode = Arithmetic.Truncate) == None
 ## ```
 ##
 ## @stability stable
 ## @since 0.1.0
-fun round_to_int(x : Float, ~mode : Dec.Rounding) : Option<Int> =
+fun round_to_int(x : Float, ~mode : Arithmetic.Rounding) : Option<Int> =
     # Only magnitudes below 2^52 can have a fraction. Both neighbours
     # then fit. Leave larger values, infinities and NaN to the exact check.
     if abs(x) < 0x10_0000_0000_0000 then
         Some(
             match mode with
-            | Dec.TiesToEven -> nearest_even(x)
-            | Dec.TiesAwayFromZero -> round(x)
-            | Dec.Floor -> floor(x)
-            | Dec.Ceiling -> ceiling(x)
-            | Dec.Truncate -> truncate(x)
+            | Arithmetic.TiesToEven -> nearest_even(x)
+            | Arithmetic.TiesAwayFromZero -> round(x)
+            | Arithmetic.Floor -> floor(x)
+            | Arithmetic.Ceiling -> ceiling(x)
+            | Arithmetic.Truncate -> truncate(x)
             end
         )
     else
