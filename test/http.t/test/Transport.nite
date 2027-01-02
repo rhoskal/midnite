@@ -4,6 +4,7 @@ module Transport exposing
     ( main
     )
 
+import Arithmetic
 import Bitwise
 import Cli
 import Http
@@ -25,7 +26,7 @@ fun respond(request : Http.Request) =
     | ["power"] -> Http.ok(Int.to_string(Task.simulate(fn () -> 2 ^ -1)))
     | ["shift"] -> Http.ok(Int.to_string(Bitwise.rotate_left(1, ~by = 64)))
     | ["float"] -> Http.ok(Int.to_string(Float.round(Float.nan)))
-    | ["places"] -> Http.ok(Dec.format(7, ~places = 19, ~mode = Dec.TiesToEven))
+    | ["places"] -> Http.ok(Dec.format(7, ~places = 19, ~mode = Arithmetic.TiesToEven))
     | ["headers"] ->
         Http.values(request.headers, ~name = "X-Note")
             ++ Http.values(request.headers, ~name = "Cookie")

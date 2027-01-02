@@ -14,6 +14,7 @@ module Library.FloatTest exposing
     , rounding_limits
     )
 
+import Arithmetic exposing (Rounding(..))
 import Support.Table as Table
 import Test
 
@@ -146,8 +147,7 @@ fun exact_int() =
     )
 
 
-rounding_modes =
-    [Dec.TiesToEven, Dec.TiesAwayFromZero, Dec.Floor, Dec.Ceiling, Dec.Truncate]
+rounding_modes = [TiesToEven, TiesAwayFromZero, Floor, Ceiling, Truncate]
 
 
 fun rounded(x) =
@@ -237,14 +237,14 @@ fun rounded_dec_places() =
         tiny = 5.0e-324f64
         tie = 2f64 ^ -19
     in
-    [ convert(tiny, 18, Dec.TiesToEven)
-    , convert(tiny, 18, Dec.Ceiling)
-    , convert(-tiny, 0, Dec.Floor)
-    , convert(0.1f64, 18, Dec.TiesToEven)
-    , convert(tie, 18, Dec.TiesToEven)
-    , convert(tie, 18, Dec.TiesAwayFromZero)
-    , convert(0, -1, Dec.Floor)
-    , convert(0, 19, Dec.Ceiling)
+    [ convert(tiny, 18, TiesToEven)
+    , convert(tiny, 18, Ceiling)
+    , convert(-tiny, 0, Floor)
+    , convert(0.1f64, 18, TiesToEven)
+    , convert(tie, 18, TiesToEven)
+    , convert(tie, 18, TiesAwayFromZero)
+    , convert(0, -1, Floor)
+    , convert(0, 19, Ceiling)
     ]
     |> Test.equal(
         ~expected =

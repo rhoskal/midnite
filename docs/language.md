@@ -404,13 +404,18 @@ Integers never wrap or silently lose precision: `2 ^ 53 + 1 == 2 ^ 53` is
 To handle failures as values, use the `try_` functions in `Int` and `Dec`.
 For example, [`Int.try_add(9223372036854775807, 1)`](library/Int.md#try_add)
 gives `Err(Arithmetic.Overflow)`. `Int.try_divide` and `Int.try_remainder`
-follow the same rules as `div` and `mod`. You don't need an import to call
-these functions. Write `import Arithmetic` to name their shared error type,
-[`Arithmetic.Error`](library/Arithmetic.md#error), or match a particular error.
+follow the same rules as `div` and `mod`. These calls need no import.
+
+Write `import Arithmetic` to name the shared error type
+[`Arithmetic.Error`](library/Arithmetic.md#error), match a particular error
+or choose a rounding mode. The `~mode` argument has type
+[`Arithmetic.Rounding`](library/Arithmetic.md#rounding) for `Int`, `Dec`
+and `Float`. With `import Arithmetic exposing (Rounding(..))` you can
+write `TiesToEven` instead of `Arithmetic.TiesToEven`.
 
 To take a fraction of an `Int`, use [`Int.mul_div`](library/Int.md#mul_div).
 For example, ten percent of 125 cents rounds to 12 cents with
-`Int.mul_div(125, 10, ~over = 100, ~mode = Dec.TiesToEven)`.
+`Int.mul_div(125, 10, ~over = 100, ~mode = Arithmetic.TiesToEven)`.
 This is one operation: the product can be wider than an `Int` and the
 quotient rounds just once, without going through `Dec` or `Float`.
 [`Int.try_mul_div`](library/Int.md#try_mul_div) returns an `Err`
@@ -445,27 +450,27 @@ division round once to 18 places, nearest with ties to even. `1.0 / 3 * 3`
 is `0.999999999999999999`. A tiny product can round to zero. Each rounded
 result must fit, even if the next operation would bring it back in range.
 
-To round to cents, use [`Dec.round`](library/Dec.md). For example,
-`Dec.round(3.09 / 1.20, ~places = 2, ~mode = Dec.TiesToEven)` gives `2.58`.
-`Dec.TiesAwayFromZero` also rounds to the nearest value but breaks ties
-away from zero. `Dec.Floor` rounds down, `Dec.Ceiling` up and `Dec.Truncate`
-towards zero.
+To round to cents, use [`Dec.round`](library/Dec.md#round). For example,
+`Dec.round(3.09 / 1.20, ~places = 2, ~mode = Arithmetic.TiesToEven)` gives
+`2.58`. `Arithmetic.TiesAwayFromZero` also rounds to the nearest value but
+breaks ties away from zero. `Arithmetic.Floor` rounds down,
+`Arithmetic.Ceiling` up and `Arithmetic.Truncate` towards zero.
 
 `Dec.round` rounds the value it receives. For example,
 `0.500000000000000001 * 0.01` is just over half a cent in exact arithmetic,
 but the multiplication rounds it to `0.005`. Rounding that to cents with
-`Dec.TiesToEven` gives `0.00`, not `0.01`.
+`Arithmetic.TiesToEven` gives `0.00`, not `0.01`.
 
 To round `a * b / c` just once, use [`Dec.mul_div`](library/Dec.md#mul_div).
 It rounds the exact quotient directly to the requested number of places.
 Only the final result must fit. For the product above,
 `Dec.mul_div(0.500000000000000001, 0.01, ~over = 1, ~places = 2,
-~mode = Dec.TiesToEven)` gives `0.01`. For division alone, pass `1` as
+~mode = Arithmetic.TiesToEven)` gives `0.01`. For division alone, pass `1` as
 the second factor. Any rounding in the arguments has already happened.
 
 For text with a fixed number of places, use [`Dec.format`](library/Dec.md#format).
 It rounds like `Dec.round` but keeps trailing zeros:
-`Dec.format(19.9, ~places = 2, ~mode = Dec.TiesToEven)` gives `"19.90"`.
+`Dec.format(19.9, ~places = 2, ~mode = Arithmetic.TiesToEven)` gives `"19.90"`.
 With zero places it omits the point. All three functions accept `0` through
 `18` places and require the rounded value to fit in a `Dec`.
 
@@ -512,13 +517,13 @@ convert back either.
 To round a `Float` to an `Int`, choose `Float.round` (halves away from
 zero), `floor`, `ceiling` or `truncate`. The rounded result must fit.
 For an `Option` instead, use [`Float.round_to_int`](library/Float.md#round_to_int)
-with the same modes as `Dec.round`. For example,
-`Float.round_to_int(-2.5f64, ~mode = Dec.TiesToEven)` gives `Some(-2)`.
+with a [rounding mode](library/Arithmetic.md#rounding). For example,
+`Float.round_to_int(-2.5f64, ~mode = Arithmetic.TiesToEven)` gives `Some(-2)`.
 `NaN`, infinities and out-of-range results give `None`.
 
 [`Float.round_to_dec`](library/Float.md#round_to_dec) rounds the stored
 binary value once, directly to the requested decimal places. For example,
-`Float.round_to_dec(2.675f64, ~places = 2, ~mode = Dec.TiesToEven)` gives
+`Float.round_to_dec(2.675f64, ~places = 2, ~mode = Arithmetic.TiesToEven)` gives
 `Some(2.67)`: the `Float` is just below the halfway point, even though
 `Float.to_string` writes `"2.675"`. A non-finite input, a result outside
 the `Dec` range or a count outside `0` through `18` gives `None`.

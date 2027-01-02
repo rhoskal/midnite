@@ -1,3 +1,6 @@
+import Arithmetic exposing (Rounding(..))
+
+
 rate = 1.25
 
 
@@ -45,23 +48,23 @@ power = Dec.try_power
 
 
 fun round(n, places) =
-    Dec.try_round(n, ~places, ~mode = Dec.TiesToEven)
+    Dec.try_round(n, ~places, ~mode = TiesToEven)
 
 
 fun round_away(n, places) =
-    Dec.try_round(n, ~places, ~mode = Dec.TiesAwayFromZero)
+    Dec.try_round(n, ~places, ~mode = TiesAwayFromZero)
 
 
 fun floor(n, places) =
-    Dec.try_round(n, ~places, ~mode = Dec.Floor)
+    Dec.try_round(n, ~places, ~mode = Floor)
 
 
 fun ceiling(n, places) =
-    Dec.try_round(n, ~places, ~mode = Dec.Ceiling)
+    Dec.try_round(n, ~places, ~mode = Ceiling)
 
 
 fun truncate(n, places) =
-    Dec.try_round(n, ~places, ~mode = Dec.Truncate)
+    Dec.try_round(n, ~places, ~mode = Truncate)
 
 
 fun op_add(a : Dec, b) =
@@ -92,23 +95,23 @@ fun op_power(a : Dec, b) =
 
 
 fun op_round(n, places) =
-    Dec.round(n, ~places, ~mode = Dec.TiesToEven)
+    Dec.round(n, ~places, ~mode = TiesToEven)
 
 
 fun op_round_away(n, places) =
-    Dec.round(n, ~places, ~mode = Dec.TiesAwayFromZero)
+    Dec.round(n, ~places, ~mode = TiesAwayFromZero)
 
 
 fun op_floor(n, places) =
-    Dec.round(n, ~places, ~mode = Dec.Floor)
+    Dec.round(n, ~places, ~mode = Floor)
 
 
 fun op_ceiling(n, places) =
-    Dec.round(n, ~places, ~mode = Dec.Ceiling)
+    Dec.round(n, ~places, ~mode = Ceiling)
 
 
 fun op_truncate(n, places) =
-    Dec.round(n, ~places, ~mode = Dec.Truncate)
+    Dec.round(n, ~places, ~mode = Truncate)
 
 
 fun intermediate(a : Dec) =

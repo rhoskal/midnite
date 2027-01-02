@@ -1160,8 +1160,8 @@ let test_what_a_file_imports () =
       Some "Arithmetic";
       Some "Option";
       Some "Result";
-      Some "Dec";
       Some "Int";
+      Some "Dec";
       Some "Float";
       Some "Char";
       Some "Function";
@@ -1268,9 +1268,10 @@ let standard_types =
     "Arithmetic.Error = Overflow as Arithmetic.Overflow | DivisionByZero as \
      Arithmetic.DivisionByZero | NegativeExponent as \
      Arithmetic.NegativeExponent | InvalidPlaces as Arithmetic.InvalidPlaces";
-    "Dec.Rounding = TiesToEven as Dec.TiesToEven | TiesAwayFromZero as \
-     Dec.TiesAwayFromZero | Floor as Dec.Floor | Ceiling as Dec.Ceiling | \
-     Truncate as Dec.Truncate";
+    "Arithmetic.Rounding = TiesToEven as Arithmetic.TiesToEven | \
+     TiesAwayFromZero as Arithmetic.TiesAwayFromZero | Floor as \
+     Arithmetic.Floor | Ceiling as Arithmetic.Ceiling | Truncate as \
+     Arithmetic.Truncate";
     "Option = Some as Some(a) | None as None";
     "Order.Order = Less as Order.Less | Equal as Order.Equal | Greater as \
      Order.Greater";
@@ -2219,6 +2220,9 @@ main = 0|});
           test_case "naming the arithmetic error needs an import" `Quick
             (rejects "1:8: the module `Arithmetic` is not imported"
                "main = Arithmetic.Overflow");
+          test_case "choosing a rounding mode needs an import" `Quick
+            (rejects "1:8: the module `Arithmetic` is not imported"
+               "main = Arithmetic.TiesToEven");
           test_case "an annotation can choose Dec" `Quick
             (accepts "Dec" "main : Dec = 4_000_000_000 * 4_000_000_000");
           test_case "arithmetic follows the other operand" `Quick

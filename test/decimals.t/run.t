@@ -22,17 +22,17 @@ but rounding that total to cents overflows.
 With Dec.format instead of Dec.try_format, invalid places stop the program
 at the formatting call.
 
-  $ echo 'main = Dec.format(7, ~places = 19, ~mode = Dec.TiesToEven)' > places.nite
+  $ printf 'import Arithmetic\nmain = Dec.format(7, ~places = 19, ~mode = Arithmetic.TiesToEven)\n' > places.nite
   $ midnite run places.nite
-  runtime error: decimal places must be between 0 and 18 at places.nite:1:8
+  runtime error: decimal places must be between 0 and 18 at places.nite:2:8
   midnite: the program exited with code 1
   [123]
 
 A zero divisor in a single-rounding calculation points to the call.
 
-  $ echo 'main = Dec.mul_div(1, 2, ~over = 0, ~places = 2, ~mode = Dec.Floor)' > share.nite
+  $ printf 'import Arithmetic\nmain = Dec.mul_div(1, 2, ~over = 0, ~places = 2, ~mode = Arithmetic.Floor)\n' > share.nite
   $ midnite run share.nite
-  runtime error: division by zero at share.nite:1:8
+  runtime error: division by zero at share.nite:2:8
   midnite: the program exited with code 1
   [123]
 

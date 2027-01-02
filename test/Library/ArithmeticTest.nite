@@ -8,6 +8,7 @@ module Library.ArithmeticTest exposing
     , mixed_steps
     , mul_div_limits
     , powers
+    , shared_rounding
     )
 
 import Arithmetic
@@ -155,13 +156,13 @@ fun mul_div_limits() =
         fun below(mode) =
             Int.try_mul_div(high, -high, ~over = high - 1, ~mode)
     in
-    [ Int.try_mul_div(low, low, ~over = low, ~mode = Dec.Truncate)
-    , Int.try_mul_div(low, low, ~over = 0, ~mode = Dec.Floor)
-    , Int.try_mul_div(low, -1, ~over = 1, ~mode = Dec.Truncate)
-    , above(Dec.TiesToEven)
-    , above(Dec.Ceiling)
-    , below(Dec.TiesToEven)
-    , below(Dec.Floor)
+    [ Int.try_mul_div(low, low, ~over = low, ~mode = Arithmetic.Truncate)
+    , Int.try_mul_div(low, low, ~over = 0, ~mode = Arithmetic.Floor)
+    , Int.try_mul_div(low, -1, ~over = 1, ~mode = Arithmetic.Truncate)
+    , above(Arithmetic.TiesToEven)
+    , above(Arithmetic.Ceiling)
+    , below(Arithmetic.TiesToEven)
+    , below(Arithmetic.Floor)
     ]
     |> Test.equal(
         ~expected =
@@ -193,6 +194,23 @@ fun powers() =
             , Err(Arithmetic.Overflow)
             , Err(Arithmetic.NegativeExponent)
             ]
+    )
+
+
+fun shared_rounding() =
+    let
+        fun round(mode : Arithmetic.Rounding) =
+            [ Some(Int.mul_div(-5, 1, ~over = 2, ~mode))
+            , Dec.round(-2.5, ~places = 0, ~mode)
+              |> Dec.to_int()
+            , Float.round_to_int(-2.5f64, ~mode)
+            ]
+    in
+    Table.examples(
+        [ Pair(Arithmetic.TiesToEven, [Some(-2), Some(-2), Some(-2)])
+        , Pair(Arithmetic.TiesAwayFromZero, [Some(-3), Some(-3), Some(-3)])
+        ],
+        round
     )
 
 

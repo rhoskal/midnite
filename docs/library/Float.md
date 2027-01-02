@@ -7,9 +7,10 @@ comparing approximations. Angles are in radians. The last digits of
 trigonometric functions, `exp` and logarithms can vary by platform.
 
 `Float.to_int` and `Float.to_dec` require an exact conversion. To allow
-rounding, use `Float.round_to_int` or `Float.round_to_dec`. All four
-give `None` if the result doesn't fit. With `round`, `floor`, `ceiling`
-and `truncate` an out-of-range or non-finite result is a runtime failure.
+rounding, use `Float.round_to_int` or `Float.round_to_dec` and write
+`import Arithmetic` to choose a rounding mode. All four give `None` if
+the result doesn't fit. With `round`, `floor`, `ceiling` and `truncate`
+an out-of-range or non-finite result is a runtime failure.
 
 **31 stable** · Since 0.1.0
 
@@ -450,7 +451,7 @@ Float.round(-2.5f64) == -3
 ## `round_to_dec`
 
 ```midnite
-fun round_to_dec(x : Float, ~places : Int, ~mode : Dec.Rounding) : Option<Dec>
+fun round_to_dec(x : Float, ~places : Int, ~mode : Arithmetic.Rounding) : Option<Dec>
 ```
 
 Round the stored binary value once to `places` decimal places.
@@ -465,9 +466,11 @@ outside the `Dec` range gives `None`.
 **Example**
 
 ```midnite
-Float.round_to_dec(0.1f64, ~places = 2, ~mode = Dec.TiesToEven) == Some(0.1)
-Float.round_to_dec(2.675f64, ~places = 2, ~mode = Dec.TiesToEven) == Some(2.67)
-Dec.round(2.675, ~places = 2, ~mode = Dec.TiesToEven) == 2.68
+Float.round_to_dec(0.1f64, ~places = 2, ~mode = Arithmetic.TiesToEven)
+  == Some(0.1)
+Float.round_to_dec(2.675f64, ~places = 2, ~mode = Arithmetic.TiesToEven)
+  == Some(2.67)
+Dec.round(2.675, ~places = 2, ~mode = Arithmetic.TiesToEven) == 2.68
 ```
 
 **Stable** · Since 0.1.0
@@ -475,21 +478,21 @@ Dec.round(2.675, ~places = 2, ~mode = Dec.TiesToEven) == 2.68
 ## `round_to_int`
 
 ```midnite
-fun round_to_int(x : Float, ~mode : Dec.Rounding) : Option<Int>
+fun round_to_int(x : Float, ~mode : Arithmetic.Rounding) : Option<Int>
 ```
 
 Round `x` to an `Int`, or return `None` if the result doesn't fit.
 
-Round the stored binary value using `mode`. `Dec.TiesAwayFromZero`
+Round the stored binary value using `mode`. `Arithmetic.TiesAwayFromZero`
 gives the same answers as `Float.round`. An infinity or `NaN` gives
 `None` in every mode.
 
 **Example**
 
 ```midnite
-Float.round_to_int(-2.5f64, ~mode = Dec.TiesToEven) == Some(-2)
-Float.round_to_int(-2.5f64, ~mode = Dec.Floor) == Some(-3)
-Float.round_to_int(Float.infinity, ~mode = Dec.Truncate) == None
+Float.round_to_int(-2.5f64, ~mode = Arithmetic.TiesToEven) == Some(-2)
+Float.round_to_int(-2.5f64, ~mode = Arithmetic.Floor) == Some(-3)
+Float.round_to_int(Float.infinity, ~mode = Arithmetic.Truncate) == None
 ```
 
 **Stable** · Since 0.1.0

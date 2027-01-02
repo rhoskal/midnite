@@ -10,7 +10,7 @@ write `import Bitwise`.
 To handle errors as values, use the `try_` functions, such as
 `Int.try_add` instead of `+`. They return a `Result` for that step,
 not for the evaluation of its arguments. Write `import Arithmetic`
-to match a particular `Arithmetic.Error`.
+to match an `Arithmetic.Error` or choose a rounding mode for `Int.mul_div`.
 
 **22 stable** · Since 0.1.0
 
@@ -117,22 +117,22 @@ Int.lcm(0, -9223372036854775808) == 0
 ## `mul_div`
 
 ```midnite
-fun mul_div(left : Int, right : Int, ~over : Int, ~mode : Dec.Rounding) : Int
+fun mul_div(left : Int, right : Int, ~over : Int, ~mode : Arithmetic.Rounding) : Int
 ```
 
 Multiply `left` by `right`, then divide by `over` and round once to an `Int`.
 
-The product is exact even when it doesn't fit in an `Int`. The rounding
-modes are the same as for `Dec.round`, but there's no conversion to `Dec`.
-A zero divisor or a rounded quotient outside the `Int` range is a runtime
-failure. Use `Int.try_mul_div` to handle either error.
+The product is exact even when it doesn't fit in an `Int`. Choose an
+`Arithmetic.Rounding` mode for the quotient. There's no conversion to
+`Dec` or `Float`. A zero divisor or a rounded quotient outside the `Int`
+range is a runtime failure. Use `Int.try_mul_div` to handle either error.
 
 **Example**
 
 ```midnite
-Int.mul_div(125, 10, ~over = 100, ~mode = Dec.TiesToEven) == 12
-Int.mul_div(125, 10, ~over = 100, ~mode = Dec.TiesAwayFromZero) == 13
-Int.mul_div(9223372036854775807, 2, ~over = 3, ~mode = Dec.Floor)
+Int.mul_div(125, 10, ~over = 100, ~mode = Arithmetic.TiesToEven) == 12
+Int.mul_div(125, 10, ~over = 100, ~mode = Arithmetic.TiesAwayFromZero) == 13
+Int.mul_div(9223372036854775807, 2, ~over = 3, ~mode = Arithmetic.Floor)
   == 6148914691236517204
 ```
 
@@ -322,7 +322,7 @@ Int.try_lcm(-6, 8) == Ok(24)
 ## `try_mul_div`
 
 ```midnite
-fun try_mul_div(left : Int, right : Int, ~over : Int, ~mode : Dec.Rounding) : Result<Int, Arithmetic.Error>
+fun try_mul_div(left : Int, right : Int, ~over : Int, ~mode : Arithmetic.Rounding) : Result<Int, Arithmetic.Error>
 ```
 
 Divide the exact product of `left` and `right` by `over`, as in `Int.mul_div`.
@@ -334,9 +334,9 @@ rounded using `mode` needs to fit in an `Int`. Otherwise return
 **Example**
 
 ```midnite
-Int.try_mul_div(9223372036854775807, 2, ~over = 2, ~mode = Dec.Floor)
+Int.try_mul_div(9223372036854775807, 2, ~over = 2, ~mode = Arithmetic.Floor)
   == Ok(9223372036854775807)
-Int.try_mul_div(10, 3, ~over = 0, ~mode = Dec.Ceiling)
+Int.try_mul_div(10, 3, ~over = 0, ~mode = Arithmetic.Ceiling)
   == Err(Arithmetic.DivisionByZero)
 ```
 

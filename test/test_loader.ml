@@ -142,8 +142,8 @@ let test_library_comes_first () =
       "midnite/Arithmetic.nite=Arithmetic";
       "midnite/Option.nite=Option";
       "midnite/Result.nite=Result";
-      "midnite/Dec.nite=Dec";
       "midnite/Int.nite=Int";
+      "midnite/Dec.nite=Dec";
       "midnite/Float.nite=Float";
       "midnite/Char.nite=Char";
       "midnite/Function.nite=Function";
@@ -241,16 +241,9 @@ let test_library_files_import_what_they_say () =
                 "Result (Result(..))";
               ]
           | Some "String" -> [ "Char"; "List"; "Option (Option(..))" ]
-          | Some "Int" ->
-              [
-                "Arithmetic";
-                "Dec";
-                "Option (Option(..))";
-                "Result (Result(..))";
-              ]
-          | Some "Dec" ->
+          | Some ("Int" | "Dec") ->
               [ "Arithmetic"; "Option (Option(..))"; "Result (Result(..))" ]
-          | Some "Float" -> [ "Dec"; "Int"; "Option (Option(..))" ]
+          | Some "Float" -> [ "Arithmetic"; "Int"; "Option (Option(..))" ]
           | Some ("Order" | "Bytes") -> [ "Option (Option(..))" ]
           | _ -> [])
           (imports_of file.path files))

@@ -9,7 +9,7 @@
 ## To handle errors as values, use the `try_` functions, such as
 ## `Dec.try_multiply` instead of `*`. They return a `Result` for that step,
 ## not for the evaluation of its arguments. Write `import Arithmetic`
-## to match a particular `Arithmetic.Error`.
+## to match an `Arithmetic.Error` or choose an `Arithmetic.Rounding` mode.
 ##
 ## ```
 ## 0.1 + 0.2 == 0.3
@@ -19,8 +19,7 @@
 ##
 ## @since 0.1.0
 module Dec exposing
-    ( Rounding(..)
-    , abs
+    ( abs
     , format
     , mul_div
     , round
@@ -188,35 +187,6 @@ foreign fun try_divide(left : Dec, right : Dec) : Result<Dec, Arithmetic.Error>
 foreign fun try_power(base : Dec, ~exponent : Int) : Result<Dec, Arithmetic.Error>
 
 
-## How to choose between neighbouring values when rounding.
-##
-## `Dec.round`, `Dec.format`, `Dec.mul_div`, `Int.mul_div`,
-## `Float.round_to_int` and `Float.round_to_dec` use the same rules.
-##
-## `TiesToEven` and `TiesAwayFromZero` choose the nearest value. When
-## exactly halfway, choose the neighbour with an even last digit or the
-## one farther from zero, respectively.
-##
-## `Floor` rounds towards negative infinity, `Ceiling` towards positive
-## infinity and `Truncate` towards zero. Exact values stay unchanged.
-##
-## ```
-## Dec.round(-2.5, ~places = 0, ~mode = Dec.TiesAwayFromZero) == -3.0
-## Dec.round(-1.21, ~places = 1, ~mode = Dec.Floor) == -1.3
-## Dec.round(1.21, ~places = 1, ~mode = Dec.Ceiling) == 1.3
-## Dec.round(-1.29, ~places = 1, ~mode = Dec.Truncate) == -1.2
-## ```
-##
-## @stability stable
-## @since 0.1.0
-type Rounding =
-    | TiesToEven
-    | TiesAwayFromZero
-    | Floor
-    | Ceiling
-    | Truncate
-
-
 ## Round `n` to `places` digits after the decimal point using `mode`.
 ##
 ## This rounds the value you pass in, not the calculation that produced it.
@@ -225,13 +195,13 @@ type Rounding =
 ## runtime failure. Use `Dec.try_round` to handle either error.
 ##
 ## ```
-## Dec.round(-2.5, ~places = 0, ~mode = Dec.TiesToEven) == -2.0
-## Dec.round(3.09 / 1.20, ~places = 2, ~mode = Dec.TiesToEven) == 2.58
+## Dec.round(-2.5, ~places = 0, ~mode = Arithmetic.TiesToEven) == -2.0
+## Dec.round(3.09 / 1.20, ~places = 2, ~mode = Arithmetic.TiesToEven) == 2.58
 ## ```
 ##
 ## @stability stable
 ## @since 0.1.0
-foreign fun round(n : Dec, ~places : Int, ~mode : Rounding) : Dec
+foreign fun round(n : Dec, ~places : Int, ~mode : Arithmetic.Rounding) : Dec
 
 
 ## Round `n` to `places` decimal places using `mode`, as in `Dec.round`.
@@ -240,7 +210,7 @@ foreign fun round(n : Dec, ~places : Int, ~mode : Rounding) : Dec
 ## `18`, or `Err(Arithmetic.Overflow)` if the rounded result doesn't fit.
 ##
 ## ```
-## Dec.try_round(1.0, ~places = 19, ~mode = Dec.TiesToEven)
+## Dec.try_round(1.0, ~places = 19, ~mode = Arithmetic.TiesToEven)
 ##   == Err(Arithmetic.InvalidPlaces)
 ## ```
 ##
@@ -249,7 +219,7 @@ foreign fun round(n : Dec, ~places : Int, ~mode : Rounding) : Dec
 foreign fun try_round(
     n : Dec,
     ~places : Int,
-    ~mode : Rounding
+    ~mode : Arithmetic.Rounding
 ) : Result<Dec, Arithmetic.Error>
 
 
@@ -267,10 +237,12 @@ foreign fun try_round(
 ## The `/` operator rounds it to `0.015` before `Dec.round` sees it.
 ##
 ## ```
-## Dec.round(3.00000001 * 2.99999999 / 600, ~places = 2, ~mode = Dec.TiesToEven) == 0.02
+## Dec.round(3.00000001 * 2.99999999 / 600,
+##           ~places = 2, ~mode = Arithmetic.TiesToEven) == 0.02
 ## Dec.mul_div(3.00000001, 2.99999999, ~over = 600,
-##             ~places = 2, ~mode = Dec.TiesToEven) == 0.01
-## Dec.mul_div(1.0e20, 3, ~over = 4, ~places = 18, ~mode = Dec.Floor) == 7.5e19
+##             ~places = 2, ~mode = Arithmetic.TiesToEven) == 0.01
+## Dec.mul_div(1.0e20, 3, ~over = 4, ~places = 18, ~mode = Arithmetic.Floor)
+##   == 7.5e19
 ## ```
 ##
 ## @stability stable
@@ -280,7 +252,7 @@ foreign fun mul_div(
     right : Dec,
     ~over : Dec,
     ~places : Int,
-    ~mode : Rounding
+    ~mode : Arithmetic.Rounding
 ) : Dec
 
 
@@ -292,9 +264,9 @@ foreign fun mul_div(
 ## itself need not fit.
 ##
 ## ```
-## Dec.try_mul_div(1.0e20, 3, ~over = 4, ~places = 2, ~mode = Dec.TiesToEven)
+## Dec.try_mul_div(1.0e20, 3, ~over = 4, ~places = 2, ~mode = Arithmetic.TiesToEven)
 ##   == Ok(7.5e19)
-## Dec.try_mul_div(10, 3, ~over = 0, ~places = 2, ~mode = Dec.TiesToEven)
+## Dec.try_mul_div(10, 3, ~over = 0, ~places = 2, ~mode = Arithmetic.TiesToEven)
 ##   == Err(Arithmetic.DivisionByZero)
 ## ```
 ##
@@ -305,7 +277,7 @@ foreign fun try_mul_div(
     right : Dec,
     ~over : Dec,
     ~places : Int,
-    ~mode : Rounding
+    ~mode : Arithmetic.Rounding
 ) : Result<Dec, Arithmetic.Error>
 
 
@@ -368,14 +340,14 @@ foreign fun to_string(n : Dec) : String
 ## either error.
 ##
 ## ```
-## Dec.format(19.9, ~places = 2, ~mode = Dec.TiesToEven) == "19.90"
-## Dec.format(19.995, ~places = 2, ~mode = Dec.TiesToEven) == "20.00"
-## Dec.format(-2.5, ~places = 0, ~mode = Dec.TiesAwayFromZero) == "-3"
+## Dec.format(19.9, ~places = 2, ~mode = Arithmetic.TiesToEven) == "19.90"
+## Dec.format(19.995, ~places = 2, ~mode = Arithmetic.TiesToEven) == "20.00"
+## Dec.format(-2.5, ~places = 0, ~mode = Arithmetic.TiesAwayFromZero) == "-3"
 ## ```
 ##
 ## @stability stable
 ## @since 0.1.0
-foreign fun format(n : Dec, ~places : Int, ~mode : Rounding) : String
+foreign fun format(n : Dec, ~places : Int, ~mode : Arithmetic.Rounding) : String
 
 
 ## Write `n` with a fixed number of decimal places, as in `Dec.format`.
@@ -385,8 +357,8 @@ foreign fun format(n : Dec, ~places : Int, ~mode : Rounding) : String
 ## rounded value doesn't fit in a `Dec`.
 ##
 ## ```
-## Dec.try_format(7, ~places = 2, ~mode = Dec.TiesToEven) == Ok("7.00")
-## Dec.try_format(170141183460469231731.5, ~places = 0, ~mode = Dec.Ceiling)
+## Dec.try_format(7, ~places = 2, ~mode = Arithmetic.TiesToEven) == Ok("7.00")
+## Dec.try_format(170141183460469231731.5, ~places = 0, ~mode = Arithmetic.Ceiling)
 ##   == Err(Arithmetic.Overflow)
 ## ```
 ##
@@ -395,5 +367,5 @@ foreign fun format(n : Dec, ~places : Int, ~mode : Rounding) : String
 foreign fun try_format(
     n : Dec,
     ~places : Int,
-    ~mode : Rounding
+    ~mode : Arithmetic.Rounding
 ) : Result<String, Arithmetic.Error>

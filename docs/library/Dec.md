@@ -11,7 +11,7 @@ and `String.to_dec` to read digits without passing through a `Float`.
 To handle errors as values, use the `try_` functions, such as
 `Dec.try_multiply` instead of `*`. They return a `Result` for that step,
 not for the evaluation of its arguments. Write `import Arithmetic`
-to match a particular `Arithmetic.Error`.
+to match an `Arithmetic.Error` or choose an `Arithmetic.Rounding` mode.
 
 **Example**
 
@@ -21,9 +21,8 @@ to match a particular `Arithmetic.Error`.
 1.0 / 3 * 3 == 0.999999999999999999
 ```
 
-**19 stable** · Since 0.1.0
+**18 stable** · Since 0.1.0
 
-- `Rounding`: How to choose between neighbouring values when rounding.
 - `abs`: The magnitude of `n`.
 - `format`: Write `n` with exactly `places` digits after the decimal point.
 - `mul_div`: Round `left * right / over` once, directly to `places` decimal places.
@@ -42,41 +41,6 @@ to match a particular `Arithmetic.Error`.
 - `try_round`: Round `n` to `places` decimal places using `mode`, as in `Dec.round`.
 - `try_subtract`: The exact difference `left - right`, or `Err(Arithmetic.Overflow)`.
 - `try_sum`: Add decimals from left to right, starting at `0.0`.
-
-## `Rounding`
-
-```midnite
-type Rounding =
-  | TiesToEven
-  | TiesAwayFromZero
-  | Floor
-  | Ceiling
-  | Truncate
-# derives Eq
-```
-
-How to choose between neighbouring values when rounding.
-
-`Dec.round`, `Dec.format`, `Dec.mul_div`, `Int.mul_div`,
-`Float.round_to_int` and `Float.round_to_dec` use the same rules.
-
-`TiesToEven` and `TiesAwayFromZero` choose the nearest value. When
-exactly halfway, choose the neighbour with an even last digit or the
-one farther from zero, respectively.
-
-`Floor` rounds towards negative infinity, `Ceiling` towards positive
-infinity and `Truncate` towards zero. Exact values stay unchanged.
-
-**Example**
-
-```midnite
-Dec.round(-2.5, ~places = 0, ~mode = Dec.TiesAwayFromZero) == -3.0
-Dec.round(-1.21, ~places = 1, ~mode = Dec.Floor) == -1.3
-Dec.round(1.21, ~places = 1, ~mode = Dec.Ceiling) == 1.3
-Dec.round(-1.29, ~places = 1, ~mode = Dec.Truncate) == -1.2
-```
-
-**Stable** · Since 0.1.0
 
 ## `abs`
 
@@ -101,7 +65,7 @@ Dec.abs(-1.0e-18) == 1.0e-18
 ## `format`
 
 ```midnite
-fun format(n : Dec, ~places : Int, ~mode : Rounding) : String
+fun format(n : Dec, ~places : Int, ~mode : Arithmetic.Rounding) : String
 ```
 
 Write `n` with exactly `places` digits after the decimal point.
@@ -116,9 +80,9 @@ either error.
 **Example**
 
 ```midnite
-Dec.format(19.9, ~places = 2, ~mode = Dec.TiesToEven) == "19.90"
-Dec.format(19.995, ~places = 2, ~mode = Dec.TiesToEven) == "20.00"
-Dec.format(-2.5, ~places = 0, ~mode = Dec.TiesAwayFromZero) == "-3"
+Dec.format(19.9, ~places = 2, ~mode = Arithmetic.TiesToEven) == "19.90"
+Dec.format(19.995, ~places = 2, ~mode = Arithmetic.TiesToEven) == "20.00"
+Dec.format(-2.5, ~places = 0, ~mode = Arithmetic.TiesAwayFromZero) == "-3"
 ```
 
 **Stable** · Since 0.1.0
@@ -126,7 +90,7 @@ Dec.format(-2.5, ~places = 0, ~mode = Dec.TiesAwayFromZero) == "-3"
 ## `mul_div`
 
 ```midnite
-fun mul_div(left : Dec, right : Dec, ~over : Dec, ~places : Int, ~mode : Rounding) : Dec
+fun mul_div(left : Dec, right : Dec, ~over : Dec, ~places : Int, ~mode : Arithmetic.Rounding) : Dec
 ```
 
 Round `left * right / over` once, directly to `places` decimal places.
@@ -145,10 +109,12 @@ The `/` operator rounds it to `0.015` before `Dec.round` sees it.
 **Example**
 
 ```midnite
-Dec.round(3.00000001 * 2.99999999 / 600, ~places = 2, ~mode = Dec.TiesToEven) == 0.02
+Dec.round(3.00000001 * 2.99999999 / 600,
+          ~places = 2, ~mode = Arithmetic.TiesToEven) == 0.02
 Dec.mul_div(3.00000001, 2.99999999, ~over = 600,
-            ~places = 2, ~mode = Dec.TiesToEven) == 0.01
-Dec.mul_div(1.0e20, 3, ~over = 4, ~places = 18, ~mode = Dec.Floor) == 7.5e19
+            ~places = 2, ~mode = Arithmetic.TiesToEven) == 0.01
+Dec.mul_div(1.0e20, 3, ~over = 4, ~places = 18, ~mode = Arithmetic.Floor)
+  == 7.5e19
 ```
 
 **Stable** · Since 0.1.0
@@ -156,7 +122,7 @@ Dec.mul_div(1.0e20, 3, ~over = 4, ~places = 18, ~mode = Dec.Floor) == 7.5e19
 ## `round`
 
 ```midnite
-fun round(n : Dec, ~places : Int, ~mode : Rounding) : Dec
+fun round(n : Dec, ~places : Int, ~mode : Arithmetic.Rounding) : Dec
 ```
 
 Round `n` to `places` digits after the decimal point using `mode`.
@@ -169,8 +135,8 @@ runtime failure. Use `Dec.try_round` to handle either error.
 **Example**
 
 ```midnite
-Dec.round(-2.5, ~places = 0, ~mode = Dec.TiesToEven) == -2.0
-Dec.round(3.09 / 1.20, ~places = 2, ~mode = Dec.TiesToEven) == 2.58
+Dec.round(-2.5, ~places = 0, ~mode = Arithmetic.TiesToEven) == -2.0
+Dec.round(3.09 / 1.20, ~places = 2, ~mode = Arithmetic.TiesToEven) == 2.58
 ```
 
 **Stable** · Since 0.1.0
@@ -290,7 +256,7 @@ Dec.try_divide(1.0, 0) == Err(Arithmetic.DivisionByZero)
 ## `try_format`
 
 ```midnite
-fun try_format(n : Dec, ~places : Int, ~mode : Rounding) : Result<String, Arithmetic.Error>
+fun try_format(n : Dec, ~places : Int, ~mode : Arithmetic.Rounding) : Result<String, Arithmetic.Error>
 ```
 
 Write `n` with a fixed number of decimal places, as in `Dec.format`.
@@ -302,8 +268,8 @@ rounded value doesn't fit in a `Dec`.
 **Example**
 
 ```midnite
-Dec.try_format(7, ~places = 2, ~mode = Dec.TiesToEven) == Ok("7.00")
-Dec.try_format(170141183460469231731.5, ~places = 0, ~mode = Dec.Ceiling)
+Dec.try_format(7, ~places = 2, ~mode = Arithmetic.TiesToEven) == Ok("7.00")
+Dec.try_format(170141183460469231731.5, ~places = 0, ~mode = Arithmetic.Ceiling)
   == Err(Arithmetic.Overflow)
 ```
 
@@ -312,7 +278,7 @@ Dec.try_format(170141183460469231731.5, ~places = 0, ~mode = Dec.Ceiling)
 ## `try_mul_div`
 
 ```midnite
-fun try_mul_div(left : Dec, right : Dec, ~over : Dec, ~places : Int, ~mode : Rounding) : Result<Dec, Arithmetic.Error>
+fun try_mul_div(left : Dec, right : Dec, ~over : Dec, ~places : Int, ~mode : Arithmetic.Rounding) : Result<Dec, Arithmetic.Error>
 ```
 
 Round `left * right / over` once, as in `Dec.mul_div`.
@@ -325,9 +291,9 @@ itself need not fit.
 **Example**
 
 ```midnite
-Dec.try_mul_div(1.0e20, 3, ~over = 4, ~places = 2, ~mode = Dec.TiesToEven)
+Dec.try_mul_div(1.0e20, 3, ~over = 4, ~places = 2, ~mode = Arithmetic.TiesToEven)
   == Ok(7.5e19)
-Dec.try_mul_div(10, 3, ~over = 0, ~places = 2, ~mode = Dec.TiesToEven)
+Dec.try_mul_div(10, 3, ~over = 0, ~places = 2, ~mode = Arithmetic.TiesToEven)
   == Err(Arithmetic.DivisionByZero)
 ```
 
@@ -395,7 +361,7 @@ Dec.try_power(10.0, ~exponent = 21) == Err(Arithmetic.Overflow)
 ## `try_round`
 
 ```midnite
-fun try_round(n : Dec, ~places : Int, ~mode : Rounding) : Result<Dec, Arithmetic.Error>
+fun try_round(n : Dec, ~places : Int, ~mode : Arithmetic.Rounding) : Result<Dec, Arithmetic.Error>
 ```
 
 Round `n` to `places` decimal places using `mode`, as in `Dec.round`.
@@ -406,7 +372,7 @@ Return `Err(Arithmetic.InvalidPlaces)` for a count outside `0` through
 **Example**
 
 ```midnite
-Dec.try_round(1.0, ~places = 19, ~mode = Dec.TiesToEven)
+Dec.try_round(1.0, ~places = 19, ~mode = Arithmetic.TiesToEven)
   == Err(Arithmetic.InvalidPlaces)
 ```
 

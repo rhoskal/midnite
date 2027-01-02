@@ -1,6 +1,6 @@
 # The standard library
 
-- [Arithmetic](Arithmetic.md): Errors shared by the `try_` functions in `Int` and `Dec`.
+- [Arithmetic](Arithmetic.md): Shared rounding modes and arithmetic errors.
 - [Bitwise](Bitwise.md): Operations on the 64 bits of an `Int`.
 - [Bytes](Bytes.md): Immutable byte sequences and UTF-8 conversions.
 - [Char](Char.md): Convert and classify individual Unicode characters.

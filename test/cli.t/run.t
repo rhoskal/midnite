@@ -122,14 +122,14 @@ overflow. Only a branch that runs is checked.
 
 `Int.mul_div` reports a zero divisor or overflow at the call.
 
-  $ echo 'main = Int.mul_div(1, 2, ~over = 0, ~mode = Dec.Floor)' > share.nite
+  $ printf 'import Arithmetic\nmain = Int.mul_div(1, 2, ~over = 0, ~mode = Arithmetic.Floor)\n' > share.nite
   $ midnite run share.nite
-  runtime error: division by zero at share.nite:1:8
+  runtime error: division by zero at share.nite:2:8
   midnite: the program exited with code 1
   [123]
-  $ echo 'main = Int.mul_div(9223372036854775807, 2, ~over = 1, ~mode = Dec.Floor)' > share.nite
+  $ printf 'import Arithmetic\nmain = Int.mul_div(9223372036854775807, 2, ~over = 1, ~mode = Arithmetic.Floor)\n' > share.nite
   $ midnite run share.nite
-  runtime error: integer overflow at share.nite:1:8
+  runtime error: integer overflow at share.nite:2:8
   midnite: the program exited with code 1
   [123]
 

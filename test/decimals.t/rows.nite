@@ -1,3 +1,4 @@
+import Arithmetic
 import Cli
 import Console
 import File
@@ -7,7 +8,7 @@ fun total(price) =
     let
         Ok(amount) <- Dec.try_multiply(price, 3)
     in
-    Dec.try_format(amount, ~places = 2, ~mode = Dec.TiesToEven)
+    Dec.try_format(amount, ~places = 2, ~mode = Arithmetic.TiesToEven)
 
 
 fun row(text) =
