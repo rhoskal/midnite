@@ -7,14 +7,25 @@ A decimal displays its value, not its scaled integer or the original spelling.
   -9223372036854775808.0
 
 An importer can reject an overflowing row and an inexact price separately,
-then keep calculating with the rows that follow them.
+then keep printing totals to two places. The fourth price fits when tripled
+but rounding that total to cents overflows.
 
-  $ printf '19.99\n100000000000000000000\n1.0e-19\n0.01' > prices
+  $ printf '19.90\n100000000000000000000\n1.0e-19\n56713727820156410577.229\n6.665\n0.01' > prices
   $ midnite run rows.nite --allow-read=prices
-  59.97
+  59.70
   out of range
   invalid price
+  out of range
+  20.00
   0.03
+
+Without Checked, invalid places stop the program at the formatting call.
+
+  $ echo 'main = Dec.format(7, ~places = 19, ~mode = Dec.TiesToEven)' > places.nite
+  $ midnite run places.nite
+  runtime error: decimal places must be between 0 and 18 at places.nite:1:8
+  midnite: the program exited with code 1
+  [123]
 
 A later operation cannot bring an intermediate result back into range.
 

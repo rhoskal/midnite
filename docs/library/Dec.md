@@ -16,10 +16,11 @@ Each result must fit. For errors as values, `import Checked`.
 1.0 / 3 * 3 == 0.999999999999999999
 ```
 
-**6 stable** · Since 0.1.0
+**7 stable** · Since 0.1.0
 
-- `Rounding`: How `Dec.round` chooses between neighbouring values.
+- `Rounding`: How `Dec.round` and `Dec.format` choose between neighbouring values.
 - `abs`: The magnitude of `n`.
+- `format`: Write `n` with exactly `places` digits after the decimal point.
 - `round`: Round `n` to `places` digits after the decimal point using `mode`.
 - `to_float`: The nearest `Float`, rounding once, with ties to even.
 - `to_int`: The same value as an `Int`, if it fits exactly.
@@ -37,7 +38,7 @@ type Rounding =
 # derives Eq
 ```
 
-How `Dec.round` chooses between neighbouring values.
+How `Dec.round` and `Dec.format` choose between neighbouring values.
 
 `TiesToEven` and `TiesAwayFromZero` choose the nearest value. When
 exactly halfway, choose the neighbour with an even last digit or the
@@ -73,6 +74,31 @@ that case without stopping the program.
 ```midnite
 Dec.abs(-1.25) == 1.25
 Dec.abs(-1.0e-18) == 1.0e-18
+```
+
+**Stable** · Since 0.1.0
+
+## `format`
+
+```midnite
+fun format(n : Dec, ~places : Int, ~mode : Rounding) : String
+```
+
+Write `n` with exactly `places` digits after the decimal point.
+
+Round as in `Dec.round`, keeping trailing zeros. With zero places
+there's no decimal point. A value rounded to zero has no minus sign.
+
+The program stops if `places` is outside `0` through `18` or if the
+rounded value doesn't fit in a `Dec`. Use `Checked.format_dec` to
+handle either error.
+
+**Example**
+
+```midnite
+Dec.format(19.9, ~places = 2, ~mode = Dec.TiesToEven) == "19.90"
+Dec.format(19.995, ~places = 2, ~mode = Dec.TiesToEven) == "20.00"
+Dec.format(-2.5, ~places = 0, ~mode = Dec.TiesAwayFromZero) == "-3"
 ```
 
 **Stable** · Since 0.1.0
@@ -147,7 +173,7 @@ fun to_string(n : Dec) : String
 The exact decimal digits of `n`.
 
 A whole number ends in `.0`. Other numbers have no trailing zeros
-after the point.
+after the point. Use `Dec.format` for a fixed number of places.
 
 **Example**
 

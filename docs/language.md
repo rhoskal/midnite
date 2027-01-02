@@ -444,10 +444,18 @@ towards zero.
 but the multiplication rounds it to `0.005`. Rounding that to cents with
 `Dec.TiesToEven` gives `0.00`, not `0.01`.
 
-To handle overflow or division by zero as a `Result`, `import Checked`
-and use [`Checked.multiply_dec`](library/Checked.md), `Checked.divide_dec`
-and the other `_dec` functions. The suffix chooses the type even with
-whole literals: `Checked.add_dec(1, 2)` gives `Ok(3.0)` and
+For text with a fixed number of places, use [`Dec.format`](library/Dec.md#format).
+It rounds like `Dec.round` but keeps trailing zeros:
+`Dec.format(19.9, ~places = 2, ~mode = Dec.TiesToEven)` gives `"19.90"`.
+With zero places it omits the point. Both functions accept `0` through `18`
+places and require the rounded value to fit in a `Dec`.
+
+To handle failures as a `Result`, `import Checked`.
+[`Checked.format_dec`](library/Checked.md#format_dec) and `Checked.round_dec`
+can give `Err(Checked.InvalidPlaces)` or `Err(Checked.Overflow)`.
+For overflow or division by zero, use [`Checked.multiply_dec`](library/Checked.md),
+`Checked.divide_dec` and the other `_dec` functions. The suffix chooses
+the type even with whole literals: `Checked.add_dec(1, 2)` gives `Ok(3.0)` and
 `Checked.add_int(1, 2)` gives `Ok(3)`. Neither catches a failure in an argument.
 
 `Dec.to_int` accepts only whole results in the `Int` range, without
@@ -2394,7 +2402,7 @@ Unlike `None` or `Err`, these stop the program. A handler can't catch them:
 - `Int` or `Dec` overflow, including negating the smallest value;
 - `div` or `mod` by zero, or an `Int` base with a negative exponent;
 - decimal division by zero, including `0.0` to a negative power;
-- `Dec.round` with `places` outside `0` through `18`;
+- `Dec.round` or `Dec.format` with `places` outside `0` through `18`;
 - a shift count outside `0` through `63`;
 - rounding a non-finite `Float` or rounding a `Float` outside the `Int` range
   with `Float.round`, `Float.floor`, `Float.ceiling` or `Float.truncate`.
@@ -2405,8 +2413,8 @@ fails at the division. The power never runs. This rule doesn't order
 separate jobs or skip [cleanup](#waiting-and-cancellation).
 
 `midnite run` reports the source position of a failing `Int` or `Dec`
-operator, bit shift or rounding function. `midnite build` keeps the same
-checks but doesn't embed source paths.
+operator, bit shift, rounding function or `Dec.format` call. `midnite build`
+keeps the same checks but doesn't embed source paths.
 
 Floating-point arithmetic itself doesn't trap: `1.0f64 / 0` is `Infinity`
 and `0.0f64 / 0` is `NaN`. A program can also exhaust memory, the stack or
