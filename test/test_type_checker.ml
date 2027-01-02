@@ -1654,19 +1654,32 @@ let check_allocation_growth source () =
   check bool "four times the size, under eight times the allocation" true
     (large < 8. *. small)
 
+let shared_chain count =
+  let fn i = Printf.sprintf "fun f%d(x) = f%d(x)\n" (i + 1) i in
+  "fun f0(x) = x + base\n" ^ String.concat "" (List.init count fn)
+
 (* The same chain of functions takes each initializer to [base]. When the
    values also depend on one another, [base] is already in place. *)
 let shared_initializers ~nested count =
-  let fn i = Printf.sprintf "fun f%d(x) = f%d(x)\n" (i + 1) i in
   let value i =
     let next = if nested then Printf.sprintf "v%d + " (i + 1) else "" in
     Printf.sprintf "v%d = %sf%d(%d)\n" i next count i
   in
   let values = String.concat "" (List.init count value) in
-  "fun f0(x) = x + base\n"
-  ^ String.concat "" (List.init count fn)
+  shared_chain count
   ^ (if nested then "base = 1\n" ^ values ^ Printf.sprintf "v%d = 0\n" count
      else values ^ "base = 1\n")
+  ^ "main = 0"
+
+(* Each initializer also reaches an unplaced value through its own function.
+   After placing that value the shared chain must not be walked again. *)
+let distinct_late_values count =
+  let value i =
+    Printf.sprintf "v%d = f%d(get%d())\nfun get%d() = late%d\nlate%d = %d\n" i
+      count i i i i i
+  in
+  shared_chain count ^ "base = 1\n"
+  ^ String.concat "" (List.init count value)
   ^ "main = 0"
 
 let literal_branches pattern count =
@@ -6887,6 +6900,10 @@ main = outer(Box(step = fn () -> 1))|}
             (check_allocation_growth (shared_initializers ~nested:false));
           test_case "pending initializers share a settled chain too" `Quick
             (check_allocation_growth (shared_initializers ~nested:true));
+          test_case
+            "initializers share a chain but each needs its own later value"
+            `Quick
+            (check_allocation_growth distinct_late_values);
           test_case "a shared function can still lead back to a pending value"
             `Quick
             (rejects "2:1: the value `b` is defined in terms of itself"
