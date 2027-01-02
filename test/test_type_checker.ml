@@ -1654,6 +1654,21 @@ let check_allocation_growth source () =
   check bool "four times the size, under eight times the allocation" true
     (large < 8. *. small)
 
+(* The same chain of functions takes each initializer to [base]. When the
+   values also depend on one another, [base] is already in place. *)
+let shared_initializers ~nested count =
+  let fn i = Printf.sprintf "fun f%d(x) = f%d(x)\n" (i + 1) i in
+  let value i =
+    let next = if nested then Printf.sprintf "v%d + " (i + 1) else "" in
+    Printf.sprintf "v%d = %sf%d(%d)\n" i next count i
+  in
+  let values = String.concat "" (List.init count value) in
+  "fun f0(x) = x + base\n"
+  ^ String.concat "" (List.init count fn)
+  ^ (if nested then "base = 1\n" ^ values ^ Printf.sprintf "v%d = 0\n" count
+     else values ^ "base = 1\n")
+  ^ "main = 0"
+
 let literal_branches pattern count =
   let branch i = Printf.sprintf "| %s -> 1\n" (pattern i) in
   "fun index(n) = match n with\n"
@@ -6736,6 +6751,14 @@ main = outer(Box(step = fn () -> 1))|}
         [
           test_case "are ordered by what they need" `Quick
             test_initialization_order;
+          test_case "initializers share a long chain of functions" `Quick
+            (check_allocation_growth (shared_initializers ~nested:false));
+          test_case "pending initializers share a settled chain too" `Quick
+            (check_allocation_growth (shared_initializers ~nested:true));
+          test_case "a shared function can still lead back to a pending value"
+            `Quick
+            (rejects "2:1: the value `b` is defined in terms of itself"
+               "a = read()\nb = read()\nfun read() : Int = b\nmain = a");
           test_case "functions may be mutually recursive" `Quick
             (accepts "Int" "fun f() : Int = g()\nfun g() : Int = f()\nmain = 1");
           test_case "value defined with itself" `Quick
