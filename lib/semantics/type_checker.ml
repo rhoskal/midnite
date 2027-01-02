@@ -3417,6 +3417,17 @@ let settle_reads env ~owners ~are_functions reads =
     | _ :: rest -> decide rest
   in
   rounds jobs;
+  (* A missed notification could otherwise discard a read whose type is now
+     known without ever checking the field or recording its position in Core. *)
+  let still_blocked number (_, read) =
+    match resolve read.value_type with
+    | Variable
+        { contents = Unsolved (_, { domain = Any; number = current; _ }) }
+      when current = number ->
+        ()
+    | _ -> invalid_arg "Type_checker: stale deferred field read"
+  in
+  Hashtbl.iter (fun number -> List.iter (still_blocked number)) blocked;
   List.iter
     (fun (read, written_in) ->
       if Option.is_some (local_variable read.value_type) then

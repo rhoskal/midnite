@@ -7696,6 +7696,34 @@ main = outer(Box(step = fn () -> 1))|}
                  fun label(pair) = let active = pair.first.active in \
                  pair.second.name\n\
                  main = 1"));
+          test_case "a read follows the type shared with a pattern" `Quick
+            (rejects
+               "7:32: the field `x` of `User` is an Int, but it is used here \
+                as a String"
+               {|type User = User(x : Int, y : Int)
+type Firm = Firm(x : Int, z : String)
+type Box<a> = Box(item : a)
+fun f(b) =
+    let c = b.item in
+    match b with
+    | Box(item = u) -> let p = u.x in if c.y == 1 then p else "text"
+    end
+main = 0|});
+          test_case
+            "a shared variable becomes numeric without changing identity" `Quick
+            (rejects "7:15: `q` is an Int, not a record"
+               {|type User = User(x : Int, y : Int)
+type Firm = Firm(x : Int, z : String)
+type Duo<a> = Duo(first : a, second : a)
+fun f(p, a, b, c) =
+    let
+        q = p.first
+        s = q.x
+        t = [[a, b], [c, q]]
+        u = p.second + 1
+    in
+    s
+main = 0|});
           test_case "a field becomes a number through another field" `Quick
             (rejects "4:41: this is an Int, not a record"
                (user_type ^ company_type
@@ -8030,6 +8058,18 @@ main = outer(Box(step = fn () -> 1))|}
             (check_allocation_growth deferred_fields);
           test_case "defer a chain of reads in reverse order" `Quick
             (check_allocation_growth backwards_fields);
+          test_case "a chain follows a parameter into the enclosing function"
+            `Quick
+            (has_signature "f" "fun f(p : Cell) : List<List<Cell>>"
+               {|type User = User(x : Int, tag : String)
+type Cell = Cell(next : Cell, tag : String)
+fun f(p) =
+    let
+        fun g(q) =
+            let tag = q.next.next.tag
+            in [[p, q], [q, p]]
+    in g(p)
+main = 0|});
           test_case "a field of its own parameter" `Quick
             (has_signature "xs_of"
                "fun xs_of(points : List<Point>) : List<Float>"
