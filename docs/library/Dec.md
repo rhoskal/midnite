@@ -42,8 +42,8 @@ type Rounding =
 
 How to choose between neighbouring values when rounding.
 
-`Dec.round`, `Dec.format`, `Dec.mul_div`, `Int.mul_div` and
-`Float.round_to_int` use the same rules.
+`Dec.round`, `Dec.format`, `Dec.mul_div`, `Int.mul_div`,
+`Float.round_to_int` and `Float.round_to_dec` use the same rules.
 
 `TiesToEven` and `TiesAwayFromZero` choose the nearest value. When
 exactly halfway, choose the neighbour with an even last digit or the

@@ -1,7 +1,8 @@
 // A fixed-storage reference for Dec arithmetic. Inputs and answers are
-// signed counts of ticks, except for exponents and numbers of places.
+// signed counts of ticks, except for exponents, places and binary64 words.
 #include <assert.h>
 #include <stdbool.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -98,6 +99,24 @@ static result at_places(const char *op, dec a, dec b, dec d, dec places) {
     return ratio(a, b, d, step, mode);
 }
 
+static result from_float(const char *mode, uint64_t word, dec places) {
+    const result none = {0, "None"};
+    const uint64_t hidden = UINT64_C(1) << 52;
+    int e = (int)((word >> 52) & 0x7ff) - 1023;
+    if (e >= 68) return none; // Includes infinities and NaNs.
+    dec m = word & (hidden - 1);
+    if (e != -1023) m += hidden;
+
+    // Below 2^-61 even the largest significand gives less than half a
+    // tick. Keep the sign and any nonzero remainder for directed rounding.
+    if (e < -61) e = -62;
+    dec d = 1;
+    if (e > 52) m <<= e - 52;
+    else d <<= 52 - e;
+    result answer = at_places(mode, word >> 63 ? -m : m, unit, d, places);
+    return answer.error ? none : answer;
+}
+
 static result calculate(const char *op, dec a, dec b) {
     dec n;
     if (!strcmp(op, "add")) return __builtin_add_overflow(a, b, &n) ? overflow : ok(n);
@@ -131,6 +150,10 @@ int main(void) {
             if (scanf("%40s %40s %15s", over, places, mode) != 3) return 1;
             answer = at_places(mode, read_ticks(a), read_ticks(b),
                                read_ticks(over), read_ticks(places));
+        } else if (!strcmp(op, "from_float")) {
+            char mode[16];
+            if (scanf("%15s", mode) != 1) return 1;
+            answer = from_float(mode, (uint64_t)read_ticks(a), read_ticks(b));
         } else {
             answer = calculate(op, read_ticks(a), read_ticks(b));
         }

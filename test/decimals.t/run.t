@@ -48,8 +48,8 @@ A later operation cannot bring an intermediate result back into range.
   midnite: the program exited with code 1
   [123]
 
-Run the compiled operators, checked functions and fixed-width native reference against
-one set of exact answers, including failures at individual steps.
+Run the compiled operators, checked functions, rounded Float conversion and
+fixed-width native reference against one set of exact answers.
 
   $ midnite build decimal.nite
   Compiled decimal.nite to decimal.mjs

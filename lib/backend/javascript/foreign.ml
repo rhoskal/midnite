@@ -159,6 +159,7 @@ let calls : (string * (Runtime.t * Location.t -> Js.expr list -> Js.expr)) list
     ("Float.power", runtime Float_power);
     ("Float.whole", runtime Float_to_int);
     ("Float.decimal", runtime Float_to_dec);
+    ("Float.rounded_decimal", runtime Float_round_to_dec);
     ("Float.round", located Round);
     ("Float.floor", whole "floor");
     ("Float.ceiling", whole "ceil");

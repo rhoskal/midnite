@@ -6,12 +6,12 @@ Write `f64` on a literal, as in `1.34f64`. Use `Float.close?` when
 comparing approximations. Angles are in radians. The last digits of
 trigonometric functions, `exp` and logarithms can vary by platform.
 
-`Float.to_int` and `Float.to_dec` return `None` if the value cannot be
-preserved. For `round`, `floor`, `ceiling` and `truncate`, a result
-that isn't a finite number in the `Int` range is a runtime failure.
-Use `Float.round_to_int` to get `None` instead.
+`Float.to_int` and `Float.to_dec` require an exact conversion. To allow
+rounding, use `Float.round_to_int` or `Float.round_to_dec`. All four
+give `None` if the result doesn't fit. With `round`, `floor`, `ceiling`
+and `truncate` an out-of-range or non-finite result is a runtime failure.
 
-**30 stable** · Since 0.1.0
+**31 stable** · Since 0.1.0
 
 - `abs`: The magnitude of `x`.
 - `acos`: The inverse cosine, from zero to pi.
@@ -35,6 +35,7 @@ Use `Float.round_to_int` to get `None` instead.
 - `pi`: The nearest `Float` to the ratio of a circle's circumference to its diameter.
 - `power`: Raise `base` to a `Float` exponent.
 - `round`: Round to the nearest `Int`, with halves away from zero.
+- `round_to_dec`: Round the stored binary value once to `places` decimal places.
 - `round_to_int`: Round `x` to an `Int`, or return `None` if the result doesn't fit.
 - `sin`: The sine of an angle in radians.
 - `sqrt`: The square root, keeping the sign of zero.
@@ -446,6 +447,31 @@ Float.round(-2.5f64) == -3
 
 **Stable** · Since 0.1.0
 
+## `round_to_dec`
+
+```midnite
+fun round_to_dec(x : Float, ~places : Int, ~mode : Dec.Rounding) : Option<Dec>
+```
+
+Round the stored binary value once to `places` decimal places.
+
+`2.675f64` is just below `2.675`, even though `Float.to_string` writes
+`"2.675"`. To round the original decimal digits instead, read them with
+`String.to_dec` and use `Dec.round`.
+
+A count outside `0` through `18`, a non-finite `x` or a rounded result
+outside the `Dec` range gives `None`.
+
+**Example**
+
+```midnite
+Float.round_to_dec(0.1f64, ~places = 2, ~mode = Dec.TiesToEven) == Some(0.1)
+Float.round_to_dec(2.675f64, ~places = 2, ~mode = Dec.TiesToEven) == Some(2.67)
+Dec.round(2.675, ~places = 2, ~mode = Dec.TiesToEven) == 2.68
+```
+
+**Stable** · Since 0.1.0
+
 ## `round_to_int`
 
 ```midnite
@@ -529,7 +555,8 @@ The stored value as a `Dec`, or `None` if it doesn't fit exactly.
 
 This converts the binary value, not its shortest spelling. For example,
 `0.1f64` is slightly larger than a tenth and needs more than 18 places.
-To read decimal input exactly, use `String.to_dec` on the original digits.
+To allow rounding, use `Float.round_to_dec`. To read decimal input
+exactly, use `String.to_dec` on the original digits.
 
 **Example**
 

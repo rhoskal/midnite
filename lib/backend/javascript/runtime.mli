@@ -3,7 +3,7 @@
     A helper exists where JavaScript has no operator with the meaning Midnite
     needs: [Int] arithmetic that must fit in 64 signed bits, division rounded
     down and its remainder, checked shift counts, conversions from [Float] to
-    [Int], fixed-point decimal arithmetic, numeric text, structural equality,
+    [Int] or [Dec], fixed-point arithmetic, numeric text, structural equality,
     immutable bytes, what builds a list, and what counts the characters of a
     [String], which JavaScript holds in units of UTF-16, splits one, trims it,
     changes its case or says whether it writes a number. Other helpers dispatch
@@ -38,6 +38,9 @@ type helper =
           multiplication, shared by [Int] and [Dec]. *)
   | Pow
       (** [$pow(base, exponent)]: fails on a negative exponent or overflow. *)
+  | Float_parts
+      (** Decompose a finite non-negative [Float] as [m * 2^(e - 52)], with a
+          53-bit significand unless the input is zero. *)
   | Float_power
       (** A [Float] raised to an [Int] by [^] or to a [Float] by [Float.power].
           Keep the exponent exact and round once to binary64, ties to even. *)
@@ -53,6 +56,10 @@ type helper =
       (** Return the exact [Int] or the supplied failure, without rounding. *)
   | Float_to_dec
       (** Return the exact [Dec] or the supplied failure, without rounding. *)
+  | Float_round_to_dec
+      (** Round the binary value directly to the requested decimal places.
+          Return the supplied failure for a non-finite input, invalid places or
+          an out-of-range result. *)
   | Float_to_string
       (** [$float_to_string(value)]: a [Float] as text, always with a decimal
           point or an exponent. *)

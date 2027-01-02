@@ -7,6 +7,9 @@ module Library.FloatTest exposing
     , magnitudes
     , powers
     , roots_and_logs
+    , rounded_dec
+    , rounded_dec_limits
+    , rounded_dec_places
     , rounded_int
     , rounding_limits
     )
@@ -205,3 +208,76 @@ fun exact_dec() =
         ],
         Float.to_dec
     )
+
+
+fun rounded_dec() =
+    let
+        fun cents(x) =
+            List.map(
+                rounding_modes,
+                fn (mode) -> Float.round_to_dec(x, ~places = 2, ~mode)
+            )
+    in
+    Table.examples(
+        [ Pair(0.125f64, List.map([0.12, 0.13, 0.12, 0.13, 0.12], Some))
+        , Pair(-0.125f64, List.map([-0.12, -0.13, -0.13, -0.12, -0.12], Some))
+        , Pair(0.1f64, List.map([0.1, 0.1, 0.1, 0.11, 0.1], Some))
+        # Multiplying by 100 as a Float would give exactly 267.5.
+        , Pair(2.675f64, List.map([2.67, 2.67, 2.67, 2.68, 2.67], Some))
+        # Rounding to 18 places first would give exactly half a cent.
+        , Pair(-0.005f64, List.map([-0.01, -0.01, -0.01, 0, 0], Some))
+        ],
+        cents
+    )
+
+
+fun rounded_dec_places() =
+    let
+        convert = Float.round_to_dec
+        tiny = 5.0e-324f64
+        tie = 2f64 ^ -19
+    in
+    [ convert(tiny, 18, Dec.TiesToEven)
+    , convert(tiny, 18, Dec.Ceiling)
+    , convert(-tiny, 0, Dec.Floor)
+    , convert(0.1f64, 18, Dec.TiesToEven)
+    , convert(tie, 18, Dec.TiesToEven)
+    , convert(tie, 18, Dec.TiesAwayFromZero)
+    , convert(0, -1, Dec.Floor)
+    , convert(0, 19, Dec.Ceiling)
+    ]
+    |> Test.equal(
+        ~expected =
+            [ Some(0.0)
+            , Some(1.0e-18)
+            , Some(-1)
+            , Some(0.100000000000000006)
+            , Some(0.000001907348632812)
+            , Some(0.000001907348632813)
+            , None
+            , None
+            ]
+    )
+
+
+fun rounded_dec_limits() =
+    let
+        # Adjacent Floats at the Dec range limit are 32768 apart.
+        inside = 1.701411834604692e20f64
+        outside = 1.7014118346046924e20f64
+
+        fun check(mode) =
+            Table.examples(
+                [ Pair(-0f64, Some(0.0))
+                , Pair(inside, Some(170141183460469211136.0))
+                , Pair(-inside, Some(-170141183460469211136.0))
+                , Pair(outside, None)
+                , Pair(-outside, None)
+                , Pair(Float.infinity, None)
+                , Pair(-Float.infinity, None)
+                , Pair(Float.nan, None)
+                ],
+                fn (x) -> Float.round_to_dec(x, ~places = 0, ~mode)
+            )
+    in
+    Table.each(rounding_modes, check)

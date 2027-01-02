@@ -357,6 +357,14 @@ changes. The same applies to generated provider names.
   `k * s` fits in a `Dec`. The [fixed-width reference](../test/native/dec.c)
   keeps the remainder of `a * b / d` to distinguish exact ties from
   near misses without forming `d * s`.
+- For [`Float.round_to_dec`](library/Float.md#round_to_dec), a finite
+  binary64 value `m * 2^e` is exactly `m * 10^18 * 2^e` ticks. Round that
+  ratio directly to a multiple of `s`. Rounding to whole ticks first can
+  introduce a tie: `0.005f64` is just **above** half a cent. Below `2^-61`
+  in magnitude (less than half a tick), only the sign and whether the input
+  is zero matter. Magnitudes at or above `2^68` cannot fit. In between,
+  with a 53-bit significand, `-113 <= e <= 15`, so the numerator and
+  denominator in ticks each fit in 128 unsigned bits.
 - Use binary64 for `Float`. That alone doesn't specify how to round a
   [power](#rounding-a-power) or print a number. An ordering tie doesn't
   imply [structural equality](language.md#comparing), even for two

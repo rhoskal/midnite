@@ -8,12 +8,14 @@ type helper =
   | Mod
   | Power
   | Pow
+  | Float_parts
   | Float_power
   | Shift_count
   | To_int
   | Round
   | Float_to_int
   | Float_to_dec
+  | Float_round_to_dec
   | Float_to_string
   | Dec_scale
   | Dec_check
@@ -88,8 +90,8 @@ type helper =
 let all =
   [
     In_range; Panic; Arithmetic_value; Int_check; Checked; Div; Mod; Power; Pow;
-    Float_power; Shift_count;
-    To_int; Round; Float_to_int; Float_to_dec; Float_to_string;
+    Float_parts; Float_power; Shift_count;
+    To_int; Round; Float_to_int; Float_to_dec; Float_round_to_dec; Float_to_string;
     Dec_scale; Dec_check; Round_ratio; Int_mul_div; Dec_multiply; Dec_divide; Dec_power;
     Dec_round; Dec_mul_div; Dec_format; Arithmetic_result; Dec_to_int; Dec_to_string; Read_dec;
     Equal_scalar; Equal_bytes; Equal_list; Equal_tail;
@@ -115,12 +117,14 @@ let name helper =
   | Mod -> "$mod"
   | Power -> "$power"
   | Pow -> "$pow"
+  | Float_parts -> "$float_parts"
   | Float_power -> "$float_power"
   | Shift_count -> "$shift_count"
   | To_int -> "$int"
   | Round -> "$round"
   | Float_to_int -> "$float_to_int"
   | Float_to_dec -> "$float_to_dec"
+  | Float_round_to_dec -> "$float_round_to_dec"
   | Float_to_string -> "$float_to_string"
   | Dec_scale -> "$dec_scale"
   | Dec_check -> "$dec_check"
@@ -200,8 +204,10 @@ let requires helper =
   | Checked -> [ Int_check; Arithmetic_value ]
   | Div -> [ Int_check ]
   | Pow -> [ Int_check; Power ]
+  | Float_power -> [ Float_parts ]
   | Round -> [ To_int ]
   | Read_dec | Float_to_dec -> [ Dec_check ]
+  | Float_round_to_dec -> [ Float_parts; Dec_scale; Dec_round ]
   | Int_mul_div -> [ Round_ratio; Int_check ]
   | Dec_multiply | Dec_divide -> [ Dec_scale; Round_ratio; Dec_check ]
   | Dec_power -> [ Dec_scale; Dec_multiply; Dec_divide; Power ]
@@ -230,7 +236,7 @@ let requires helper =
   | Listen -> [ Host_request; List; Step ]
   | Env_get | File_kind | File_read | File_write | File_create | File_publish ->
       [ Host_request ]
-  | Host_request | Now | In_range | Panic | Mod | Power | Float_power
+  | Host_request | Now | In_range | Panic | Mod | Power | Float_parts
   | Float_to_string | Equal_scalar | Equal_bytes | Equal_list | Equal_tail
   | Empty | Cons | Bytes | Length | Offset | Unescape | Space | Case_map
   | Is_float | Compare | Perform | Step | Relation | Together | Race | Supervise
@@ -347,6 +353,21 @@ let source helper =
   return $power(base, exponent, 1n, (a, b) => $int_check(a * b));
 }
 |}
+  | Float_parts ->
+      (* A finite magnitude as m * 2^(e - 52). Normalise subnormals too,
+         so every nonzero significand has exactly 53 bits. *)
+      {|const $float_word = new DataView(new ArrayBuffer(8)), $float_hidden = 1n << 52n;
+function $float_parts(value) {
+  $float_word.setFloat64(0, value);
+  const word = $float_word.getBigUint64(0);
+  let m = word & ($float_hidden - 1n), e = (word >> 52n) - 1023n;
+  if (e !== -1023n) return [m + $float_hidden, e];
+  if (m === 0n) return [0n, 0n];
+  e++;
+  while (m < $float_hidden) { m <<= 1n; e--; }
+  return [m, e];
+}
+|}
   | Float_power ->
       (* Keep the exponent exact, whether an Int or a binary fraction.
          After the cutoffs, |y| = k / 2^roots, k < 2^63 and roots <= 116.
@@ -371,24 +392,14 @@ let source helper =
   if (negative && !integer) return NaN;
   if (a === 1) return sign;
 
-  const view = new DataView(new ArrayBuffer(8)), hidden = 1n << 52n;
-  function unpack(value) {
-    view.setFloat64(0, value);
-    const word = view.getBigUint64(0);
-    let m = word & (hidden - 1n), e = (word >> 52n) - 1023n;
-    if (e !== -1023n) return [m + hidden, e];
-    e++;
-    while (m < hidden) { m <<= 1n; e--; }
-    return [m, e];
-  }
   if (!integer) {
-    const [m, e] = unpack(magnitude);
+    const [m, e] = $float_parts(magnitude);
     if (e < -64n) return 1;
     k = m;
     roots = Number(52n - e);
     while (!(k & 1n)) { k >>= 1n; roots--; }
   }
-  const [input, exponent] = unpack(a);
+  const [input, exponent] = $float_parts(a);
 
   function endpoint(bits, up) {
     // [m, e] represents (m / unit) * 2^e, with unit <= m < twice.
@@ -428,19 +439,19 @@ let source helper =
 
     // Round directly to the final spacing, including below the least normal.
     const [m, e] = result;
-    if (e > 1023n) return 2047n * hidden;
+    if (e > 1023n) return 2047n * $float_hidden;
     if (e < -1075n) return 0n;
     const scale = e < -1022n ? -1022n : e;
     const drop = bits - 53n + scale - e, half = 1n << (drop - 1n);
     const q = m >> drop, r = m - (q << drop);
     const round = r > half || (r === half && (q & 1n));
-    return (scale + 1022n) * hidden + q + (round ? 1n : 0n);
+    return (scale + 1022n) * $float_hidden + q + (round ? 1n : 0n);
   }
   for (let bits = 128n; ; bits *= 2n) {
     const lower = endpoint(bits, false);
     if (lower === endpoint(bits, true)) {
-      view.setBigUint64(0, lower);
-      return sign * view.getFloat64(0);
+      $float_word.setBigUint64(0, lower);
+      return sign * $float_word.getFloat64(0);
     }
   }
 }
@@ -481,6 +492,20 @@ let source helper =
   const units = value * 2 ** 18;
   if (!Number.isInteger(units)) return none;
   const ticks = $dec_check(BigInt(units) * 5n ** 18n);
+  return typeof ticks === "bigint" ? some(ticks) : none;
+}
+|}
+  | Float_round_to_dec ->
+      (* Keep the exact ratio of ticks until [Dec_round] chooses a multiple
+         of the requested step. Even rounding to whole ticks first can
+         turn a near miss into a tie. *)
+      {|function $float_round_to_dec(value, some, places, mode, none) {
+  if (!Number.isFinite(value)) return none;
+  const [m, e] = $float_parts(Math.abs(value));
+  const n = (value < 0 ? -m : m) * $dec_scale;
+  const ticks = e > 52n
+    ? $dec_round(n << (e - 52n), places, mode)
+    : $dec_round(n, places, mode, 1n << (52n - e));
   return typeof ticks === "bigint" ? some(ticks) : none;
 }
 |}

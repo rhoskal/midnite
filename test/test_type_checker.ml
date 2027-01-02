@@ -2456,9 +2456,9 @@ main = 0|});
             (hints "write this Float as `2.5f64`" "main = Float.round(2.5)");
           test_case "a Float is not necessarily an exact Dec" `Quick
             (hints
-               "use `Float.to_dec(…)` and handle `None` if the binary value \
-                doesn't fit exactly, or read the original digits with \
-                `String.to_dec(…)`"
+               "use `Float.to_dec(…)` for an exact conversion or \
+                `Float.round_to_dec(…, ~places = …, ~mode = …)` to round, and \
+                handle `None`"
                "x = 0.1f64\nmain : Dec = x");
           test_case "a Dec needs its own conversion" `Quick
             (hints
