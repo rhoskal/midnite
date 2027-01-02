@@ -79,14 +79,13 @@ let advance_character lexer =
   lexer.column <- lexer.column + 1
 
 let advance_while lexer predicate =
-  let rec loop () =
-    match peek lexer 0 with
-    | Some c when predicate c ->
-        advance lexer 1;
-        loop ()
-    | _ -> ()
+  let source = lexer.source in
+  let rec stop index =
+    if index < String.length source && predicate source.[index] then
+      stop (index + 1)
+    else index
   in
-  loop ()
+  advance lexer (stop lexer.position - lexer.position)
 
 (* Whether the line or file ends [offset] bytes ahead of the cursor. *)
 let at_line_end ?(offset = 0) lexer =

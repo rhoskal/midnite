@@ -811,6 +811,28 @@ let test_pipe_locations () =
       check (pair int int) "the first value" (0, 7) (span first.value.location)
   | _ -> fail "expected a pipe into a pipe"
 
+(* Looking for a placeholder by scanning the entire call after each pipe
+   would read the innermost argument once per enclosing call. *)
+let test_nested_pipes () =
+  let allocated count last =
+    let source =
+      String.concat "" (List.init count (fun _ -> "x |> f("))
+      ^ last ^ String.make count ')'
+    in
+    let before = Gc.allocated_bytes () in
+    let result = Parser.parse_expression ~filename:"test.nite" source in
+    let bytes = Gc.allocated_bytes () -. before in
+    check bool "only the placeholder fails" (last = "_")
+      (Result.is_error result);
+    bytes
+  in
+  List.iter
+    (fun last ->
+      let small = allocated 64 last and large = allocated 256 last in
+      check bool "four times the depth, under eight times the allocation" true
+        (large < 8. *. small))
+    [ "x"; "_" ]
+
 let test_call_inputs () =
   let inputs expr =
     match Ast.call_inputs expr with
@@ -2216,6 +2238,7 @@ let () =
             (parses_as "(let [(a = (|> x (call f)))] (|> a (call g)))"
                "let a = x |> f() in a |> g()");
           test_case "a pipe knows where its call is" `Quick test_pipe_locations;
+          test_case "nested pipes" `Quick test_nested_pipes;
           test_case "source order and call input order" `Quick test_call_inputs;
         ] );
       ( "field reads",
@@ -3757,6 +3780,9 @@ let () =
             (hints
                "call the function directly: `List.take(numbers, ~count = 3)`"
                "main = 3 |> List.take(numbers, ~count = _)");
+          test_case "a nested pipe into a field gets its own fix" `Quick
+            (hints "call the function directly: `item.f(~count = y)`"
+               "main = x |> g(y |> item.f(~count = _))");
           test_case "a mark in a later call of a pipeline" `Quick
             (fails_with
                "1:25: `|>` passes the first argument, not the one marked `_`"
