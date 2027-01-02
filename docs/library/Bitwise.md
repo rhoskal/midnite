@@ -13,10 +13,10 @@ runtime failure.
 
 **14 stable** · Since 0.1.0
 
-- `band`: The bits set in both `n` and `mask` (bitwise AND).
+- `band`: The bits set in both inputs (bitwise AND).
 - `bnot`: Every bit of `n` inverted, including the sign bit (bitwise NOT).
-- `bor`: The bits set in `n`, in `mask` or in both (bitwise OR).
-- `bxor`: The bits set in exactly one of `n` and `mask` (bitwise exclusive OR).
+- `bor`: The bits set in either input or both (bitwise OR).
+- `bxor`: The bits set in exactly one input (bitwise exclusive OR).
 - `count_ones`: The number of bits set in `n`, including the sign bit (Hamming weight).
 - `count_zeros`: The number of zeros among all 64 bits of `n`.
 - `hamming_distance`: The number of bit positions where `left` and `right` differ.
@@ -31,15 +31,15 @@ runtime failure.
 ## `band`
 
 ```midnite
-fun band(n : Int, ~mask : Int) : Int
+fun band(left : Int, right : Int) : Int
 ```
 
-The bits set in both `n` and `mask` (bitwise AND).
+The bits set in both inputs (bitwise AND).
 
 **Example**
 
 ```midnite
-Bitwise.band(0b1100, ~mask = 0b1010) == 0b1000
+Bitwise.band(0b1100, 0b1010) == 0b1000
 ```
 
 **Stable** · Since 0.1.0
@@ -64,15 +64,15 @@ Bitwise.bnot(-0x8000_0000_0000_0000) == 0x7FFF_FFFF_FFFF_FFFF
 ## `bor`
 
 ```midnite
-fun bor(n : Int, ~mask : Int) : Int
+fun bor(left : Int, right : Int) : Int
 ```
 
-The bits set in `n`, in `mask` or in both (bitwise OR).
+The bits set in either input or both (bitwise OR).
 
 **Example**
 
 ```midnite
-Bitwise.bor(0b1100, ~mask = 0b1010) == 0b1110
+Bitwise.bor(0b1100, 0b1010) == 0b1110
 ```
 
 **Stable** · Since 0.1.0
@@ -80,15 +80,15 @@ Bitwise.bor(0b1100, ~mask = 0b1010) == 0b1110
 ## `bxor`
 
 ```midnite
-fun bxor(n : Int, ~mask : Int) : Int
+fun bxor(left : Int, right : Int) : Int
 ```
 
-The bits set in exactly one of `n` and `mask` (bitwise exclusive OR).
+The bits set in exactly one input (bitwise exclusive OR).
 
 **Example**
 
 ```midnite
-Bitwise.bxor(0b1100, ~mask = 0b1010) == 0b0110
+Bitwise.bxor(0b1100, 0b1010) == 0b0110
 ```
 
 **Stable** · Since 0.1.0

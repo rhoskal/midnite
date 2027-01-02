@@ -682,8 +682,11 @@ adds only in the `else` branch. `match` and `handle` stop at `end`.
 ### Bitwise
 
 `and`, `or` and `not` work on `Bool`. For the 64 bits of an `Int` in two's
-complement, `import Bitwise`. [Shifts](library/Bitwise.md) discard outgoing
-bits; `Bitwise.shift_left(1, ~by = 63)` sets the sign bit without overflow.
+complement, `import Bitwise` and use `Bitwise.band(a, b)`, `Bitwise.bor(a, b)`,
+`Bitwise.bxor(a, b)` or `Bitwise.bnot(a)`.
+
+[Shifts](library/Bitwise.md) discard outgoing bits. For example,
+`Bitwise.shift_left(1, ~by = 63)` sets the sign bit without overflow.
 `shift_right` fills with the sign bit, `shift_right_logical` with zeros.
 
 `Bitwise.rotate_left` and `Bitwise.rotate_right` wrap outgoing bits around

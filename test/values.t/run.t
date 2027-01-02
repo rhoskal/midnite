@@ -140,7 +140,7 @@ sign bit or fills with zeros.
   > high =
   >   [0b0011, 0b1000]
   >   |> List.fold(bor, ~initial = 0)
-  >   |> Bits.bxor(~mask = 0b0010)
+  >   |> Bits.bxor(0b0010)
   >   |> Bits.shift_left(~by = 60)
   > main = Pair(Bits.shift_right(high, ~by = 60), Bits.shift_right_logical(high, ~by = 60))
   > EOF
@@ -152,10 +152,10 @@ before shifting, even though the mask will not change the answer.
 
   $ cat > flags.nite << EOF
   > import Bitwise
-  > main = Bitwise.band(0, ~mask = Bitwise.shift_left(1, ~by = 64))
+  > main = Bitwise.band(0, Bitwise.shift_left(1, ~by = 64))
   > EOF
   $ midnite run flags.nite
-  runtime error: shift count must be between 0 and 63 at flags.nite:2:32
+  runtime error: shift count must be between 0 and 63 at flags.nite:2:24
   midnite: the program exited with code 1
   [123]
 
