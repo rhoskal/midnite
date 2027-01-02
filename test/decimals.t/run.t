@@ -19,7 +19,8 @@ but rounding that total to cents overflows.
   20.00
   0.03
 
-Without Checked, invalid places stop the program at the formatting call.
+With Dec.format instead of Dec.try_format, invalid places stop the program
+at the formatting call.
 
   $ echo 'main = Dec.format(7, ~places = 19, ~mode = Dec.TiesToEven)' > places.nite
   $ midnite run places.nite
@@ -48,7 +49,7 @@ A later operation cannot bring an intermediate result back into range.
   midnite: the program exited with code 1
   [123]
 
-Run the compiled operators, checked functions, rounded Float conversion and
+Run the compiled operators, try_ functions, rounded Float conversion and
 fixed-width native reference against one set of exact answers.
 
   $ midnite build decimal.nite

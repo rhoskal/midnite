@@ -122,10 +122,10 @@ The reference of the standard library comes out of the compiler.
   $ midnite docs --library -o reference/library --format markdown
   Documented the standard library in reference/library
   $ ls reference/library | LC_ALL=C sort
+  Arithmetic.md
   Bitwise.md
   Bytes.md
   Char.md
-  Checked.md
   Cli.md
   Clock.md
   Console.md

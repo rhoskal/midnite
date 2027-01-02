@@ -33,6 +33,7 @@ that number to a bigint.
   chars/chars.mjs
   chars/midnite/Int.mjs
   chars/midnite/Option.mjs
+  chars/midnite/Result.mjs
 
 A `Char` is exactly one character, so none between the quotes is an error.
 More than one is still how another language writes a string.

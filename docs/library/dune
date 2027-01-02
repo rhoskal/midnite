@@ -20,6 +20,11 @@
 (rule
  (alias runtest)
  (action
+  (diff Arithmetic.md generated/Arithmetic.md)))
+
+(rule
+ (alias runtest)
+ (action
   (diff Bitwise.md generated/Bitwise.md)))
 
 (rule
@@ -31,11 +36,6 @@
  (alias runtest)
  (action
   (diff Char.md generated/Char.md)))
-
-(rule
- (alias runtest)
- (action
-  (diff Checked.md generated/Checked.md)))
 
 (rule
  (alias runtest)

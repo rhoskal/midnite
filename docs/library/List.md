@@ -135,8 +135,8 @@ The total of the elements.
 
 `Int`, `Dec` and `Float` start at zero and add from left to right.
 Every intermediate `Int` or `Dec` must fit, even if the final total
-would be in range. For overflow as a value, use `Checked.sum_int`
-or `Checked.sum_dec`.
+would be in range. For overflow as a value, use `Int.try_sum`
+or `Dec.try_sum`.
 
 **Example**
 
@@ -614,9 +614,9 @@ or `Ok(initial)` for an empty list.
 **Example**
 
 ```midnite
-List.try_fold([2, 3, 4], Checked.multiply_int, ~initial = 1) == Ok(24)
-List.try_fold([9223372036854775807, 2, 0], Checked.multiply_int, ~initial = 1)
-  == Err(Checked.Overflow)
+List.try_fold([2, 3, 4], Int.try_multiply, ~initial = 1) == Ok(24)
+List.try_fold([9223372036854775807, 2, 0], Int.try_multiply, ~initial = 1)
+  == Err(Arithmetic.Overflow)
 ```
 
 **Stable** · Since 0.1.0
@@ -636,9 +636,9 @@ use `List.map`.
 **Example**
 
 ```midnite
-List.try_map([4, 3], fn (n) -> Checked.divide_int(12, n)) == Ok([3, 4])
-List.try_map([4, 0, 3], fn (n) -> Checked.divide_int(12, n))
-  == Err(Checked.DivisionByZero)
+List.try_map([4, 3], fn (n) -> Int.try_divide(12, n)) == Ok([3, 4])
+List.try_map([4, 0, 3], fn (n) -> Int.try_divide(12, n))
+  == Err(Arithmetic.DivisionByZero)
 ```
 
 **Stable** · Since 0.1.0

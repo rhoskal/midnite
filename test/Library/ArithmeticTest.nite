@@ -1,0 +1,210 @@
+module Library.ArithmeticTest exposing
+    ( common_factors
+    , decimal_sums
+    , division
+    , integer_limits
+    , integer_sums
+    , magnitudes
+    , mixed_steps
+    , mul_div_limits
+    , powers
+    )
+
+import Arithmetic
+import Support.Table as Table
+import Test
+
+
+low = -9223372036854775808
+
+
+high = 9223372036854775807
+
+
+fun integer_limits() =
+    Test.equal(
+        [ Int.try_add(high, low)
+        , Int.try_add(high, 1)
+        , Int.try_subtract(low, 1)
+        , Int.try_subtract(-1, low)
+        , Int.try_negate(low)
+        , Int.try_multiply(low, -1)
+        , Int.try_multiply(high, high)
+        , Int.try_multiply(low div 2, 2)
+        ],
+        ~expected =
+            [ Ok(-1)
+            , Err(Arithmetic.Overflow)
+            , Err(Arithmetic.Overflow)
+            , Ok(high)
+            , Err(Arithmetic.Overflow)
+            , Err(Arithmetic.Overflow)
+            , Err(Arithmetic.Overflow)
+            , Ok(low)
+            ]
+    )
+
+
+fun integer_sums() =
+    Table.examples(
+        [ Pair([], Ok(0))
+        , Pair([high, low], Ok(-1))
+        , Pair([high, -1, 1], Ok(high))
+        , Pair([high, 1, -1], Err(Arithmetic.Overflow))
+        , Pair([low, -1, 1], Err(Arithmetic.Overflow))
+        ],
+        Int.try_sum
+    )
+
+
+fun decimal_sums() =
+    let
+        largest = 170141183460469231731.687303715884105727
+        smallest = -170141183460469231731.687303715884105728
+        tick = 1.0e-18
+    in
+    Table.examples(
+        [ Pair([], Ok(0.0))
+        , Pair([0.1, 0.2], Ok(0.3))
+        , Pair([largest, smallest], Ok(-tick))
+        , Pair([largest, -tick, tick], Ok(largest))
+        , Pair([largest, tick, -tick], Err(Arithmetic.Overflow))
+        , Pair([smallest, -tick, tick], Err(Arithmetic.Overflow))
+        ],
+        Dec.try_sum
+    )
+
+
+fun magnitudes() =
+    let
+        smallest = -170141183460469231731.687303715884105728
+    in
+    Pair(
+        List.map([low, -high, 0, high], Int.try_abs),
+        List.map([smallest, -1.25, 0, 1.25], Dec.try_abs)
+    )
+    |> Test.equal(
+        ~expected =
+            Pair(
+                [Err(Arithmetic.Overflow), Ok(high), Ok(0), Ok(high)],
+                [Err(Arithmetic.Overflow), Ok(1.25), Ok(0.0), Ok(1.25)]
+            )
+    )
+
+
+fun common_factors() =
+    let
+        overflow = Err(Arithmetic.Overflow)
+    in
+    [ Int.try_gcd(low, low)
+    , Int.try_gcd(0, low)
+    , Int.try_gcd(low, -1)
+    , Int.try_gcd(-12, low)
+    , Int.try_lcm(low, low)
+    , Int.try_lcm(low, 1)
+    , Int.try_lcm(low, 0)
+    , Int.try_lcm(high, 2)
+    , Int.try_lcm(-high, high)
+    ]
+    |> Test.equal(
+        ~expected =
+            [ overflow
+            , overflow
+            , Ok(1)
+            , Ok(4)
+            , overflow
+            , overflow
+            , Ok(0)
+            , overflow
+            , Ok(high)
+            ]
+    )
+
+
+fun division() =
+    Test.equal(
+        [ Int.try_divide(-7, 2)
+        , Int.try_remainder(-7, 2)
+        , Int.try_divide(7, -2)
+        , Int.try_remainder(7, -2)
+        , Int.try_divide(low, -1)
+        , Int.try_remainder(low, -1)
+        , Int.try_divide(low, 0)
+        , Int.try_remainder(low, 0)
+        ],
+        ~expected =
+            [ Ok(-4)
+            , Ok(1)
+            , Ok(-4)
+            , Ok(-1)
+            , Err(Arithmetic.Overflow)
+            , Ok(0)
+            , Err(Arithmetic.DivisionByZero)
+            , Err(Arithmetic.DivisionByZero)
+            ]
+    )
+
+
+fun mul_div_limits() =
+    let
+        # (high - 1)^2 / (high - 2) is just above high.
+        fun above(mode) =
+            Int.try_mul_div(high - 1, high - 1, ~over = high - 2, ~mode)
+
+        # -high^2 / (high - 1) is just below low.
+        fun below(mode) =
+            Int.try_mul_div(high, -high, ~over = high - 1, ~mode)
+    in
+    [ Int.try_mul_div(low, low, ~over = low, ~mode = Dec.Truncate)
+    , Int.try_mul_div(low, low, ~over = 0, ~mode = Dec.Floor)
+    , Int.try_mul_div(low, -1, ~over = 1, ~mode = Dec.Truncate)
+    , above(Dec.TiesToEven)
+    , above(Dec.Ceiling)
+    , below(Dec.TiesToEven)
+    , below(Dec.Floor)
+    ]
+    |> Test.equal(
+        ~expected =
+            [ Ok(low)
+            , Err(Arithmetic.DivisionByZero)
+            , Err(Arithmetic.Overflow)
+            , Ok(high)
+            , Err(Arithmetic.Overflow)
+            , Ok(low)
+            , Err(Arithmetic.Overflow)
+            ]
+    )
+
+
+fun powers() =
+    Test.equal(
+        [ Int.try_power(0, ~exponent = 0)
+        , Int.try_power(low, ~exponent = 1)
+        , Int.try_power(-2, ~exponent = 63)
+        , Int.try_power(2, ~exponent = 63)
+        , Int.try_power(2, ~exponent = high)
+        , Int.try_power(1, ~exponent = low)
+        ],
+        ~expected =
+            [ Ok(1)
+            , Ok(low)
+            , Ok(low)
+            , Err(Arithmetic.Overflow)
+            , Err(Arithmetic.Overflow)
+            , Err(Arithmetic.NegativeExponent)
+            ]
+    )
+
+
+fun mixed_steps() =
+    let
+        fun total(items, per_box, price) : Result<Dec, Arithmetic.Error> =
+            let
+                Ok(count) <- Int.try_multiply(items, per_box)
+            in
+            Dec.try_multiply(price, Int.to_dec(count))
+    in
+    Test.equal(
+        [total(2, 3, 1.25), total(high, 2, 0.0), total(high, 1, 100.0)],
+        ~expected = [Ok(7.50), Err(Arithmetic.Overflow), Err(Arithmetic.Overflow)]
+    )

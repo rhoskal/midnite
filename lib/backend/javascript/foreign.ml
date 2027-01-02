@@ -103,10 +103,22 @@ let calls : (string * (Runtime.t * Location.t -> Js.expr list -> Js.expr)) list
     ( "Bitwise.shift_right_logical",
       shift (fun n by -> signed (Js.Binary (ShiftRight, unsigned n, by))) );
     ("Int.mul_div", value (runtime Int_mul_div));
+    ("Int.try_add", result (binary Int_check Add));
+    ("Int.try_subtract", result (binary Int_check Subtract));
+    ("Int.try_negate", result (negate Int_check));
+    ("Int.try_multiply", result (binary Int_check Multiply));
+    ("Int.try_mul_div", result (runtime Int_mul_div));
+    ("Int.try_divide", result (runtime Div));
+    ("Int.try_remainder", result (runtime Mod));
+    ("Int.try_power", result (runtime Pow));
     ( "Int.to_dec",
       fun context -> function
         | [ n ] -> Js.Binary (Multiply, n, helper context Runtime.Dec_scale)
         | _ -> invalid_arg "Foreign: Int.to_dec takes one argument" );
+    ("Int.to_float", convert "Number");
+    ("Int.to_string", convert "String");
+    (* [Int.to_char] checks the scalar value before calling [as_char]. *)
+    ("Int.as_char", convert "Number");
     ("Dec.whole", runtime Dec_to_int);
     (* Read the exact digits in one rounding. Converting the tick count to
        a number before dividing by the scale would round twice. *)
@@ -117,27 +129,15 @@ let calls : (string * (Runtime.t * Location.t -> Js.expr list -> Js.expr)) list
     ("Dec.round", value (runtime Dec_round));
     ("Dec.mul_div", value (runtime Dec_mul_div));
     ("Dec.format", value (runtime Dec_format));
-    ("Checked.add_dec", result (binary Dec_check Add));
-    ("Checked.subtract_dec", result (binary Dec_check Subtract));
-    ("Checked.negate_dec", result (negate Dec_check));
-    ("Checked.multiply_dec", result (runtime Dec_multiply));
-    ("Checked.divide_dec", result (runtime Dec_divide));
-    ("Checked.mul_div_dec", result (runtime Dec_mul_div));
-    ("Checked.power_dec", result (runtime Dec_power));
-    ("Checked.round_dec", result (runtime Dec_round));
-    ("Checked.format_dec", result (runtime Dec_format));
-    ("Checked.add_int", result (binary Int_check Add));
-    ("Checked.subtract_int", result (binary Int_check Subtract));
-    ("Checked.negate_int", result (negate Int_check));
-    ("Checked.multiply_int", result (binary Int_check Multiply));
-    ("Checked.mul_div_int", result (runtime Int_mul_div));
-    ("Checked.divide_int", result (runtime Div));
-    ("Checked.remainder_int", result (runtime Mod));
-    ("Checked.power_int", result (runtime Pow));
-    ("Int.to_float", convert "Number");
-    ("Int.to_string", convert "String");
-    (* [Int.to_char] checks the scalar value before calling [as_char]. *)
-    ("Int.as_char", convert "Number");
+    ("Dec.try_add", result (binary Dec_check Add));
+    ("Dec.try_subtract", result (binary Dec_check Subtract));
+    ("Dec.try_negate", result (negate Dec_check));
+    ("Dec.try_multiply", result (runtime Dec_multiply));
+    ("Dec.try_divide", result (runtime Dec_divide));
+    ("Dec.try_mul_div", result (runtime Dec_mul_div));
+    ("Dec.try_power", result (runtime Dec_power));
+    ("Dec.try_round", result (runtime Dec_round));
+    ("Dec.try_format", result (runtime Dec_format));
     ("Char.to_int", convert "BigInt");
     ( "Char.to_string",
       fun _ arguments ->

@@ -2,7 +2,6 @@ module CollectionStack exposing
     ( large?
     )
 
-import Checked
 import Function exposing (identity)
 import Set
 
@@ -20,9 +19,9 @@ fun large?() =
         odds = Set.difference(all, evens)
         total =
             let
-                Ok(negatives) <- List.try_map(numbers, Checked.negate_int)
+                Ok(negatives) <- List.try_map(numbers, Int.try_negate)
             in
-            Checked.sum_int(negatives)
+            Int.try_sum(negatives)
     in
     Set.union(odds, evens) == all
         and Set.empty?(Set.intersection(evens, odds))
@@ -30,5 +29,5 @@ fun large?() =
         and List.sort(backwards) == numbers
         and List.filter_map(List.map(numbers, Some), identity) == numbers
         and total == Ok(-1_250_025_000)
-        and List.try_fold(numbers, Checked.subtract_int, ~initial = 0) == total
-        and Checked.sum_dec(List.map(numbers, Int.to_dec)) == Ok(1_250_025_000.0)
+        and List.try_fold(numbers, Int.try_subtract, ~initial = 0) == total
+        and Dec.try_sum(List.map(numbers, Int.to_dec)) == Ok(1_250_025_000.0)

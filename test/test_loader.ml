@@ -139,7 +139,9 @@ let loaded ?library entry texts =
 let test_library_comes_first () =
   check (list string) "files"
     [
+      "midnite/Arithmetic.nite=Arithmetic";
       "midnite/Option.nite=Option";
+      "midnite/Result.nite=Result";
       "midnite/Dec.nite=Dec";
       "midnite/Int.nite=Int";
       "midnite/Float.nite=Float";
@@ -147,7 +149,6 @@ let test_library_comes_first () =
       "midnite/Function.nite=Function";
       "midnite/Order.nite=Order";
       "midnite/Pair.nite=Pair";
-      "midnite/Result.nite=Result";
       "midnite/List.nite=List";
       "midnite/String.nite=String";
       "midnite/Bytes.nite=Bytes";
@@ -158,7 +159,7 @@ let test_library_comes_first () =
     (List.map described
        (loaded "main.nite" [ ("main.nite", "import Shape\nmain = 1"); shape ]));
   check (list bool) "which are the library's"
-    (List.init 13 (fun _ -> true) @ [ false; false ])
+    (List.init 14 (fun _ -> true) @ [ false; false ])
     (List.map
        (fun (file : Loader.file) -> file.origin = Standard)
        (loaded "main.nite" [ ("main.nite", "import Shape\nmain = 1"); shape ]))
@@ -240,9 +241,17 @@ let test_library_files_import_what_they_say () =
                 "Result (Result(..))";
               ]
           | Some "String" -> [ "Char"; "List"; "Option (Option(..))" ]
-          | Some "Int" -> [ "Dec"; "Option (Option(..))" ]
+          | Some "Int" ->
+              [
+                "Arithmetic";
+                "Dec";
+                "Option (Option(..))";
+                "Result (Result(..))";
+              ]
+          | Some "Dec" ->
+              [ "Arithmetic"; "Option (Option(..))"; "Result (Result(..))" ]
           | Some "Float" -> [ "Dec"; "Int"; "Option (Option(..))" ]
-          | Some ("Dec" | "Order" | "Bytes") -> [ "Option (Option(..))" ]
+          | Some ("Order" | "Bytes") -> [ "Option (Option(..))" ]
           | _ -> [])
           (imports_of file.path files))
     files
@@ -323,10 +332,40 @@ let test_library_declares_foreign_functions () =
       file.program.foreign
   in
   check (list string) "Int"
-    [ "mul_div"; "to_dec"; "to_float"; "to_string"; "as_char" ]
+    [
+      "try_add";
+      "try_subtract";
+      "try_negate";
+      "try_multiply";
+      "try_divide";
+      "try_remainder";
+      "try_power";
+      "mul_div";
+      "try_mul_div";
+      "to_dec";
+      "to_float";
+      "to_string";
+      "as_char";
+    ]
     (foreign "Int");
   check (list string) "Dec"
-    [ "round"; "mul_div"; "whole"; "to_float"; "to_string"; "format" ]
+    [
+      "try_add";
+      "try_subtract";
+      "try_negate";
+      "try_multiply";
+      "try_divide";
+      "try_power";
+      "round";
+      "try_round";
+      "mul_div";
+      "try_mul_div";
+      "whole";
+      "to_float";
+      "to_string";
+      "format";
+      "try_format";
+    ]
     (foreign "Dec");
   check (list string) "Char" [ "to_int"; "to_string" ] (foreign "Char");
   check (list string) "Float"

@@ -960,10 +960,10 @@ let test_examples_are_modules () =
      examples of each module that has some; the script is not among them"
     [
       "midnite/Option.mjs";
+      "midnite/Result.mjs";
       "midnite/Function.mjs";
       "midnite/Order.mjs";
       "midnite/Pair.mjs";
-      "midnite/Result.mjs";
       "midnite/List.mjs";
       "Geometry/Shape.mjs";
       "Bare.mjs";
@@ -2042,12 +2042,42 @@ export { main };
           test_case "the module of Int" `Quick
             (generates_module "midnite/Int.mjs"
                ({|import * as $Option from "./Option.mjs";
+import * as $Result from "./Result.mjs";
 
-|} ^ checked
-              ^ Runtime.source Runtime.Div ^ "\n" ^ Runtime.source Runtime.Mod
-              ^ "\n"
-              ^ {|function abs(n) {
+|}
+              ^ checked ^ Runtime.source Runtime.Div ^ "\n"
+              ^ Runtime.source Runtime.Mod ^ "\n"
+               ^ Runtime.source Runtime.Arithmetic_result
+               ^ "\n"
+               ^ {|function try_sum(list) {
+  return sum_from(list, 0n);
+}
+
+function sum_from(list, total) {
+  while (true) {
+    if (list.$ === "[]") {
+      return $Result.Ok(total);
+    } else {
+      const head = list.$0;
+      const tail = list.$1;
+      const $m1 = $arithmetic_result($int_check(total + head));
+      if ($m1.$ !== "Ok") {
+        return $m1;
+      }
+      const next = $m1.$0;
+      list = tail;
+      total = next;
+      continue;
+    }
+  }
+}
+
+function abs(n) {
   return n < 0n ? $checked(-n) : n;
+}
+
+function try_abs(n) {
+  return n < 0n ? $arithmetic_result($int_check(-n)) : $Result.Ok(n);
 }
 
 function even$q(n) {
@@ -2059,9 +2089,13 @@ function odd$q(n) {
 }
 
 function gcd(left, right) {
+  return abs(signed_gcd(left, right));
+}
+
+function signed_gcd(left, right) {
   while (true) {
     if (right === 0n) {
-      return abs(left);
+      return left;
     } else {
       const $next_left = right;
       right = $arithmetic_value($mod(left, right));
@@ -2071,15 +2105,37 @@ function gcd(left, right) {
   }
 }
 
+function try_gcd(left, right) {
+  return try_abs(signed_gcd(left, right));
+}
+
 function lcm(left, right) {
   return left === 0n || right === 0n ? 0n : abs($checked($arithmetic_value($div(left, gcd(left, right))) * right));
+}
+
+function try_lcm(left, right) {
+  if (left === 0n || right === 0n) {
+    return $Result.Ok(0n);
+  } else {
+    const $m1 = try_gcd(left, right);
+    if ($m1.$ !== "Ok") {
+      return $m1;
+    }
+    const factor = $m1.$0;
+    const $m2 = $arithmetic_result($int_check($arithmetic_value($div(left, factor)) * right));
+    if ($m2.$ !== "Ok") {
+      return $m2;
+    }
+    const product = $m2.$0;
+    return try_abs(product);
+  }
 }
 
 function to_char(n) {
   return n < 0n || n > 1114111n ? $Option.None : 55296n <= n && n <= 57343n ? $Option.None : $Option.Some(Number(n));
 }
 
-export { abs, even$q, odd$q, gcd, lcm, to_char };
+export { try_sum, abs, try_abs, even$q, odd$q, gcd, try_gcd, lcm, try_lcm, to_char };
 |}
                )
                [ ("main.nite", "main = Int.to_char(97)") ]);
@@ -5245,10 +5301,10 @@ export { main };
             (is_written_as
                [
                  "midnite/Option.mjs";
+                 "midnite/Result.mjs";
                  "midnite/Function.mjs";
                  "midnite/Order.mjs";
                  "midnite/Pair.mjs";
-                 "midnite/Result.mjs";
                  "midnite/List.mjs";
                  "entry";
                ]
@@ -5324,10 +5380,10 @@ export { both, main };
             (is_written_as
                [
                  "midnite/Option.mjs";
+                 "midnite/Result.mjs";
                  "midnite/Function.mjs";
                  "midnite/Order.mjs";
                  "midnite/Pair.mjs";
-                 "midnite/Result.mjs";
                  "midnite/List.mjs";
                  "midnite/String.mjs";
                  "entry";

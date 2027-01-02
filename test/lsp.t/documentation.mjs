@@ -93,7 +93,7 @@ for (const [kind, support, marker] of [
     const [dec] = await query("completion", price, qualifier);
     assert.equal(dec.label, "Dec");
     const overview = markdown ? dec.documentation.value : dec.documentation;
-    assert.match(overview, markdown ? /\*\*8 stable\*\* · Since [\d.]+$/ : /8 stable · Since [\d.]+$/);
+    assert.match(overview, markdown ? /\*\*19 stable\*\* · Since [\d.]+$/ : /19 stable · Since [\d.]+$/);
     const decHover = await query("hover", price, qualifier);
     assert.ok(decHover.contents.value.endsWith("\n\n" + overview));
 
