@@ -140,6 +140,11 @@ let covered_argument ~siblings ~opened rows query =
   in
   Columns.exists covered (List.fold_left (add 0) Columns.empty rows)
 
+(* Taking apart the only constructor doesn't split the search, so later
+   columns are still unscanned. After a real split, scan only new fields. *)
+let opened_after ~remaining constructors arity =
+  match constructors with [ _ ] -> arity + remaining | _ -> arity
+
 (* Whether some list of values is matched by [row] and by none of [rows]. *)
 let rec useful ~siblings ?(opened = 0) rows row =
   let remaining = max 0 (opened - 1) in
@@ -165,7 +170,8 @@ let rec useful ~siblings ?(opened = 0) rows row =
              get through for one of them. *)
           List.exists
             (fun (name, arity) ->
-              useful ~siblings ~opened:arity
+              useful ~siblings
+                ~opened:(opened_after ~remaining all arity)
                 (specialize name arity rows)
                 (anything arity @ rest))
             all
@@ -208,7 +214,8 @@ let rec uncovered ~siblings ?(opened = 0) rows width =
                 in
                 let rest = List.filteri (fun index _ -> index >= arity) found in
                 Constructed (name, arguments) :: rest)
-              (uncovered ~siblings ~opened:arity
+              (uncovered ~siblings
+                 ~opened:(opened_after ~remaining all arity)
                  (specialize name arity rows)
                  (arity + width - 1)))
           all

@@ -1872,6 +1872,7 @@ let count_flag_visits arity =
   let visits = ref 0 in
   let siblings = function
     | "Flags" -> [ ("Flags", arity) ]
+    | "Pair" -> [ ("Pair", 2) ]
     | "On" | "Off" -> [ ("On", 0); ("Off", 0) ]
     | "True" | "False" ->
         incr visits;
@@ -1880,22 +1881,28 @@ let count_flag_visits arity =
   in
   (siblings, visits)
 
-(* Each pair of branches tests a different flag for a different integer
-   tag. Cover all remaining tags, either outright or one mode at a time,
-   without enumerating every combination of flags. *)
+(* Each pair of branches tests a different flag for a different integer tag. *)
+let tagged_flags width wrap =
+  let open Coverage in
+  let branches i =
+    let branch b =
+      let flag j = if i = j then b else Anything in
+      wrap (List.init width flag @ [ Number (Int64.of_int i) ])
+    in
+    List.map branch bool_cases
+  in
+  List.concat (List.init width branches)
+
+(* Cover all remaining tags, either outright or one mode at a time, without
+   enumerating every combination of flags. *)
 let covered_flags prefix () =
   let open Coverage in
   let width = 12 in
   let siblings, visits = count_flag_visits (List.length prefix + width + 2) in
   let flags fields = Constructed ("Flags", prefix @ fields) in
-  let branches i =
-    let branch name =
-      let flag j = if i = j then Constructed (name, []) else Anything in
-      flags (List.init width flag @ [ Number (Int64.of_int i); Anything ])
-    in
-    [ branch "True"; branch "False" ]
+  let earlier =
+    tagged_flags width (fun fields -> flags (fields @ [ Anything ]))
   in
-  let earlier = List.concat (List.init width branches) in
   let all mode = flags (List.init (width + 1) (fun _ -> Anything) @ [ mode ]) in
   check bool "other tags still get through" false
     (unreachable ~siblings ~earlier (all Anything));
@@ -1915,6 +1922,38 @@ let covered_flags prefix () =
   check bool "the other mode is still reachable" false
     (unreachable ~siblings ~earlier:with_on (all off));
   covered [ on; off ]
+
+(* Pair(Flags(...), mode) should cost no more splits than Flags(..., mode).
+   When only On is covered, don't scan the mode again at every flag. *)
+let paired_flags () =
+  let open Coverage in
+  let width = 12 in
+  let lookup, visits = count_flag_visits (width + 1) in
+  let modes = ref 0 in
+  let siblings name =
+    if name = "On" || name = "Off" then incr modes;
+    lookup name
+  in
+  let pair flags mode = Constructed ("Pair", [ flags; mode ]) in
+  let flags fields = Constructed ("Flags", fields) in
+  let earlier =
+    tagged_flags width (fun fields -> pair (flags fields) Anything)
+  in
+  let mode name = pair Anything (Constructed (name, [])) in
+  let earlier = earlier @ [ mode "On" ] in
+  check bool "Off still gets through" false
+    (unreachable ~siblings ~earlier Anything);
+  check bool "a missing pair" true (Option.is_some (missing ~siblings earlier));
+  check bool "no repeated scans of the mode" true (!modes < width);
+  let earlier = earlier @ [ mode "Off" ] in
+  check bool "every pair covered" true
+    (Option.is_none (missing ~siblings earlier));
+  check bool "no later branch reachable" true
+    (unreachable ~siblings ~earlier Anything);
+  let all = flags (List.init (width + 1) (fun _ -> Anything)) in
+  check bool "naming Flags also keeps the mode in view" true
+    (unreachable ~siblings ~earlier (pair all Anything));
+  check bool "no enumeration of paired flags" true (!visits < 4 * width)
 
 (* In the other direction, the last eight branches decide everything on
    the first three flags. Splitting on the shortest rows first would try
@@ -9579,6 +9618,7 @@ main = 0|});
             `Quick (covered_flags []);
           test_case "a field nobody tests before the independent flags" `Quick
             (covered_flags [ Coverage.Anything ]);
+          test_case "the mode is paired with the flags" `Quick paired_flags;
           test_case "leading fields decide before independent pairs" `Quick
             leading_flags;
           test_case "many literal branches" `Quick
