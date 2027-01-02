@@ -7,7 +7,8 @@
 ##
 ## A function applied to the elements is called once per visited element,
 ## from first to last. `List.find` and `List.any?` stop at the first `True`,
-## `List.all?` at the first `False`, and `List.try_map` at the first `Err`.
+## `List.all?` at the first `False`, and `List.try_map` and `List.try_fold`
+## at the first `Err`.
 ##
 ## @since 0.1.0
 module List exposing
@@ -38,6 +39,7 @@ module List exposing
     , sort_by
     , take
     , to_string
+    , try_fold
     , try_map
     , unzip
     , zip
@@ -368,6 +370,35 @@ fun fold(list : List<a>, f : (b, a) uses e -> b, ~initial : b) uses e : b =
     match list with
     | [] -> initial
     | head :: tail -> fold(tail, f, ~initial = f(initial, head))
+    end
+
+
+## Like `List.fold`, but stop at the first `Err` and return it unchanged.
+##
+## Call `f` with the accumulated value first and the next element second.
+## Each `Ok` supplies the new value. Return `Ok` with the final value,
+## or `Ok(initial)` for an empty list.
+##
+## ```
+## List.try_fold([2, 3, 4], Checked.multiply_int, ~initial = 1) == Ok(24)
+## List.try_fold([9223372036854775807, 2, 0], Checked.multiply_int, ~initial = 1)
+##   == Err(Checked.Overflow)
+## ```
+##
+## @stability stable
+## @since 0.1.0
+fun try_fold(
+    list : List<a>,
+    f : (b, a) uses e -> Result<b, error>,
+    ~initial : b
+) uses e : Result<b, error> =
+    match list with
+    | [] -> Ok(initial)
+    | head :: tail ->
+        let
+            Ok(next) <- f(initial, head)
+        in
+        try_fold(tail, f, ~initial = next)
     end
 
 

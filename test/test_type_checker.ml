@@ -3006,6 +3006,9 @@ main = Http.parse_target(~method = Http.Get, ~path = "/health")|});
                    "(List<a>, (a) uses e -> Bool) uses e -> Pair<List<a>, \
                     List<a>>" );
                  ("fold", "(List<a>, (b, a) uses e -> b, b) uses e -> b");
+                 ( "try_fold",
+                   "(List<a>, (b, a) uses e -> Result<b, c>, b) uses e -> \
+                    Result<b, c>" );
                  ("sum", "(List<a>) -> a where a : List.Summable");
                  ("product", "(List<a>) -> a where a : List.Multiplicative");
                  ("minimum", "(List<a>) -> Option<a> where a : Comparable");

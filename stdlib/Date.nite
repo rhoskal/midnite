@@ -147,14 +147,14 @@ fun from_parts(~year : Int, ~month : Int, ~day : Int) : Result<Date, Error> =
 
 
 fun number(digits : List<Char>) : Result<Int, Error> =
-    if List.all?(digits, Char.digit?) then
-        let
-            fun append(n, digit) =
-                n * 10 + Char.to_int(digit) - Char.to_int('0')
-        in
-        Ok(List.fold(digits, append, ~initial = 0))
-    else
-        Err(InvalidFormat)
+    let
+        fun append(n, digit) =
+            if Char.digit?(digit) then
+                Ok(n * 10 + Char.to_int(digit) - Char.to_int('0'))
+            else
+                Err(InvalidFormat)
+    in
+    List.try_fold(digits, append, ~initial = 0)
 
 
 ## Read exactly `YYYY-MM-DD` with ASCII digits and no surrounding space.
