@@ -1641,6 +1641,46 @@ let checks_in_time source () =
   check bool "in less than five seconds" true
     (seconds (fun () -> Signatures.file (checked source)) < 5.0)
 
+(* Measure the checker alone. Rebuilding a list of the remaining work on
+   every step would take about sixteen times the space at four times the size. *)
+let check_allocation_growth source () =
+  let allocated count =
+    let files = get (load_files ~library:[] [ ("test.nite", source count) ]) in
+    let before = Gc.allocated_bytes () in
+    ignore (get (Type_checker.check_program ~library:[] files));
+    Gc.allocated_bytes () -. before
+  in
+  let small = allocated 256 and large = allocated 1024 in
+  check bool "four times the size, under eight times the allocation" true
+    (large < 8. *. small)
+
+let literal_branches pattern count =
+  let branch i = Printf.sprintf "| %s -> 1\n" (pattern i) in
+  "fun index(n) = match n with\n"
+  ^ String.concat "" (List.init count branch)
+  ^ "| _ -> 0 end\nmain = 0"
+
+(* The entire chain waits for the enclosing function. Each read then
+   supplies the type of the next one. *)
+let deferred_fields count =
+  "type Cell = Cell(next : Cell)\nfun follow(cell) = let fun step() = cell"
+  ^ String.concat "" (List.init count (fun _ -> ".next"))
+  ^ " in step()\nmain = 0"
+
+(* Reading x0.next ties x1 to the outer function. That holds back x2,
+   then x3, and so on, in the opposite order to the reads. *)
+let backwards_fields count =
+  let param i = Printf.sprintf "x%d" (i + 1) in
+  let read i =
+    let n = count - i in
+    Printf.sprintf "v%d = if True then x%d else x%d.next\n" n n (n - 1)
+  in
+  "type Cell = Cell(next : Cell)\nfun follow(x0) = let\nfun step("
+  ^ String.concat ", " (List.init count param)
+  ^ ") = let\n"
+  ^ String.concat "" (List.init count read)
+  ^ "in 0\nin x0\nmain = 0"
+
 let many_bindings count declaration use =
   declaration ^ "\nfun big() = let\n"
   ^ String.concat ""
@@ -7642,6 +7682,54 @@ main = outer(Box(step = fn () -> 1))|}
               ^ "fun label(user) = if user.name == \"\" then False else \
                  user.active\n\
                  main = 1"));
+          test_case "the deciding read is checked before the ones it settles"
+            `Quick
+            (rejects
+               "3:27: the field `active` of `User` is a Bool, but it is used \
+                here as an Int"
+               (user_type ^ company_type
+              ^ "fun f(it) = [it.name + 1, it.active + 1]\nmain = 1"));
+          test_case "two fields share a type that a later read decides" `Quick
+            (has_signature "label" "fun label(pair : Duo<User>) : String"
+               (user_type ^ company_type
+              ^ "type Duo<a> = Duo(first : a, second : a)\n\
+                 fun label(pair) = let active = pair.first.active in \
+                 pair.second.name\n\
+                 main = 1"));
+          test_case "a read follows the type shared with a pattern" `Quick
+            (rejects
+               "7:32: the field `x` of `User` is an Int, but it is used here \
+                as a String"
+               {|type User = User(x : Int, y : Int)
+type Firm = Firm(x : Int, z : String)
+type Box<a> = Box(item : a)
+fun f(b) =
+    let c = b.item in
+    match b with
+    | Box(item = u) -> let p = u.x in if c.y == 1 then p else "text"
+    end
+main = 0|});
+          test_case
+            "a shared variable becomes numeric without changing identity" `Quick
+            (rejects "7:15: `q` is an Int, not a record"
+               {|type User = User(x : Int, y : Int)
+type Firm = Firm(x : Int, z : String)
+type Duo<a> = Duo(first : a, second : a)
+fun f(p, a, b, c) =
+    let
+        q = p.first
+        s = q.x
+        t = [[a, b], [c, q]]
+        u = p.second + 1
+    in
+    s
+main = 0|});
+          test_case "a field becomes a number through another field" `Quick
+            (rejects "4:41: this is an Int, not a record"
+               (user_type ^ company_type
+              ^ "type Duo<a> = Duo(first : a, second : a)\n\
+                 fun label(pair) = let name = pair.first.name in pair.second + 1\n\
+                 main = 1"));
           test_case "the type of the field is known from then on" `Quick
             (has_signature "total" "fun total(point : Point) : Float"
                (point_type ^ "fun total(point) = point.x + point.y\nmain = 1"));
@@ -7687,6 +7775,26 @@ main = outer(Box(step = fn () -> 1))|}
         ] );
       ( "a field whose value the declaration says",
         [
+          test_case "check known reads before the ones they settle" `Quick
+            (rejects "6:11: `Point` has no field named `bad`"
+               (point_type
+              ^ "fun known(p : Point) = p\n\
+                 fun f(a, b) =\n\
+                \  let\n\
+                \    x = a.x.one\n\
+                \    y = b.bad\n\
+                \  in [known(a), known(b)]\n\
+                 main = 1"));
+          test_case "report newly known reads in source order" `Quick
+            (rejects "5:13: this is a Float, not a record"
+               (point_type
+              ^ "fun known(p : Point) = p\n\
+                 fun f(a, b) =\n\
+                \  let\n\
+                \    x = a.x.one\n\
+                \    y = b.x.two\n\
+                \  in [known(a), known(b)]\n\
+                 main = 1"));
           test_case "a use after the dot" `Quick
             (has_signature "title" "fun title(company : Company) : String"
                (user_type ^ company_type
@@ -7946,6 +8054,22 @@ main = outer(Box(step = fn () -> 1))|}
         ] );
       ( "reading a field in a local function",
         [
+          test_case "a long chain of deferred reads" `Quick
+            (check_allocation_growth deferred_fields);
+          test_case "defer a chain of reads in reverse order" `Quick
+            (check_allocation_growth backwards_fields);
+          test_case "a chain follows a parameter into the enclosing function"
+            `Quick
+            (has_signature "f" "fun f(p : Cell) : List<List<Cell>>"
+               {|type User = User(x : Int, tag : String)
+type Cell = Cell(next : Cell, tag : String)
+fun f(p) =
+    let
+        fun g(q) =
+            let tag = q.next.next.tag
+            in [[p, q], [q, p]]
+    in g(p)
+main = 0|});
           test_case "a field of its own parameter" `Quick
             (has_signature "xs_of"
                "fun xs_of(points : List<Point>) : List<Float>"
@@ -9276,6 +9400,8 @@ main = 0|});
       ( "coverage",
         [
           test_case "catch-all after independent flags" `Quick covered_flags;
+          test_case "many literal branches" `Quick
+            (check_allocation_growth (literal_branches string_of_int));
           test_case "a constructor that no branch matches" `Quick
             (rejects
                "2:26: this `match` does not cover every case: nothing matches \
@@ -13420,6 +13546,18 @@ main = f('a')|});
         ] );
       ( "coverage of the starts of Strings",
         [
+          test_case "many disjoint starts" `Quick
+            (check_allocation_growth
+               (literal_branches (Printf.sprintf "\"item%d-\" <> _")));
+          test_case "a shorter start takes over from the longer ones" `Quick
+            (related "3:3" "\"a\" <> _"
+               "already matches everything this pattern matches"
+               {|fun f(n) = match n with
+| "ab" <> _ -> 0
+| "a" <> _ -> 1
+| "ac" -> 2
+| _ -> 3 end
+main = f("")|});
           test_case "a start and a name cover every String" `Quick
             (accepts "Int"
                {|main = match "ab" with | "a" <> _ -> 1 | other -> 0 end|});
@@ -13494,6 +13632,11 @@ main = f('a')|});
                "fun f(n) = match n with | \"http\" -> 0 | \"http\" <> _ -> 1 | \
                 _ -> 2 end\n\
                 main = f(\"\")");
+          test_case "a duplicate points to the literal before a broader start"
+            `Quick
+            (related "1:27" "\"ab\"" "matches exactly the same values"
+               {|fun f(n) = match n with | "ab" -> 0 | "a" <> _ -> 1 | "ab" -> 2 | _ -> 3 end
+main = f("")|});
           test_case "a String under a start that it does not have" `Quick
             (accepts "Int"
                "fun f(n) = match n with | \"http\" <> _ -> 0 | \"htt\" -> 1 | \
