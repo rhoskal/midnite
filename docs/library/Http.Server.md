@@ -150,9 +150,13 @@ server can reject a request without running the application. A lost
 client or expired deadline cancels the job but doesn't undo completed
 operations.
 
-The host reports an invalid or oversized response on standard error and
-sends 500. A runtime failure in `respond` or its cleanup instead cancels
-the other requests and ends the whole command after cleanup.
+A runtime failure such as division by zero in `respond`, its child jobs
+or their cleanup stops only that request. The server cancels its other
+jobs, waits for cleanup, reports the failure on standard error and sends
+an empty 500 if it can still reply. This isn't an `Err` from `serve`
+and doesn't undo completed changes. Return a response yourself for
+expected errors. The host also reports invalid or oversized responses
+and sends an empty 500.
 
 On SIGTERM the server stops accepting requests and lets active ones
 finish. A clean shutdown gives `Ok(Unit)`. If `drain_ms` expires,

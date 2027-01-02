@@ -588,7 +588,14 @@ fun start() = |}
     (fun (name, text) ->
       List.iter
         (fun host -> check bool name false (contains host text))
-        [ "node:"; "createServer"; "$host_request"; "workerData" ])
+        [
+          "node:";
+          "createServer";
+          "$host_request";
+          "workerData";
+          "console.error";
+          "process.stderr";
+        ])
     compiled.files;
   check bool "the host must serve requests even without grants" true
     compiled.listens;

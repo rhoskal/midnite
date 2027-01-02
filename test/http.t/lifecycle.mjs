@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { existsSync, mkdtempSync, readFileSync, rmSync, unlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { get, grant, head, peer, post, response, run, send, server, withPort } from "./client.mjs";
+import { failedRequest, get, grant, head, peer, post, response, run, send, server, withPort } from "./client.mjs";
 
 const live = "test/Live.nite";
 const hold = (port, id) => peer(port, head("GET", `/hold/${id}`));
@@ -68,13 +68,16 @@ await server(live, [], async (port, { expect, resume, stop }) => {
   }
   const first = await hold(port, "one");
   await expect("waiting one");
-  // A valid price can overflow when multiplied. Reject just that request,
-  // keep the peer alive and reuse the slot for a good price.
-  const overflow = await get(port, "/price/100000000000000000000");
+  // Same price, same overflow. Only the unchecked request gets a 500
+  // and a diagnostic. Neither loses the peer or the slot.
+  const price = "100000000000000000000";
+  const overflow = await get(port, "/price/" + price);
   assert.equal(overflow.status, 422);
   assert.equal(overflow.body, "overflow");
   assert.equal((await get(port, "/price/1.0e-19")).status, 400);
   assert.equal((await get(port, "/price/19.99")).body, "59.97");
+  failedRequest(await get(port, "/unchecked/" + price));
+  assert.equal((await get(port, "/unchecked/19.99")).body, "59.97");
   const second = await hold(port, "two");
   await expect("waiting two");
   assert.equal((await get(port, "/env")).status, 503);
@@ -87,7 +90,7 @@ await server(live, [], async (port, { expect, resume, stop }) => {
   assert.equal(response(await second.read()).body, "two");
   stop();
   await expect("joined");
-});
+}, { error: "HTTP request failed: decimal overflow at test/Live.nite:166:48" });
 
 // Timeout sends a fixed answer but the *job* retains the only slot while
 // its cleanup is suspended. An ungranted file write remains denied.
@@ -162,15 +165,89 @@ for (const mode of ["race", "interrupt", "draining", "force"]) {
   }
 }
 
-// Defects cancel peers, run cleanup and fail the command, not an HTTP 500.
-await server(live, [], async (port, { expect, out }) => {
+// Stop the failed request's jobs, not a peer. Both the shared reservation
+// and its receipt on disk survive a later failure in the forwarding handler.
+await server(live, [], async (port, { expect, resume, stop, err }) => {
   const slow = await hold(port, "peer");
   await expect("waiting peer");
-  const broken = await peer(port, head("GET", "/fail"));
-  assert.equal(await broken.read(), "");
+  // Closing a full map stops admission and joins 31 failing cleanups.
+  // Their diagnostics share a single bounded line.
+  failedRequest(await get(port, "/many"));
+  const line = await err();
+  assert.match(line, /^HTTP request failed: job \d+: mod by zero at .*; .*\.\.\.$/);
+  assert.ok(line.length <= "HTTP request failed: ".length + 512);
+  failedRequest(await get(port, "/fail"));
+  await expect("failed");
+  const claim = JSON.stringify({ seat: "A1", name: "Ada" });
+  failedRequest(await send(port, post(claim, "/fail/reservations")));
+  await expect("released fail");
+  assert.equal(readFileSync("receipt", "utf8"), "reserved");
+  unlinkSync("receipt");
+  assert.equal((await get(port, "/reservations/A1")).body, claim);
+  resume();
+  await expect("released peer");
+  assert.equal(response(await slow.read()).body, "peer");
+
+  // The inner panic cancels the outer sibling before the child's cleanup
+  // finishes. The sibling also fails. Neither failure can reply early.
+  const nested = await peer(port, head("GET", "/nested"));
+  await expect("cleaning child");
+  await expect("released sibling");
+  assert.equal((await get(port, "/env")).status, 200);
+  assert.equal(nested.socket.bytesRead, 0);
+  resume();
+  failedRequest(response(await nested.read()));
+
+  // A failing cleanup replaces a normal answer or joins an earlier panic.
+  // Even on a graceful drain the server must wait and report both failures.
+  for (const path of ["/cleanup", "/both"]) {
+    const client = await peer(port, head("GET", path));
+    await expect("cleaning");
+    if (path === "/both") {
+      const idle = await peer(port, head("POST", "/", "Content-Length: 2\r\nExpect: 100-continue\r\n"));
+      await idle.continued();
+      stop();
+      assert.equal(await idle.read(), "");
+    }
+    resume();
+    failedRequest(response(await client.read()));
+  }
+  await expect("joined");
+}, { error: [
+  "HTTP request failed: division by zero at test/Live.nite:160:44",
+  "HTTP request failed: mod by zero at test/Live.nite:50:62",
+  "HTTP request failed: job 1: mod by zero at test/Live.nite:102:32; job 2: division by zero at test/Live.nite:108:34",
+  "HTTP request failed: mod by zero at test/Live.nite:145:24",
+  "HTTP request failed: division by zero at test/Live.nite:156:52; during cleanup: mod by zero at test/Live.nite:145:24",
+].join("\n") }, ["--allow-write=receipt"]);
+
+// Cancellation isn't a panic. A panic in protected cleanup is still
+// reported, but can't replace a deadline response or revive a lost peer.
+for (const timeout of [false, true]) {
+  await server(live, timeout ? ["timeout"] : [], async (port, { expect, resume, stop }) => {
+    const client = await peer(port, head("GET", "/lost"));
+    await expect("waiting lost");
+    if (timeout) assert.equal(response(await client.read()).status, 503);
+    else client.socket.resetAndDestroy();
+    await expect("released lost");
+    await expect("cleaning");
+    if (timeout) assert.equal((await get(port, "/env")).status, 503);
+    else assert.equal(await client.read(), "");
+    resume();
+    stop();
+    await expect("joined");
+  }, { error: "HTTP request failed: mod by zero at test/Live.nite:145:24" });
+}
+
+// A panic in a job alongside serve still stops the whole command.
+await server(live, ["outside"], async (port, { expect, resume }) => {
+  await expect("cancel gate");
+  const slow = await hold(port, "peer");
+  await expect("waiting peer");
+  resume();
   assert.equal(await slow.read(), "");
-  assert.deepEqual([await out(), await out()].sort(), ["failed", "released peer"]);
-}, { status: 123, error: "runtime error: division by zero at test/Live.nite:97:44\nmidnite: the program exited with code 1" });
+  await expect("released peer");
+}, { status: 123, error: "runtime error: division by zero at test/Live.nite:209:44\nmidnite: the program exited with code 1" });
 
 // Cancel with authorization in flight. No late bind or readiness message.
 await run("test/Starts.nite", [grant, "--", "cancel"], () => {});

@@ -170,9 +170,8 @@ The JavaScript backend used to emit `function inc(x)` but also
 - **Can it suspend the caller?** `inc` cannot. `observe` might. Keep this
   separate from which handlers a call requires. An operation can answer
   immediately; `Task.simulate` can run waiting jobs without parking its caller.
-- **Can it fail?** At the largest `Int`, `inc` stops the program before
-  `observe` runs. Otherwise the result of `inc` must survive any wait in
-  `observe`.
+- **Can it fail?** At the largest `Int`, `inc` overflows before `observe`
+  runs. Otherwise the result of `inc` must survive any wait in `observe`.
 
 Keep [failure order](language.md#failures-at-run-time) predictable, even
 for unused values. The [CLI regression](../test/cli.t/run.t)
@@ -462,6 +461,12 @@ and today's [`Perform`, `Step` and `Scheduler`](../lib/backend/javascript/runtim
   `cancel_before_commit` and `cancel_after_commit` both see `None` and
   finish cleanup before retry. Only the latter leaves Ada's claim in place.
   Testing the timeout result alone misses the difference.
+- A [runtime failure](language.md#failures-at-run-time) closes enclosing
+  groups up to the nearest HTTP request or, outside a request, the root.
+  Cancel sibling jobs within that boundary as soon as the failure is
+  known, but [join cleanup](../test/http.t/lifecycle.mjs) before replying.
+  A [host fault during cleanup](../test/http.t/faults.mjs) must still reach
+  the root, even through groups already closing.
 
 Midnite doesn't hand the caller's continuation to the programmer. Investigate
 [direct dispatch like Koka's](https://koka-lang.github.io/koka/doc/book.html#sec-opfun)

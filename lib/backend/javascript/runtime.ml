@@ -61,6 +61,7 @@ type helper =
   | Together
   | Map_jobs
   | Race
+  | Supervise
   | Pause
   | Delay
   | Ensure
@@ -94,7 +95,7 @@ let all =
     Length; Offset; Show; Difference; Take; Drop; Split; Unescape; Space; Trim_start; Trim_end;
     Case_map; To_upper; To_lower; Is_int; Is_float; Compare; Order; Relation;
     Perform; Step; Serial; Together; Map_jobs;
-    Race; Pause; Delay; Ensure; Scheduler; Schedule; Sleep; Run;
+    Race; Supervise; Pause; Delay; Ensure; Scheduler; Schedule; Sleep; Run;
     Arguments; Now; Line_reader; Write_line;
     Host_request; Env_get; File_kind; File_list; File_read; File_write;
     File_create; File_publish; Listen;
@@ -165,6 +166,7 @@ let name helper =
   | Together -> "$together"
   | Map_jobs -> "$map_jobs"
   | Race -> "$race"
+  | Supervise -> "$supervise"
   | Pause -> "$pause_job"
   | Delay -> "$delay"
   | Ensure -> "$ensure"
@@ -211,7 +213,8 @@ let requires helper =
   | Trim_start | Trim_end -> [ Space ]
   | To_upper | To_lower -> [ Case_map ]
   | Order -> [ Compare ]
-  | Serial | Ensure | Scheduler -> [ Step ]
+  | Serial -> [ Step ]
+  | Ensure | Scheduler -> [ Panic; Step ]
   | Map_jobs | Arguments -> [ List ]
   | Schedule | Run -> [ Scheduler ]
   | Sleep -> [ Delay ]
@@ -223,8 +226,8 @@ let requires helper =
   | Host_request | Now | In_range | Panic | Mod | Power | Float_power
   | Float_to_string | Equal_scalar | Equal_bytes | Equal_list | Equal_tail
   | Empty | Cons | Bytes | Length | Offset | Unescape | Space | Case_map
-  | Is_float | Compare | Perform | Step | Relation | Together | Race | Pause
-  | Delay | Line_reader ->
+  | Is_float | Compare | Perform | Step | Relation | Together | Race | Supervise
+  | Pause | Delay | Line_reader ->
       []
 
 type t = { locations : bool; mutable needed : helper list }
@@ -264,15 +267,20 @@ let source helper =
 }
 |}
   | Panic ->
+      (* The operation, cleanup and scheduler can all be in different ES
+         modules. A local class wouldn't identify panics across modules,
+         and a host exception can have exactly the same message. *)
       {|function $panic(message, at) {
-  throw new Error(at ? message + " at " + at : message);
+  const error = new Error(at ? message + " at " + at : message);
+  error.$panic = true;
+  return error;
 }
 |}
   | Arithmetic_value ->
       (* Success is a bigint or formatted text. Only failures are objects;
          the caller decides between a panic and a Midnite Result. *)
       {|function $arithmetic_value(answer, at) {
-  if (typeof answer === "object") $panic(answer.message, at);
+  if (typeof answer === "object") throw $panic(answer.message, at);
   return answer;
 }
 |}
@@ -435,14 +443,14 @@ let source helper =
          and a large left shift would try to build a huge [bigint]. *)
       {|function $shift_count(count, at) {
   if (count < 0n || count > 63n) {
-    $panic("shift count must be between 0 and 63", at);
+    throw $panic("shift count must be between 0 and 63", at);
   }
   return count;
 }
 |}
   | To_int ->
       {|function $int(value, at) {
-  if (!$in_range(value)) $panic("cannot convert " + value + " to an Int", at);
+  if (!$in_range(value)) throw $panic("cannot convert " + value + " to an Int", at);
   return BigInt(value);
 }
 |}
@@ -1253,6 +1261,11 @@ function $order(a, b) {
   return { $wait: "race", left, right, handlers };
 }
 |}
+  | Supervise ->
+      {|function $supervise(job, failed, handlers) {
+  return { $wait: "supervise", job, failed, handlers };
+}
+|}
   | Pause ->
       {|function $pause_job(value) {
   return { $wait: "ready", value };
@@ -1283,7 +1296,8 @@ function $order(a, b) {
       // hide an earlier defect, or the failure of cleanup itself.
       if (!(failure instanceof Error)) throw error;
       if (!(error instanceof Error)) throw failure;
-      throw new Error(failure.message + "; during cleanup: " + error.message);
+      const message = failure.message + "; during cleanup: " + error.message;
+      throw failure.$panic && error.$panic ? $panic(message) : new Error(message);
     }
     if (failure) throw failure;
     return value;
@@ -1324,14 +1338,18 @@ function $order(a, b) {
     }
   }
 
-  // Close every enclosing group as soon as a defect is known, not after
-  // the failing job finishes cleanup. A cancelled loser can still have a
-  // defect, so cancellation alone does not end this walk. The error itself
-  // travels back on joining, along with any other cleanup errors.
+  // Close enclosing groups as soon as a defect is known, before cleanup.
+  // Panics stop at the nearest supervisor. A host fault during cleanup
+  // must still cross the groups already closing and reach the root.
+  // The errors themselves travel back on joining, not on cancellation.
   function stopPeers(task, error) {
     if (!error || error === stopped) return;
-    for (let owner = task.owner; owner && !owner.failing; owner = owner.owner) {
-      owner.failing = true;
+    const failure = error.$panic ? "panic" : "fatal";
+    for (let child = task; child.owner; child = child.owner) {
+      if (child.supervised && failure === "panic") break;
+      const owner = child.owner;
+      if (owner.failing === failure || owner.failing === "fatal") break;
+      owner.failing = failure;
       cancel(owner);
     }
   }
@@ -1380,13 +1398,24 @@ function $order(a, b) {
         }));
       }
       if (active.size) return;
-      const failure = failures.length < 2 ? failures[0]?.error : new Error(
-        failures.map(({ slot, error }) => `job ${slot + 1}: ${error.message}`).join("; "));
+      let failure = failures[0]?.error;
+      if (failures.length > 1) {
+        const message = failures.map(({ slot, error }) =>
+          `job ${slot + 1}: ${error.message}`).join("; ");
+        failure = failures.every(({ error }) => error.$panic) ? $panic(message) : new Error(message);
+      }
       enqueue(parent, closing ? winner : request.finish(answers), failure);
     }
 
     parent.interrupt = close;
     fill();
+  }
+
+  // No interrupt on the parent. A timeout within protected work still
+  // has its own, cancellable children.
+  function protect(task, run) {
+    task.interrupt = null;
+    start(task, run, (_, value, error) => enqueue(task, value, error));
   }
 
   function park(task, request) {
@@ -1398,12 +1427,20 @@ function $order(a, b) {
     switch (request.$wait) {
       case "both": case "map": case "race": return group(task, request);
       case "ready": return enqueue(task, request.value);
-      case "cleanup":
-        // No interrupt on the parent. A timeout within the cleanup still
-        // has its own, cancellable children.
-        stopPeers(task, request.failure);
-        start(task, () => request.end, (_, value, error) => enqueue(task, value, error));
+      case "supervise": {
+        const { job, failed, handlers } = request;
+        const child = start(task, () => job(handlers), (_, value, error) => {
+          if (!error?.$panic) return enqueue(task, value, error);
+          // The subtree has joined. Report even if the client has gone.
+          protect(task, () => failed(error.message, handlers));
+        });
+        child.supervised = true;
+        task.interrupt = () => cancel(child);
         return;
+      }
+      case "cleanup":
+        stopPeers(task, request.failure);
+        return protect(task, () => request.end);
     }
     // A provider can wake immediately, when interrupted, or later. A
     // non-revocable operation retains ownership until acknowledgement.
@@ -1916,6 +1953,14 @@ function $listen(settings, listener, slot) {
       done($Unit.Unit);
     }));
   }
+  function report(message) {
+    // Keep one bounded diagnostic, not a backlog from a blocked stderr.
+    if (!process.stderr.writableNeedDrain) {
+      const detail = message.length > 512 ? message.slice(0, 509) + "..." : message;
+      console.error("HTTP request failed: " + detail.replace(/[\r\n]/g, " "));
+    }
+    return $Unit.Unit;
+  }
   const slots = Array.from({ length: limits.active }, () => {
     const worker = service.slot();
     return slot(
@@ -1923,6 +1968,7 @@ function $listen(settings, listener, slot) {
       worker.active,
       () => io(done => worker.abandoned(() => done($Unit.Unit))),
       response => { worker.send(response); return $Unit.Unit; },
+      report,
       () => io(done => worker.release(() => done($Unit.Unit))),
     );
   });

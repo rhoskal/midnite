@@ -18,7 +18,9 @@ type helper =
   | In_range
       (** [$in_range(value)]: whether a [bigint] or a whole [number] is between
           the smallest and largest [Int], inclusive. *)
-  | Panic  (** Raise a runtime error, with a source location if supplied. *)
+  | Panic
+      (** [$panic(message, at)]: make a Midnite runtime failure, distinct from
+          host faults and cancellation even across modules. *)
   | Arithmetic_value
       (** Return the [bigint] or formatted text, or panic at the optional source
           location. [Arithmetic_result] handles the same failures as values. *)
@@ -160,6 +162,9 @@ type helper =
   | Together  (** [$together]: two jobs joined with a combining function. *)
   | Map_jobs  (** [$map_jobs]: bounded traversal in input order. *)
   | Race  (** [$race]: first answer, cancelling and joining the other job. *)
+  | Supervise
+      (** [$supervise(job, failed, handlers)]: contain a request's panics. Call
+          [failed] only after joining the request's jobs and cleanup. *)
   | Pause  (** [$pause_job]: resume with a value after a turn. *)
   | Delay  (** [$delay]: resume with a value after a timer. *)
   | Ensure

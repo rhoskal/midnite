@@ -70,6 +70,7 @@ let calls : (string * (Runtime.t * Location.t -> Js.expr list -> Js.expr)) list
     ("Task.ensure", runtime Ensure);
     ("Task.schedule", runtime Schedule);
     ("Http.unescape", runtime Unescape);
+    ("Http.Server.supervise", runtime Supervise);
     (* A private factory, not an operation receiving the application. The
        worker calls the application with the handlers at [serve]. *)
     ( "Http.Server.prepare",

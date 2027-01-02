@@ -15913,6 +15913,10 @@ main = f("")|});
                "use `T.simulate(fn () -> …)` for a pure simulation, or run the \
                 jobs inside the action of a command-line program"
                "import Task as T exposing (Concurrent)\nmain = T.yield()");
+          test_case "only the HTTP worker can supervise a request" `Quick
+            (rejects
+               "2:15: the module `Http.Server` has no value named `supervise`"
+               "import Http.Server as Server\nmain = Server.supervise");
           test_case "handling time does not supply a scheduler" `Quick
             (rejects
                "2:15: this needs `Task.Concurrent`, but computing the \

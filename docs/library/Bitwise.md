@@ -8,8 +8,8 @@ signed integer in two's complement: the leftmost bit is the sign, and
 
 A shift discards the bits that pass either end. A rotation brings them
 back at the other end. Both take a count `~by` from `0` through `63`.
-Zero leaves the number unchanged. A count outside that range stops the
-program.
+Zero leaves the number unchanged. A count outside that range is a
+runtime failure.
 
 **14 stable** · Since 0.1.0
 
@@ -175,7 +175,7 @@ fun rotate_left(n : Int, ~by : Int) : Int
 
 Rotate `n` left, wrapping the leftmost bits around to the right.
 
-A count outside `0` through `63` stops the program.
+A count outside `0` through `63` is a runtime failure.
 
 **Example**
 
@@ -195,7 +195,7 @@ fun rotate_right(n : Int, ~by : Int) : Int
 
 Rotate `n` right, wrapping the rightmost bits around to the left.
 
-A count outside `0` through `63` stops the program.
+A count outside `0` through `63` is a runtime failure.
 
 **Example**
 
@@ -216,7 +216,7 @@ fun shift_left(n : Int, ~by : Int) : Int
 Shift `n` left, filling with zeros on the right.
 
 Bits shifted past the sign bit are discarded without overflow.
-A count outside `0` through `63` stops the program.
+A count outside `0` through `63` is a runtime failure.
 
 **Example**
 
@@ -237,7 +237,7 @@ fun shift_right(n : Int, ~by : Int) : Int
 Shift `n` right, filling with copies of the sign bit.
 
 A negative number stays negative. Use `shift_right_logical` to fill
-with zeros instead. A count outside `0` through `63` stops the program.
+with zeros instead. A count outside `0` through `63` is a runtime failure.
 
 **Example**
 
@@ -256,7 +256,7 @@ fun shift_right_logical(n : Int, ~by : Int) : Int
 
 Shift `n` right, filling with zeros even when `n` is negative.
 
-A count outside `0` through `63` stops the program.
+A count outside `0` through `63` is a runtime failure.
 
 **Example**
 
