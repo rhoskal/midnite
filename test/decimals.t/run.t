@@ -29,7 +29,7 @@ Without Checked, invalid places stop the program at the formatting call.
 
 A zero divisor in a single-rounding calculation points to the call.
 
-  $ echo 'main = Dec.mul_div(1, ~times = 2, ~over = 0, ~places = 2, ~mode = Dec.Floor)' > share.nite
+  $ echo 'main = Dec.mul_div(1, 2, ~over = 0, ~places = 2, ~mode = Dec.Floor)' > share.nite
   $ midnite run share.nite
   runtime error: division by zero at share.nite:1:8
   midnite: the program exited with code 1

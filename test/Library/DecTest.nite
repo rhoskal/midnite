@@ -258,10 +258,10 @@ fun posting() =
 
 fun single_rounding() =
     let
-        fun cents(n, times, over) =
+        fun cents(left, right, over) =
             Pair(
-                Dec.round(n * times / over, ~places = 2, ~mode = Dec.TiesToEven),
-                Dec.mul_div(n, ~times, ~over, ~places = 2, ~mode = Dec.TiesToEven)
+                Dec.round(left * right / over, ~places = 2, ~mode = Dec.TiesToEven),
+                Dec.mul_div(left, right, ~over, ~places = 2, ~mode = Dec.TiesToEven)
             )
     in
     [ cents(3.00000001, 2.99999999, 600)
@@ -281,7 +281,9 @@ fun mul_div_limits() =
         largest = 170141183460469231731.687303715884105727
         scale = Checked.mul_div_dec
     in
-    [ scale(smallest, smallest, smallest, 18, Dec.TiesToEven)
+    [ largest
+      |> Checked.mul_div_dec(2, ~over = 2, ~places = 18, ~mode = Dec.TiesToEven)
+    , scale(smallest, smallest, smallest, 18, Dec.TiesToEven)
     , scale(1.0e-18, 1, -2, 18, Dec.TiesAwayFromZero)
     # The exact quotient is one tick too large, but its whole part fits.
     , scale(smallest, -1, 1, 0, Dec.Truncate)
@@ -293,7 +295,8 @@ fun mul_div_limits() =
     ]
     |> Test.equal(
         ~expected =
-            [ Ok(smallest)
+            [ Ok(largest)
+            , Ok(smallest)
             , Ok(-1.0e-18)
             , Ok(170141183460469231731.0)
             , Err(Checked.Overflow)
