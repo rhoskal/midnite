@@ -117,7 +117,7 @@ let test_library_argument_roles () =
     | "Http", ("request" | "parse_target")
     | "List", ("range" | "range_onto")
     | "Timestamp", ("from_utc" | "from_counts")
-    | "TimeZone", ("resolve" | "seconds")
+    | "TimeZone", ("resolve" | "seconds" | "fields")
     | "Task", ("sleep" | "delay")
     | "Http.Server", "local" ->
         0
